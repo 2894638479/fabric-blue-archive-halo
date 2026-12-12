@@ -5,7 +5,7 @@
 - 统一版本号取自 `gradle.properties` 的 `mod_version`。发新包时先选一个未发布的版本，再新增 `releases/<版本>.yml`，不要改写旧清单或复用已分发的版本号。
 - 参考 [2.0.0-alpha.14.yml](../releases/2.0.0-alpha.14.yml)。`version` 必须与文件名和工程版本一致；`type` 为 `alpha`、`beta` 或 `release`；`targets` 选自[目标表](../gradle/targets.json)；`platforms` 选自 `modrinth`、`curseforge`、`github`；`changelog` 是面向玩家的更新说明。
 - 例如只修 26.1.2 时，递增版本，只列 `targets: [fabric-26.1.2]`，不重发其他目标。平台也可只选 GitHub。旧版 1.21.1、1.20.1 尚未接入，不能仅通过改清单来发布。
-- push 和 PR 运行脚本测试、所有登记目标的构建和几何检查，保存各自的 jar，不启动游戏或上传到发行平台。发版前另做[客户端检查](render-check.md)，覆盖不装 UI 和装齐 UI 两种环境。
+- push 和 PR 运行脚本测试、所有登记目标的构建和几何检查，保存各自的 jar，不启动游戏或上传到发行平台。发版前另做[客户端检查和候选 jar 渲染验证](render-check.md)，覆盖不装 UI 和装齐 UI 两种环境。
 
 ## 本地演练（PowerShell）
 

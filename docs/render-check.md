@@ -45,6 +45,60 @@ foreach ($target in $targets.PSObject.Properties.Name) {
 
 不要把 `-PwithHaloUi` 与该任务一起用。Fabric Client GameTest 会取消原版 GLFW 回调注册，而当前 KotlinMCUI 后端需要接管已有回调。GUI 验证改用正常客户端 `runClient -PwithHaloUi`，修改后关闭页面，退出，再通过不带该参数的 `runClient` 检查设置是否生效。
 
+## 候选包渲染检查（Windows x64，Fabric 26.x）
+
+这是针对 **实际发布 jar** 的自动测试，独立于 Loom 的开发客户端。用 Fabric 安装器清单、Mojang 原版客户端和依赖库启动 KnotClient，`fabric.development=false`。候选 jar、Fabric API 和 Fabric Language Kotlin 从新实例的 `mods` 加载。另有两个专用于自动化的 jar（Fabric Client GameTest API 和本项目的测试驱动），不随产品发布。它并非玩家启动器登录测试；不读取账号、令牌、旧实例或存档。离线测试中用户属性和 Realms 请求可能报认证错误，不作为渲染结论。
+
+**准备**：需要 JDK 25、Python 3.12、`tools/requirements-release.txt`、可用的 GPU 和本机已经准备好的 Gradle/Loom 缓存。按[发布说明](release.md)取得候选目录、对应提交 SHA 和同版本源码。每个目标先执行 `prepareHaloProduction`；若缺少游戏资源，另跑同目标的 `downloadAssets`。工具仅使用本地依赖，不会自动下载安装光影或修改现有实例。
+
+```powershell
+$env:PYTHONUTF8 = '1'
+$target = 'fabric-26.2'
+$sha = git rev-parse HEAD  # 如测试之前的候选，明确传入当时审核的完整提交 SHA
+$dir = "build/candidate-$sha"
+.\gradlew.bat "-PhaloTarget=$target" prepareHaloProduction
+if ($LASTEXITCODE) { throw '准备失败' }
+python -B tools/halo_production.py $dir --sha $sha --target $target
+```
+
+**光影矩阵**：把来自可信来源、与游戏版本对应的 Iris、Sodium 两个 Fabric jar 放在专用文件夹（默认 `build/production-test/deps`，也可传 `--deps`）。按模组 ID 识别，重复或缺失不运行光影检查。以下示例只读已有 zip，按实际路径调整：
+
+```powershell
+$packs = 'D:\path\to\shaderpacks'
+python -B tools/halo_production.py $dir --sha $sha --target $target `
+  --pack "$packs\ComplementaryReimagined_r5.5.1.zip" `
+  --pack "$packs\BSL_v10.0.zip" `
+  --pack "$packs\photon_v1.2a.zip"
+```
+
+- 不传光影参数只跑纯 Fabric。只传 `--iris-off` 增加有 Iris 但关闭光影的对照组。传入任意 `--pack` 会先运行两个对照组，再为每个 zip 启动独立实例。只复制 zip，使用默认预设，不继承玩家的同名配置。请在可用图形桌面上依次运行；客户端可能显示窗口，测试不向用户桌面注入键鼠。
+- 每个实例限定一个待测光影包；在游戏内校验开发模式已关、候选 jar 来源和 SHA-256、可选 UI 未加载、Iris 和 Sodium 装载组合、Iris 实际光影开关。光影回退、缺少完成标记、截图不齐或异常退出不能通过。若确认已开光影但调色导致阈值未通过，标作 REVIEW 而非直接定性为渲染错误。
+- 输出在 `build/production-test/<目标>/<时间戳>/`。打开 `report.html` 并排查看每组两张截图，原始计数见各实例 `run.log` 的 `HALOTEST PIXELS`。退出码 0 表示自动检查通过，1 表示失败或缺少前提（BLOCKED），2 表示需复核。可用 `python -B tools/halo_report.py <时间戳目录>` 重新生成页面。不要把整个实例或第三方 jar、光影包上传到 Release。
+- 将首轮人工认可的截图连同 `case.json` 保留作基准，后续只对比同版本、同光影及预设，不直接对比不同光影的 RGB。当前阈值只验证品红外环和第三人称黄色玩家环，不保证渐变、遮挡、运动和远距离正确。
+
+### 需要普通客户端手工复核时
+
+在独立的**可丢弃超平坦世界**开启命令，使用同一候选、同一套必要依赖，移除测试驱动。复制 `src/clientTest/config/blue-archive-halo-config.json` 到该实例的 `config/`，把 `players` 下的 `HaloTest` 换成实际玩家名。以下指令会改变世界，**不要在日常存档执行**：
+
+```text
+/gamemode creative
+/time set noon
+/weather clear
+/setblock 0 210 25 minecraft:glass
+/fill -1 195 -1 1 195 1 minecraft:iron_block
+/setblock 0 196 0 minecraft:beacon
+/setblock 0 197 0 minecraft:cyan_stained_glass
+/tp @s 0.5 211 25.5 180 14
+```
+
+等信标激活后保持站位与视距不变，按下列顺序观察，异常时截图即可：
+
+1. **R01** 第一人称：青色内环和品红脉冲外环是否完整，有无整环消失、突兀截断或异常闪烁。
+2. **R02** F5 后视：头顶黄色光环是否出现，左右移动时是否跟随。静态问题用 F2；抖动问题录几秒即可。
+3. **R03** 放置遮挡物，切换光影开关并重载，观察是否有异常穿透、残影、渐变丢失。可用同一视角复测对照组。
+
+反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
+
 ## 编译和几何检查之外
 
 - 每个加载器仍需构建并在游戏里验证 Mixin、渲染管线和深度。用同一份配置和存档，固定时间、视角、视距，分别检查玩家光环、染色信标及子环、缓存开关和远近切换。先看原版，再看光影下的渐变和遮挡。

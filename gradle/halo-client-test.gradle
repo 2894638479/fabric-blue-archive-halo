@@ -12,6 +12,28 @@ def testMod = tasks.register('haloClientTestJar', Jar) {
     from 'src/clientTest/resources'
 }
 
+// Export only the exact runtime artifacts needed by the standalone production
+// runner. Never reuse Loom's development classpath, split game jars or classes.
+tasks.register('prepareHaloProduction') {
+    group = 'verification'
+    description = 'Prepare a separate test driver and resolved Fabric inputs; does not launch Minecraft.'
+    dependsOn testMod
+    def deps = configurations.clientRuntimeClasspath
+    def output = layout.buildDirectory.file('halo-client-test/production.json')
+    doLast {
+        def artifacts = deps.resolvedConfiguration.resolvedArtifacts
+        def selected = ['fabric-loader', 'fabric-api', 'fabric-language-kotlin', 'fabric-client-gametest-api-v1']
+        def paths = selected.collectEntries { name ->
+            def matches = artifacts.findAll { it.name == name && it.extension == 'jar' }
+            if (matches.size() != 1) throw new GradleException("Expected a single ${name} jar: ${matches}")
+            [(name): matches.first().file.absolutePath]
+        }
+        def data = [minecraft: project.minecraft_version, jars: paths,
+                    cache: new File(gradle.gradleUserHomeDir, 'caches').absolutePath]
+        output.get().asFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)), 'UTF-8')
+    }
+}
+
 def testDir = "${relativePath(layout.buildDirectory.get().asFile)}/halo-client-test/runs/${UUID.randomUUID()}"
 loom.runs {
     haloClientTest {

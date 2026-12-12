@@ -12,7 +12,7 @@ from urllib.parse import quote
 FIELDS = (("profile", "配置"), ("minecraft", "Minecraft"), ("jar", "候选包"),
           ("sha256", "SHA-256"), ("shader", "光影"), ("mods", "模组"),
           ("shader_sha256", "光影 SHA-256"))
-STATUSES = {"PASS", "FAIL", "REVIEW"}
+STATUSES = {"PASS", "FAIL", "REVIEW", "BLOCKED"}
 
 
 def esc(value: object) -> str:
@@ -50,18 +50,19 @@ def collect(root: Path) -> list[dict]:
 
 
 def render(root: Path, cases: list[dict]) -> str:
-    headers = "".join(f'<th>{esc(label)}</th>' for _, label in FIELDS)
     cards = []
     for case in cases:
         d = case["data"]
         values = []
         for key, label in FIELDS:
+            if key == "shader_sha256" and not d.get(key):
+                continue
             val = d.get(key, "—")
             if key == "mods" and isinstance(val, list):
                 val = ", ".join(map(str, val)) or "—"
             if key == "shader" and val is None:
                 val = "无"
-            values.append(f'<td data-label="{esc(label)}">{esc(val if val not in (None, "") else "—")}</td>')
+            values.append(f'<dt>{esc(label)}</dt><dd>{esc(val if val not in (None, "") else "—")}</dd>')
         status = case["status"]
         reason = str(d.get("reason", "—"))
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
@@ -71,16 +72,32 @@ def render(root: Path, cases: list[dict]) -> str:
             p = case[key]
             shots.append(f'<div class="shot"><b>{title}</b>' +
                          (f'<a href="{esc(local_url(p, root))}"><img src="{esc(local_url(p, root))}" alt="{esc(title)}"></a>' if p else '<div class="missing">缺失</div>') + '</div>')
-        log = (case["name"] + "/run.log")
+        log = case["name"] + "/run.log"
         log_link = f'<a href="{esc(quote(log, safe="/._-()"))}">run.log</a>' if (root / log).is_file() else '<span class="missing">run.log 缺失</span>'
-        cards.append(f'<section class="case"><h2>{esc(case["name"])} <span class="{status.lower()}">{esc(status)}</span></h2>'
-                     f'<table><thead><tr>{headers}</tr></thead><tbody><tr>{"".join(values)}</tr></tbody></table>'
-                     f'<p><b>原因：</b>{esc(reason)}</p><p><b>日志：</b>{log_link}</p>'
-                     f'<div class="shots">{"".join(shots)}</div></section>')
+        if status == "BLOCKED":
+            shots = []
+            log_link = "未启动客户端"
+        title = d.get("shader") or d.get("profile") or case["name"]
+        cards.append(f'<section class="case"><h2>{esc(d.get("minecraft", ""))} · {esc(title)} <span class="{status.lower()}">{esc(status)}</span></h2>'
+                     f'<p>{esc(reason)} · {log_link}</p>'
+                     f'<div class="shots">{"".join(shots)}</div>'
+                     f'<details><summary>文件与校验信息</summary><dl>{"".join(values)}</dl></details></section>')
     body = "".join(cards) if cards else '<p>未找到有效测试用例。</p>'
-    return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' \
-        '<title>光环渲染验证</title><style>body{font:15px system-ui,sans-serif;margin:2rem;color:#202124}h1{font-size:1.7rem}.case{border:1px solid #ccd2d8;border-radius:8px;padding:1rem;margin:1rem 0;overflow:auto}h2{margin-top:0}.pass{color:#08752c}.fail{color:#b00020}.review,.unknown{color:#9a5700}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #d8dde2;padding:.45rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f3f5f7}.shots{display:flex;gap:1rem;flex-wrap:wrap}.shot{width:min(48%,480px)}img{display:block;max-width:100%;max-height:360px;object-fit:contain}.missing{color:#a33;font-style:italic}</style>' \
-        f'<body><h1>光环渲染验证</h1><p>用例数：{len(cases)}；PASS 表示自动检查通过，光影色调、渐变和遮挡仍需看图确认。</p>{body}</body></html>'
+    return f"""<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光环渲染验证</title>
+<style>
+body{{font:15px system-ui,sans-serif;margin:2rem auto;padding:0 1em;max-width:1360px;background:#f2f5f8;color:#182838}}
+.case{{border:1px solid #ccd2d8;border-radius:12px;padding:1rem;margin:1rem 0;background:white}}
+h2{{font-size:1.12rem;margin:0}}.pass{{color:#08752c}}.fail{{color:#b00020}}
+.review,.unknown,.blocked{{color:#995000}}a{{color:#0d548a}}details{{margin-top:1em}}
+dl{{display:grid;grid-template-columns:auto 1fr;row-gap:.6em}}dd{{overflow-wrap:anywhere}}
+.shots{{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem}}
+@media(max-width:720px){{.shots{{grid-template-columns:1fr}}}}
+img{{display:block;width:100%;margin-top:.45em;border-radius:6px}}.missing{{color:#a33}}
+</style><body><h1>光环渲染验证</h1>
+<p>用例数：{len(cases)}。PASS 表示自动检查通过；请点开原图复核渐变、色调和遮挡。BLOCKED 表示未运行。</p>
+{body}</body></html>"""
 
 
 def main(argv: list[str]) -> int:
