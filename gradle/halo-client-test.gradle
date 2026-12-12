@@ -12,7 +12,7 @@ def testMod = tasks.register('haloClientTestJar', Jar) {
     from 'src/clientTest/resources'
 }
 
-def testDir = "build/halo-client-test/runs/${UUID.randomUUID()}"
+def testDir = "${relativePath(layout.buildDirectory.get().asFile)}/halo-client-test/runs/${UUID.randomUUID()}"
 loom.runs {
     haloClientTest {
         client()
@@ -53,6 +53,6 @@ tasks.named('runHaloClientTest') {
 
 tasks.register('checkHaloClient') {
     group = 'verification'
-    description = 'Run the 26.2 client with a disposable world and check halo screenshots.'
+    description = "Run the ${project.minecraft_version} client with a disposable world and check halo screenshots."
     dependsOn 'runHaloClientTest'
 }

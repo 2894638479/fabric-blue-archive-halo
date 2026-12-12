@@ -1,81 +1,206 @@
 name: Build and release
 on:
-  pull_request:
   push:
+  pull_request:
   workflow_dispatch:
     inputs:
-      version_tag:
-        description: 'Release tag to confirm (mod_version-minecraft_version-loader). Leave blank to build only.'
+      mode:
+        description: Plan a candidate, or publish an existing reviewed candidate
+        type: choice
+        options: [candidate, publish]
+        default: candidate
+        required: true
+      version:
+        description: Version key in releases/<version>.yml
+        type: string
+        required: true
+      candidate_run_id:
+        description: Successful candidate workflow run ID (publish mode only)
+        type: string
+        required: false
+      confirmation:
+        description: Type exactly vVERSION (publish mode only)
         type: string
         required: false
 
 permissions:
+  actions: read
   contents: read
 
+concurrency:
+  group: ${{ inputs.mode == 'publish' && format('publish-{0}', inputs.version) || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
-  build:
+  plan:
     runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+      stores: ${{ steps.plan.outputs.stores }}
+      artifact: ${{ steps.confirm.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - uses: gradle/actions/wrapper-validation@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          python -m pip install -r tools/requirements-release.txt
+          python -B -m unittest discover -s tools -v
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo "targets=$(jq -ce 'keys' gradle/targets.json)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python tools/release.py plan "$VERSION" > plan.json
+          echo "targets=$(jq -c .targets plan.json)" >> "$GITHUB_OUTPUT"
+          echo "platforms=$(jq -c .platforms plan.json)" >> "$GITHUB_OUTPUT"
+          echo "stores=$(jq -c '.platforms - ["github"]' plan.json)" >> "$GITHUB_OUTPUT"
+      - id: confirm
+        if: inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run_id }}
+          VERSION: ${{ inputs.version }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HAS_MODRINTH: ${{ secrets.MODRINTH_TOKEN != '' }}
+          HAS_CURSEFORGE: ${{ secrets.CURSEFORGE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$CONFIRMATION" == "v$VERSION" ]]
+          jq -e '(.platforms | index("modrinth") == null or env.HAS_MODRINTH == "true") and
+                 (.platforms | index("curseforge") == null or env.HAS_CURSEFORGE == "true")' plan.json ||
+            { echo 'Missing token for a selected platform'; exit 1; }
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$RUN_ID"
+          workflow_id=$(gh api "$repo/actions/workflows/build.yml" --jq .id)
+          gh api "$run" | jq -e --argjson workflow "$workflow_id" '
+            .repository.full_name == env.GITHUB_REPOSITORY and .workflow_id == $workflow and
+            .event == "workflow_dispatch" and .head_branch == env.DEFAULT_BRANCH and
+            .head_sha == env.GITHUB_SHA and .status == "completed" and .conclusion == "success"'
+          artifact=$(gh api "$run/artifacts?per_page=100" | jq -er '
+            [.artifacts[] | select(.name == ("candidate-" + env.VERSION) and .expired == false)]
+            | if length == 1 then .[0].id else error("Missing or ambiguous candidate") end')
+          gh api "$repo/git/matching-refs/tags/v$VERSION" |
+            jq -e 'type == "array" and all(.[]; .ref != ("refs/tags/v" + env.VERSION))'
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: inputs.mode != 'publish'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: microsoft
-      - name: Build and check
-        run: bash gradlew build
+        with: { java-version: '25', distribution: microsoft }
+      - name: Build target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash gradlew build "-PhaloTarget=$TARGET"
       - uses: actions/upload-artifact@v4
         with:
-          name: halo-${{ github.sha }}
-          path: build/libs/*.jar
+          name: ${{ matrix.target }}
+          path: build/targets/${{ matrix.target }}/libs/*.jar
           if-no-files-found: error
+          retention-days: 14
 
-  publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.version_tag != ''
-    needs: build
+  candidate:
+    if: inputs.mode == 'candidate'
+    needs: [plan, build]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    concurrency:
-      group: release-${{ inputs.version_tag }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Check branch, version and remote tag
-        env:
-          RELEASE_TAG: ${{ inputs.version_tag }}
-        run: |
-          set -euo pipefail
-          prop() { sed -n "s/^${1}=//p" gradle.properties; }
-          mc=$(prop minecraft_version)
-          loader=$(prop loader)
-          branch=$mc
-          if [[ "$loader" != fabric ]]; then branch="$mc-$loader"; fi
-          [[ "$GITHUB_REF_NAME" == "$branch" ]] || { echo "Expected branch $branch"; exit 1; }
-          [[ "$RELEASE_TAG" == "$(prop mod_version)-$mc-$loader" ]] || { echo "Version does not match gradle.properties"; exit 1; }
-          git check-ref-format "refs/tags/$RELEASE_TAG"
-          existing=$(git ls-remote --refs --tags origin "refs/tags/$RELEASE_TAG")
-          [[ -z "$existing" ]] || { echo "Tag already exists"; exit 1; }
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: microsoft
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install -r tools/requirements-release.txt
       - uses: actions/download-artifact@v4
-        with:
-          name: halo-${{ github.sha }}
-          path: build/libs
-      - name: Publish verified jars
+        with: { path: candidate-input }
+      - name: Assemble and check candidate
         env:
-          RELEASE_TAG: ${{ inputs.version_tag }}
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          : "${MODRINTH_TOKEN:?Missing MODRINTH_TOKEN}" "${CURSEFORGE_TOKEN:?Missing CURSEFORGE_TOKEN}" "${GITHUB_TOKEN:?Missing GITHUB_TOKEN}"
-          bash gradlew --no-daemon publishMods "-PpublishTag=$RELEASE_TAG"
+          for target in candidate-input/*; do
+            mkdir "$target/libs"
+            mv "$target"/*.jar "$target/libs/"
+          done
+          python tools/release.py bundle "$VERSION" --sha "$GITHUB_SHA" --input candidate-input --output candidate
+          python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate
+          cat candidate/release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ inputs.version }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: plan
+    if: inputs.mode == 'publish' && needs.plan.outputs.stores != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+        store: ${{ fromJSON(needs.plan.outputs.stores) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/verified-candidate
+        with:
+          artifact: ${{ needs.plan.outputs.artifact }}
+          version: ${{ inputs.version }}
+      - uses: actions/setup-java@v4
+        with: { java-version: '25', distribution: microsoft }
+      - name: Publish one reviewed binary
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ inputs.version }}
+          STORE: ${{ matrix.store }}
+          STORE_TOKEN: ${{ secrets[matrix.store == 'modrinth' && 'MODRINTH_TOKEN' || 'CURSEFORGE_TOKEN'] }}
+        run: |
+          set -euo pipefail
+          : "${STORE_TOKEN:?Missing platform token}"
+          bash gradlew --no-daemon "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
+            -PreleaseDir=candidate "-Pstore=$STORE" "publish${STORE^}"
+
+  github:
+    needs: [plan, publish]
+    if: >-
+      !cancelled() && inputs.mode == 'publish' && needs.plan.result == 'success' &&
+      contains(fromJSON(needs.plan.outputs.platforms), 'github') &&
+      (needs.publish.result == 'success' || needs.plan.outputs.stores == '[]')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/verified-candidate
+        with:
+          artifact: ${{ needs.plan.outputs.artifact }}
+          version: ${{ inputs.version }}
+      - name: Create a single GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$(jq -r .type candidate/release.json)" != release ]]; then flags+=(--prerelease); fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes-file candidate/changelog.md "${flags[@]}" candidate/*.jar candidate/release.json

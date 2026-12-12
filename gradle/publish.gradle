@@ -1,69 +1,67 @@
-// Applied only for an explicitly requested release; ordinary builds have no upload tasks.
-def releaseTag = "${mod_version}-${minecraft_version}-${loader}"
-def branch = loader == 'fabric' ? minecraft_version : "${minecraft_version}-${loader}"
-def sha = providers.environmentVariable('GITHUB_SHA').orNull
-if (providers.gradleProperty('publishTag').get() != releaseTag ||
-        System.getenv('GITHUB_EVENT_NAME') != 'workflow_dispatch' ||
-        System.getenv('GITHUB_REF') != "refs/heads/${branch}" ||
-        !(sha ==~ /[0-9a-f]{40}/)) {
-    throw new GradleException("Release requires manual dispatch on ${branch} for ${releaseTag}.")
+import java.security.MessageDigest
+
+// Applied only by an explicitly invoked platform publication task. Build inputs
+// are the previously verified, flattened candidate jars; this script never builds.
+def target = providers.gradleProperty('haloTarget').getOrNull()
+def store = providers.gradleProperty('store').orNull
+def tag = providers.gradleProperty('publishTag').orNull
+def releaseDir = providers.gradleProperty('releaseDir').getOrNull()
+def sha = providers.environmentVariable('GITHUB_SHA').getOrNull()
+def event = providers.environmentVariable('GITHUB_EVENT_NAME').getOrNull()
+if (tag != "v${project.mod_version}" || !releaseDir || event != 'workflow_dispatch' || !(sha ==~ /[0-9a-f]{40}/)) {
+    throw new GradleException('Publication requires a manual workflow dispatch, version tag, candidate directory and full commit SHA')
+}
+
+def candidate = file(releaseDir).canonicalFile
+def manifestFile = new File(candidate, 'release.json')
+if (!manifestFile.isFile()) throw new GradleException('Candidate release.json is missing')
+def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
+if (manifest.version != project.mod_version || manifest.sha != sha || !(target in manifest.targets)) {
+    throw new GradleException('Candidate manifest does not match requested version, SHA and target')
+}
+if (!(store in ['modrinth', 'curseforge']) || !(store in manifest.platforms) ||
+        !(manifest.type in ['alpha', 'beta', 'release'])) {
+    throw new GradleException('Platform or release type not approved by candidate')
+}
+def binaryName = "${project.archives_base_name}-${project.version}.jar".toString()
+def binary = new File(candidate, binaryName)
+def record = manifest.files[binaryName]
+if (!binary.isFile() || record?.target != target ||
+        record.sha256 != MessageDigest.getInstance('SHA-256').digest(binary.bytes).encodeHex().toString()) {
+    throw new GradleException("Candidate jar missing or modified: ${binaryName}")
 }
 
 apply plugin: 'me.modmuss50.mod-publish-plugin'
 
-// Use files downloaded from the build job. Never rebuild the jars in the secret-bearing job.
-def binary = tasks.jar.archiveFile.get().asFile
-def sources = tasks.sourcesJar.archiveFile.get().asFile
-if (!binary.isFile() || !sources.isFile()) {
-    throw new GradleException("Missing verified release jars: ${binary.name}, ${sources.name}")
-}
-
 publishMods {
     file = binary
-    additionalFiles = files(sources)
-	changelog = "no changelog."
-	if(mod_version.toUpperCase().contains("SNAPSHOT")) {
-		type = ALPHA
-	} else if(mod_version.toLowerCase().contains("alpha")) {
-		type = ALPHA
-	} else if(mod_version.toLowerCase().contains("beta")) {
-		type = BETA
-	} else {
-		type = STABLE
-	}
-	displayName = "Blue Archive Halo $loader-$mod_version"
-	modLoaders.add(loader)
+    changelog = new File(candidate, 'changelog.md').getText('UTF-8')
+    type = manifest.type == 'alpha' ? ALPHA : manifest.type == 'beta' ? BETA : STABLE
+    displayName = "Blue Archive Halo ${project.loader}-${manifest.version} (${project.minecraft_version})"
+    modLoaders.add(project.loader)
 
-	modrinth {
-		accessToken = providers.environmentVariable("MODRINTH_TOKEN")
-		projectId = "rtLQjYeH"
-		optional("modmenu")
-		optional("kotlinmcui")
-		optional("kotlinmcui-backend")
-		requires("fabric-api","fabric-language-kotlin")
-		minecraftVersionRange {
-			start = minecraft_version
-			end = minecraft_version
-		}
-	}
-	curseforge {
-		accessToken = providers.environmentVariable("CURSEFORGE_TOKEN")
-		projectId = "1368384"
-		optional("modmenu")
-		optional("kotlinmcui")
-		optional("kotlinmcui-backend")
-		requires("fabric-api","fabric-language-kotlin")
-		clientRequired = true
-		serverRequired = false
-		minecraftVersionRange {
-			start = minecraft_version
-			end = minecraft_version
-		}
-	}
-	github {
-		accessToken = providers.environmentVariable("GITHUB_TOKEN")
-		repository = "2894638479/fabric-blue-archive-halo"
-		commitish = sha
-		tagName = releaseTag
-	}
+    if (store == 'modrinth') {
+        modrinth {
+            accessToken = providers.environmentVariable('STORE_TOKEN')
+            projectId = 'rtLQjYeH'
+            optional('modmenu')
+            optional('kotlinmcui')
+            optional('kotlinmcui-backend')
+            requires('fabric-api', 'fabric-language-kotlin')
+            minecraftVersionRange { start = project.minecraft_version; end = project.minecraft_version }
+        }
+    }
+    if (store == 'curseforge') {
+        curseforge {
+            accessToken = providers.environmentVariable('STORE_TOKEN')
+            projectId = '1368384'
+            optional('modmenu')
+            optional('kotlinmcui')
+            optional('kotlinmcui-backend')
+            requires('fabric-api', 'fabric-language-kotlin')
+            clientRequired = true
+            serverRequired = false
+            minecraftVersionRange { start = project.minecraft_version; end = project.minecraft_version }
+        }
+    }
 }

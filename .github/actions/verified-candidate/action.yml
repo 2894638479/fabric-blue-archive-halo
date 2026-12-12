@@ -1,0 +1,29 @@
+name: Verify candidate
+description: Fetch the original immutable artifact by ID, without rebuilding.
+inputs:
+  artifact:
+    description: Artifact ID selected from a successful candidate run
+    required: true
+  version:
+    description: Approved version
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with: { python-version: '3.12' }
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT: ${{ inputs.artifact }}
+      run: |
+        set -euo pipefail
+        [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > candidate.zip
+        unzip -q candidate.zip -d candidate
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        python -m pip install -r tools/requirements-release.txt
+        python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate

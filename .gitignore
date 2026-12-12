@@ -44,3 +44,7 @@ replay_*.log
 runs/
 
 .profileconfig.json
+
+# Local release checks
+__pycache__/
+/candidate/

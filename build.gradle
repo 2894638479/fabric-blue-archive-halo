@@ -7,6 +7,18 @@ plugins {
 	id "org.jetbrains.kotlin.jvm" version "2.4.0"
 	id 'org.jetbrains.kotlin.plugin.serialization' version '2.4.0'
 }
+def targetName = providers.gradleProperty('haloTarget').getOrElse('fabric-26.2')
+def targetRegistry = new groovy.json.JsonSlurper().parse(file('gradle/targets.json'))
+def target = targetRegistry[targetName]
+if (target == null) {
+	throw new GradleException("Unknown haloTarget '${targetName}'. Available targets: ${targetRegistry.keySet().sort().join(', ')}")
+}
+ext.set('minecraft_version', target.minecraft)
+ext.set('loader', target.loader)
+ext.set('fabric_version', target.fabricApi)
+ext.set('mod_menu_version', target.modMenu)
+ext.set('kotlinmcuibackend_version', target.backend)
+layout.buildDirectory.set(layout.projectDirectory.dir("build/targets/${targetName}"))
 apply plugin: 'idea'
 idea {
 	module {
@@ -35,11 +47,12 @@ loom {
 		}
 	}
 
-	accessWidenerPath = file("src/main/resources/bahalo.accesswidener")
+	accessWidenerPath = file("src/adapters/${target.adapter}/main/resources/bahalo.accesswidener")
 }
 
+
 dependencies {
-	// To change the versions see the gradle.properties file
+	// Shared versions: gradle.properties; target versions: gradle/targets.json
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
@@ -97,7 +110,9 @@ jar {
 
 // Compile the same kernel without Minecraft or the optional GUI on its classpath.
 sourceSets {
-    client.kotlin.srcDirs += ['src/core/kotlin', 'src/gui/kotlin']
+    main.resources.srcDir "src/adapters/${target.adapter}/main/resources"
+    client.java.srcDir "src/adapters/${target.adapter}/client/java"
+    client.kotlin.srcDirs 'src/gui/kotlin', 'src/core/kotlin', "src/adapters/${target.adapter}/client/kotlin"
     renderCheck {
         kotlin.srcDir 'src/core/kotlin/io/github/u2894638479/bahalo/render'
         kotlin.include 'Main.kt', 'RingGeometry.kt', 'rotation.kt'

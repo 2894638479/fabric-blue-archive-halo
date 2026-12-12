@@ -1,5 +1,6 @@
 package io.github.u2894638479.bahalo.config
 
+import io.github.u2894638479.bahalo.haloHudHidden
 import io.github.u2894638479.bahalo.ui.myBackground
 import io.github.u2894638479.kotlinmcui.context.DslContext
 import io.github.u2894638479.kotlinmcui.context.scaled
@@ -49,13 +50,13 @@ private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
 context(ctx: DslContext)
 fun ConfigPage(hasBonus: Boolean) {
     val hudHidden by local {
-        Minecraft.getInstance().gui.hud.isHidden.also {
-            Minecraft.getInstance().gui.hud.isHidden = true
+        Minecraft.getInstance().haloHudHidden.also {
+            Minecraft.getInstance().haloHudHidden = true
         }
     }
     local.dispose {
         Config.save()
-        Minecraft.getInstance().gui.hud.isHidden = hudHidden
+        Minecraft.getInstance().haloHudHidden = hudHidden
     }
     val pages by local { pages(hasBonus).mapKeys { translate("bahalo.page.${it.key}") } }
     val previewPage = pages.entries.last()

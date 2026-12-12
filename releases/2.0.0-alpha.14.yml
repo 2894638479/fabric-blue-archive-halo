@@ -1,0 +1,14 @@
+version: 2.0.0-alpha.14
+type: alpha
+targets:
+  - fabric-26.2
+  - fabric-26.1.2
+  - fabric-26.1
+platforms:
+  - modrinth
+  - curseforge
+  - github
+changelog: |
+  - Fabric 支持 Minecraft 26.2、26.1.2 和 26.1，按游戏版本选择一个 jar。
+  - 安装本体、Fabric API 和 Fabric Language Kotlin 即可显示光环。
+  - 图形配置页需另装 Mod Menu、KotlinMCUI 和匹配游戏版本的后端；移除它们后仍读取原配置。
