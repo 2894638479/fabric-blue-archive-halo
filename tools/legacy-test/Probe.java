@@ -1,0 +1,119 @@
+package test;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import javax.imageio.ImageIO;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.class_310;
+import net.minecraft.class_318;
+import net.minecraft.class_437;
+import net.minecraft.class_5498;
+
+/** Isolated test mod. Intermediary names are shared by 1.20.1 and 1.21.1; not shipped in Halo. */
+public final class Probe implements ClientModInitializer {
+    private static final String PACKAGE = "io.github.u2894638479.bahalo.";
+    private static final Path SHOTS = Path.of("screenshots");
+    private static final List<String> COMMANDS = List.of(
+            "gamemode creative @s", "time set noon", "weather clear", "tp @s 0.5 211 25.5 180 14",
+            "setblock 0 210 25 glass", "fill -1 195 -1 1 195 1 iron_block",
+            "setblock 0 196 0 beacon", "setblock 0 197 0 cyan_stained_glass");
+    private final String mode = System.getProperty("halo.ui");
+    private int ticks, delay;
+    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, VERIFY, STOP }
+    private Step step = Step.WORLD;
+
+    private void shot(class_310 client, String name) {
+        class_318.method_22690(new File("."), name + ".png", client.method_1522(),
+                result -> System.out.println("HALOPROBE SHOT " + name));
+    }
+
+    private void verifyMods() throws Exception {
+        var loader = FabricLoader.getInstance();
+        boolean ui = mode.equals("full");
+        if (loader.isDevelopmentEnvironment() || loader.isModLoaded("modmenu") == mode.equals("bare")
+                || loader.isModLoaded("kotlinmcui") != ui || loader.isModLoaded("kotlinmcuibackend") != ui)
+            throw new AssertionError("Wrong UI dependencies");
+        var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
+        if (paths.size() != 1 || !Files.isSameFile(paths.get(0), Path.of(System.getProperty("halo.jar"))))
+            throw new AssertionError("Unexpected mod origin " + paths);
+    }
+
+    private class_437 openConfig() throws Exception {
+        // Use Mod Menu's real factory interface without ever linking to it in the bare case.
+        var entry = Class.forName(PACKAGE + "ModMenuEntry");
+        var factory = entry.getMethod("getModConfigScreenFactory").invoke(entry.getField("INSTANCE").get(null));
+        var create = Class.forName("com.terraformersmc.modmenu.api.ConfigScreenFactory")
+                .getMethod("create", class_437.class);
+        var screen = factory == null ? null : (class_437) create.invoke(factory, (Object) null);
+        System.out.println("HALOPROBE FACTORY screen=" + screen);
+        if ((screen != null) != mode.equals("full")) throw new AssertionError("Bad config gate");
+        return screen;
+    }
+
+    private void tick(class_310 client) throws Exception {
+        if (step == Step.STOP) return;
+        if (++ticks > 2400) throw new AssertionError("Timeout waiting for " + step);
+        if (delay > 0) { delay--; return; }
+        switch (step) {
+            case WORLD -> {
+                if (client.field_1724 == null || client.field_1687 == null
+                        || client.field_1755 != null || client.method_18506() != null) return;
+                verifyMods();
+                for (String command : COMMANDS) client.method_1562().method_45730(command);
+                delay = 155; step = Step.BEACON;
+            }
+            case BEACON -> {
+                shot(client, "0000_beacon");
+                delay = 10; step = Step.TURN;
+            }
+            case TURN -> {
+                client.field_1690.method_31043(class_5498.field_26665); // third person, back
+                delay = 22; step = Step.PLAYER;
+            }
+            case PLAYER -> {
+                shot(client, "0001_player");
+                delay = 18; step = Step.MENU;
+            }
+            case MENU -> {
+                var screen = mode.equals("bare") ? null : openConfig();
+                if (screen == null) step = Step.VERIFY;
+                else {
+                    client.method_1507(screen);
+                    delay = 35; step = Step.PAGE;
+                }
+            }
+            case PAGE -> {
+                if (client.field_1755 == null) throw new AssertionError("Screen closed unexpectedly");
+                shot(client, "ui");
+                delay = 20; step = Step.VERIFY;
+            }
+            case VERIFY -> {
+                if (mode.equals("full") && !Files.exists(SHOTS.resolve("ui.png"))) return;
+                if (!HaloPixels.check(ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile()),
+                        ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))
+                    throw new AssertionError("Missing halos");
+                var config = Class.forName(PACKAGE + "config.Config").getField("Companion").get(null);
+                config.getClass().getMethod("save").invoke(config);
+                System.out.println("HALOPROBE PASS " + mode);
+                step = Step.STOP;
+                client.method_1592();
+            }
+        }
+    }
+
+    @Override public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            try { tick(client); }
+            catch (Throwable failure) {
+                step = Step.STOP;
+                System.out.println("HALOPROBE FAIL " + failure);
+                failure.printStackTrace();
+                client.method_1592();
+            }
+        });
+    }
+}

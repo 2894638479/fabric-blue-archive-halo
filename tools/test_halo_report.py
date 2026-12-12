@@ -7,6 +7,21 @@ import halo_report
 
 
 class HaloReportTests(unittest.TestCase):
+    def test_full_ui_requires_page_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "03-full"
+            shots = folder / "screenshots"
+            shots.mkdir(parents=True)
+            (folder / "case.json").write_text('{"profile":"full","result":"PASS"}', encoding="utf8")
+            for name in ("0000_beacon.png", "0001_player.png"):
+                (shots / name).write_bytes(b"png")
+            self.assertEqual(halo_report.collect(root)[0]["status"], "REVIEW")
+            (shots / "ui.png").write_bytes(b"png")
+            cases = halo_report.collect(root)
+            self.assertEqual(cases[0]["status"], "PASS")
+            self.assertIn("screenshots/ui.png", halo_report.render(root, cases))
+
     def test_cases_metadata_images_and_escaping(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

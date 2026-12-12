@@ -113,6 +113,22 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
+## Fabric 1.20.1 / 1.21.1：可选 UI 生产环境验证
+
+在 `maintenance/unified` 中运行验证器，传入对应维护分支构建的正式 jar（非 sources/dev）。它只从本机缓存加载，使用独立世界与测试配置，**不需要用户存档或账号**。不要把生成的实例、测试模组或第三方库用于发布。
+
+1. 需要 Windows x64、Python 3.11+、PATH 中的 JDK 21+ 编译器和本地 Loom 缓存（先构建对应分支并准备游戏资源）。`--java` 指定游戏 JVM，例如 1.20.1 用 Java 17，1.21.1 用 Java 21。
+2. 默认验证 `bare`（本体与通用前置）、`menu`（另装 Mod Menu，无配置页）、`full`（装齐 UI，创建并打开页面）。可重复传 `--mode` 只跑指定组合。运行时使用 Fabric Loader 0.19.3，依赖版本见 `tools/legacy_production.py`；不同加载器版本不在此结论内。
+3. 在缓存缺少原版库时可指定 `--libraries` 指向启动器的 libraries 目录，按 Mojang SHA-1 校验。非默认 Gradle 缓存用 `--cache` 指向 caches 目录。
+4. 默认使用仓库内的固定测试配置。用 `--baseline` 指向旧版**相同测试场景**保存了配置和信标缓存两个 JSON 的 config 目录，可追加读取与保存兼容检查。仅复制测试文件，对比 JSON 内容，不改写基准。
+
+```powershell
+$jar = 'build/legacy-src/fabric-1.21.1/build/libs/blue-archive-halo-2.0.0-alpha.14+1.21.1+fabric.jar'
+python -B tools/legacy_production.py 1.21.1 $jar --java "$env:JAVA_HOME/bin/java.exe"
+```
+
+报告位于 `build/production-test/legacy-<版本>/<时间戳>/report.html`。测试驱动使用 Fabric 的 intermediary 名称、客户端 tick 和原版截图 API，不向桌面发送键鼠。它校验加载来源、光环颜色覆盖和 Mod Menu 工厂开关；打开配置页不等于验证过每个控件，仍需看配置页截图。不包含旧版光影或非 Fabric 加载器。
+
 ## 编译和几何检查之外
 
 - 每个加载器仍需构建并在游戏里验证 Mixin、渲染管线和深度。用同一份配置和存档，固定时间、视角、视距，分别检查玩家光环、染色信标及子环、缓存开关和远近切换。先看原版，再看光影下的渐变和遮挡。

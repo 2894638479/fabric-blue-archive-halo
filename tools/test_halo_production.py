@@ -34,6 +34,33 @@ class ProductionTests(unittest.TestCase):
         (self.root / "screenshots/000_player.png").unlink()
         self.assertEqual(status(ok), "FAIL")
 
+    def test_launcher_fallback_requires_mojang_hash(self):
+        loader = self.root / "loader.jar"
+        with zipfile.ZipFile(loader, "w") as z:
+            z.writestr("fabric-installer.json", '{"libraries": {}}')
+        loom = self.root / "fabric-loom"
+        (loom / "mc").mkdir(parents=True)
+        (loom / "assets/indexes").mkdir(parents=True)
+        (loom / "assets/indexes/mc-test.json").write_text("{}")
+        client = loom / "mc/minecraft-client.jar"
+        client.write_bytes(b"client")
+        libraries = self.root / "launcher"
+        jar = libraries / "test/lib/1/lib-1.jar"
+        jar.parent.mkdir(parents=True)
+        jar.write_bytes(b"library")
+        artifact = {"path": jar.relative_to(libraries).as_posix(), "sha1": prod.digest(jar, "sha1")}
+        info = {"id": "mc", "assetIndex": {"id": "test"},
+                "downloads": {"client": {"sha1": prod.digest(client, "sha1")}},
+                "libraries": [{"name": "test:lib:1", "downloads": {"artifact": artifact}}]}
+        (loom / "mc/mojang_minecraft_info.json").write_text(json.dumps(info))
+        with self.assertRaises(ValueError):
+            prod.classpath(self.root, loader, "mc")
+        cp, _, _ = prod.classpath(self.root, loader, "mc", libraries)
+        self.assertEqual(cp, [loader, jar, client])
+        jar.write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            prod.classpath(self.root, loader, "mc", libraries)
+
     def test_mod_identity_and_ambiguity(self):
         def mod(filename, mod_id):
             with zipfile.ZipFile(self.root / filename, "w") as z:

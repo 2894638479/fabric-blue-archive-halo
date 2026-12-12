@@ -22,13 +22,16 @@ def digest(path, algorithm="sha256"):
         return hashlib.file_digest(f, algorithm).hexdigest()
 
 
-def classpath(cache, loader, mc):
+def classpath(cache, loader, mc, launcher_libraries=None):
     """Match the Fabric installer and Mojang client manifests, not a dev run."""
-    def library(group, name, version, filename=None, sha1=None):
+    def library(group, name, version, filename=None, sha1=None, artifact=None):
         folder = cache / "modules-2/files-2.1" / group / name / version
         matches = list(folder.glob("*/" + (filename or f"{name}-{version}.jar")))
+        if launcher_libraries and artifact and sha1:
+            matches.append(launcher_libraries / artifact)
         for jar in matches:
-            if digest(jar, "sha1") == (sha1 or jar.parent.name):
+            # Gradle stores SHA-1 directory names without leading zeroes.
+            if jar.is_file() and digest(jar, "sha1") == (sha1 or jar.parent.name.zfill(40)):
                 return jar
         raise ValueError(f"Missing or corrupt cached library: {folder} {filename or ''}")
 
@@ -46,7 +49,8 @@ def classpath(cache, loader, mc):
                              and rule["action"] == "allow" for rule in rules):
             continue
         artifact = dep["downloads"]["artifact"]
-        cp.append(library(*dep["name"].split(":")[:3], Path(artifact["path"]).name, artifact["sha1"]))
+        cp.append(library(*dep["name"].split(":")[:3], Path(artifact["path"]).name,
+                          artifact["sha1"], artifact["path"]))
     client = loom / mc / "minecraft-client.jar"
     if info["id"] != mc or digest(client, "sha1") != info["downloads"]["client"]["sha1"]:
         raise ValueError("Wrong Minecraft client")

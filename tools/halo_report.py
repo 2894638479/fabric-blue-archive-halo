@@ -39,13 +39,14 @@ def collect(root: Path) -> list[dict]:
         beacon = sorted(shots.glob("*_beacon.png")) if shots.is_dir() else []
         player = sorted(shots.glob("*_player.png")) if shots.is_dir() else []
         status = str(data.get("result", "UNKNOWN")).upper()
-        if not beacon or not player:
+        ui = shots / "ui.png"
+        if not beacon or not player or (data.get("profile") == "full" and not ui.is_file()):
             status = "REVIEW" if status == "PASS" else status
         if status not in STATUSES:
             status = "UNKNOWN"
         cases.append({"name": folder.name, "data": data, "status": status,
                       "beacon": beacon[0] if beacon else None,
-                      "player": player[0] if player else None})
+                      "player": player[0] if player else None, "ui": ui if ui.is_file() else None})
     return cases
 
 
@@ -68,7 +69,9 @@ def render(root: Path, cases: list[dict]) -> str:
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
             reason = (reason + "；" if reason != "—" else "") + "截图缺失，不能判定通过"
         shots = []
-        for title, key in (("信标截图", "beacon"), ("玩家截图", "player")):
+        for title, key in (("信标截图", "beacon"), ("玩家截图", "player"), ("配置页", "ui")):
+            if key == "ui" and d.get("profile") != "full":
+                continue
             p = case[key]
             shots.append(f'<div class="shot"><b>{title}</b>' +
                          (f'<a href="{esc(local_url(p, root))}"><img src="{esc(local_url(p, root))}" alt="{esc(title)}"></a>' if p else '<div class="missing">缺失</div>') + '</div>')
