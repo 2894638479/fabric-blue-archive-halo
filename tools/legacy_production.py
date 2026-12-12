@@ -14,8 +14,14 @@ from halo_production import ROOT, WORK, classpath, digest
 import halo_report
 
 
-# DataVersion, Fabric API, Mod Menu. The production loader must support the optional backend.
+# DataVersion, Fabric API, Mod Menu.
 TARGETS = {"1.20.1": (3465, "0.92.6+1.20.1", "7.2.2"), "1.21.1": (3955, "0.116.4+1.21.1", "11.0.0")}
+# Core and backend must move together. Keep the no-UI clients on the pre-upgrade runtime.
+BASE_RUNTIME = ("0.19.3", "1.13.12+kotlin.2.4.0")
+UI_STACK = {
+    "1.20.1": ("v1.0.0-alpha.34", "v1.0.0-alpha.21", ("0.19.5", "1.14.1+kotlin.2.4.20")),
+    "1.21.1": ("v1.0.0-alpha.32", "v1.0.0-alpha.18", BASE_RUNTIME),
+}
 CONFIG = "blue-archive-halo-config.json"
 BEACONS = "blue-archive-halo-beacon-cache.json"
 
@@ -147,13 +153,10 @@ def main():
         raise ValueError(f"Missing or corrupt dependency: {folder}")
 
     _, fabric, menu = TARGETS[mc]
-    loader = lib("net.fabricmc", "fabric-loader", "0.19.3")
+    core, backend, ui_runtime = UI_STACK[mc]
     api = lib("net.fabricmc.fabric-api", "fabric-api", fabric)
-    kotlin = lib("net.fabricmc", "fabric-language-kotlin", "1.13.12+kotlin.2.4.0")
     libraries = args.libraries.resolve() if args.libraries else None
-    cp, assets, index = classpath(cache, loader, mc, libraries)
-    mapping, driver = prepare(batch, cache, mc, api, loader)
-    runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
+    mapping = driver = None
     sha = digest(args.jar)
     failed = False
     for i, mode in enumerate(modes, 1):
@@ -162,12 +165,20 @@ def main():
         (folder / "config").mkdir()
         result = dict(profile=mode, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL")
         try:
+            loader_version, kotlin_version = ui_runtime if mode == "full" else BASE_RUNTIME
+            result["loader"] = loader_version
+            loader = lib("net.fabricmc", "fabric-loader", loader_version)
+            kotlin = lib("net.fabricmc", "fabric-language-kotlin", kotlin_version)
+            cp, assets, index = classpath(cache, loader, mc, libraries)
+            if driver is None:
+                mapping, driver = prepare(batch, cache, mc, api, loader)
+            runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
             mods = [args.jar, driver, api, kotlin]
             if mode != "bare":
                 mods.append(lib("com.terraformersmc", "modmenu", menu))
             if mode == "full":
-                mods.extend([lib("com.github.2894638479", "KotlinMCUI", "v1.0.0-alpha.32"),
-                             lib("com.github.2894638479", "KotlinMCUI-backend", "v1.0.0-alpha.18-fabric-" + mc)])
+                mods.extend([lib("com.github.2894638479", "KotlinMCUI", core),
+                             lib("com.github.2894638479", "KotlinMCUI-backend", backend + "-fabric-" + mc)])
             for jar in mods:
                 shutil.copyfile(jar, folder / "mods" / jar.name)
                 result["mods"].append(jar.name)

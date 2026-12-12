@@ -23,7 +23,8 @@ public final class Probe implements ClientModInitializer {
             "setblock 0 196 0 beacon", "setblock 0 197 0 cyan_stained_glass");
     private final String mode = System.getProperty("halo.ui");
     private int ticks, delay;
-    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, VERIFY, STOP }
+    private boolean originalHudHidden, checkNewUi;
+    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
     private Step step = Step.WORLD;
 
     private void shot(class_310 client, String name) {
@@ -40,6 +41,22 @@ public final class Probe implements ClientModInitializer {
         var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
         if (paths.size() != 1 || !Files.isSameFile(paths.get(0), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Unexpected mod origin " + paths);
+        checkNewUi = ui && loader.getModContainer("minecraft").orElseThrow().getMetadata()
+                .getVersion().getFriendlyString().equals("1.20.1");
+        if (checkNewUi) verifyRegistry();
+    }
+
+    // Opening a screen from Mod Menu alone cannot prove Core discovered the new client registry.
+    private void verifyRegistry() throws Exception {
+        var registry = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryLoader");
+        var entries = (Iterable<?>) registry.getMethod("getEntries").invoke(registry.getField("INSTANCE").get(null));
+        int count = 0;
+        for (var pair : entries) {
+            var entry = pair.getClass().getMethod("getFirst").invoke(pair);
+            if (entry.getClass().getName().equals(PACKAGE + "GuiEntry")) count++;
+        }
+        if (count != 1) throw new AssertionError("Expected one Halo registry entry, got " + count);
+        System.out.println("HALOPROBE REGISTRY GuiEntry count=" + count);
     }
 
     private class_437 openConfig() throws Exception {
@@ -82,17 +99,31 @@ public final class Probe implements ClientModInitializer {
                 var screen = mode.equals("bare") ? null : openConfig();
                 if (screen == null) step = Step.VERIFY;
                 else {
+                    originalHudHidden = client.field_1690.field_1842;
                     client.method_1507(screen);
                     delay = 35; step = Step.PAGE;
                 }
             }
             case PAGE -> {
                 if (client.field_1755 == null) throw new AssertionError("Screen closed unexpectedly");
+                if (checkNewUi && !client.field_1690.field_1842)
+                    throw new AssertionError("Config page did not hide HUD");
                 shot(client, "ui");
-                delay = 20; step = Step.VERIFY;
+                delay = 20; step = Step.CLOSE;
+            }
+            case CLOSE -> {
+                if (!Files.exists(SHOTS.resolve("ui.png"))) return;
+                // Screen.close(), as on Escape. Replacing the screen only unmounts it temporarily.
+                client.field_1755.method_25419();
+                delay = 10; step = Step.VERIFY;
             }
             case VERIFY -> {
-                if (mode.equals("full") && !Files.exists(SHOTS.resolve("ui.png"))) return;
+                if (mode.equals("full")) {
+                    if (client.field_1755 != null) throw new AssertionError("Config did not close");
+                    if (client.field_1690.field_1842 != originalHudHidden)
+                        throw new AssertionError("HUD not restored after closing config");
+                    System.out.println("HALOPROBE CLOSED hudHidden=" + client.field_1690.field_1842);
+                }
                 if (!HaloPixels.check(ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile()),
                         ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))
                     throw new AssertionError("Missing halos");

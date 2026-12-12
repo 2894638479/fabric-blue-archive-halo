@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-FIELDS = (("profile", "配置"), ("minecraft", "Minecraft"), ("jar", "候选包"),
+FIELDS = (("profile", "配置"), ("minecraft", "Minecraft"), ("loader", "加载器版本"), ("jar", "候选包"),
           ("sha256", "SHA-256"), ("shader", "光影"), ("mods", "模组"),
           ("shader_sha256", "光影 SHA-256"))
 STATUSES = {"PASS", "FAIL", "REVIEW", "BLOCKED"}
@@ -56,7 +56,7 @@ def render(root: Path, cases: list[dict]) -> str:
         d = case["data"]
         values = []
         for key, label in FIELDS:
-            if key == "shader_sha256" and not d.get(key):
+            if key in ("loader", "shader_sha256") and not d.get(key):
                 continue
             val = d.get(key, "—")
             if key == "mods" and isinstance(val, list):
