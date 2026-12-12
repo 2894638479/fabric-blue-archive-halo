@@ -136,6 +136,19 @@ def checkHaloPixels = tasks.register('checkHaloPixels', JavaExec) {
 }
 tasks.named('check') { dependsOn checkHalo, checkHaloPixels }
 
+// Exercise the actual client models without starting Minecraft or reading a clipboard.
+sourceSets {
+    shareCheck { compileClasspath += sourceSets.client.compileClasspath }
+}
+kotlin.target.compilations.shareCheck.associateWith(kotlin.target.compilations.client)
+def checkHaloSharing = tasks.register('checkHaloSharing', JavaExec) {
+    group = 'verification'
+    description = 'Check share codes, previews and atomic ring replacement.'
+    classpath = sourceSets.shareCheck.output + sourceSets.client.runtimeClasspath
+    mainClass = 'io.github.u2894638479.bahalo.config.ShareCheckKt'
+}
+tasks.named('check') { dependsOn checkHaloSharing }
+
 apply from: 'gradle/halo-client-test.gradle'
 if (providers.gradleProperty('publishTag').isPresent()) {
     apply from: 'gradle/publish.gradle'

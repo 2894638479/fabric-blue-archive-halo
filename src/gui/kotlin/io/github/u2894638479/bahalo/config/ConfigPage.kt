@@ -19,13 +19,13 @@ import net.minecraft.client.Minecraft
 
 private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
     "beaconRings" to {
-        Config.instance.levels.editor(Modifier, hasBonus)
+        Config.instance.levels.editor(Modifier, Config.instance.special.bonus)
         TextAutoFold(Modifier.padding(10.scaled)) {
             translate("bahalo.ui.actbeacon").emit()
         }
     },
     "playerRings" to {
-        Config.instance.players.editor(Modifier,hasBonus)
+        Config.instance.players.editor(Modifier, Config.instance.special.bonus)
         TextAutoFold(Modifier.padding(10.scaled)) {
             translate("bahalo.ui.actplayer").emit()
         }

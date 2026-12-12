@@ -20,10 +20,15 @@ fun BeaconLevelRings.editor(modifier: Modifier, bonus: Boolean) = Column(modifie
     map.keys.editor(Modifier, { translate("bahalo.ui.ringsForBeacon",it) },0,{error("")},Color.TRANSPARENT_WHITE) { level ->
         val list = map[level] ?: return@editor
         val color = Color(200,100,200,60)
-        list.editor(Modifier, { translate("bahalo.ui.beaconRing",list.indexOf(it)) },
-            ringNum(level,bonus),{ defaultRings(level,bonus).last() },color) {
-            it.changer(Modifier,ringConstraint(level,bonus)) { new -> list[list.indexOf(it)] = new }
-            it.editor(Modifier.padding(5.scaled), ringConstraint(level,bonus),color.changeHSV(h = color.hFloat + 1/6f))
+        val title = translate("bahalo.ui.ringsForBeacon", level)
+        val limit = ringNum(level, bonus)
+        val bounds = ringConstraint(level, bonus)
+        shareButton(title, list, null, limit, bounds) { Config.instance.levels.map[level] }
+        list.editor(Modifier, { translate("bahalo.ui.beaconRing", list.indexOf(it) + 1) },
+            limit, { defaultRings(level, bonus).last() }, color) {
+            val label = translate("bahalo.ui.beaconRing", list.indexOf(it) + 1)
+            shareButton("$title · $label", list, it, limit, bounds) { Config.instance.levels.map[level] }
+            it.editor(Modifier.padding(5.scaled), bounds, color.changeHSV(h = color.hFloat + 1/6f))
         }
     }
 }

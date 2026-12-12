@@ -46,12 +46,4 @@ class RingInfo {
         override val heightRange get() = -radius/8..radius/8
         override val maxSubRingNum get() = constraint.maxSubRingNum - 1
     }
-    fun coerceIn(constraint: Constraint) {
-        radius = radius.coerceIn(constraint.radiusRange)
-        width = width.coerceIn(constraint.widthRange)
-        height = height.coerceIn(constraint.heightRange)
-        if(constraint.fixSampler && sampler !is ColorSampler.Fixed) sampler = ColorSampler.Fixed()
-        while(subRings.size > constraint.maxSubRingNum) subRings.removeLast()
-        subRings.forEach { it.ringInfo.coerceIn(subRingConstraint(constraint)) }
-    }
 }

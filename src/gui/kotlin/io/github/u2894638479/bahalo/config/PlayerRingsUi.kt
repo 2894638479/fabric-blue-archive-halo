@@ -20,11 +20,15 @@ fun PlayerRings.editor(modifier: Modifier,hasBonus: Boolean) = Column(modifier,i
     map.keys.editor(Modifier,{ translate("bahalo.ui.ringsForPlayer",it) },0,{error("")},Color.TRANSPARENT_WHITE) { name ->
         val list = map[name] ?: return@editor
         val color = Color(200,100,200,60)
-        list.editor(Modifier, { translate("bahalo.ui.playerRing",list.indexOf(it)) },
-            ringNum(hasBonus),{ defaultRings(hasBonus).last() },color
-        ) {
-            it.changer(Modifier,ringConstraint()) { new -> list[list.indexOf(it)] = new }
-            it.editor(Modifier.padding(5.scaled), ringConstraint(),color.changeHSV(h = color.hFloat + 1/6f))
+        val title = translate("bahalo.ui.ringsForPlayer", name)
+        val limit = ringNum(hasBonus)
+        val bounds = ringConstraint()
+        shareButton(title, list, null, limit, bounds) { Config.instance.players.map[name] }
+        list.editor(Modifier, { translate("bahalo.ui.playerRing", list.indexOf(it) + 1) },
+            limit, { defaultRings(hasBonus).last() }, color) {
+            val label = translate("bahalo.ui.playerRing", list.indexOf(it) + 1)
+            shareButton("$title · $label", list, it, limit, bounds) { Config.instance.players.map[name] }
+            it.editor(Modifier.padding(5.scaled), bounds, color.changeHSV(h = color.hFloat + 1/6f))
         }
     }
 }
