@@ -1,12 +1,36 @@
-本模组为原生fabric模组，使用yarn mapping。目前已经适配原生forge和neoforge
+# Blue Archive Halo · 26.2 Fabric
 
-# forge版本仓库
+**只看光环**：在 Minecraft 26.2 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。本分支使用 Java 25，开发环境采用 Fabric Loader 0.19.3。
+
+**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配 26.2 Fabric 的 KotlinMCUI 后端。本分支开发时使用的组合是 Mod Menu 20.0.1、KotlinMCUI 1.0.0-alpha.32、后端 1.0.0-alpha.19。只装 Mod Menu 不会提供配置页。
+
+配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
+
+开发时默认 `runClient` 不带 UI，`runClient -PwithHaloUi` 加载完整配置组件。编译仍需解析 KotlinMCUI 和 Mod Menu 的 API。参见[跨版本渲染检查](docs/render-check.md)。
+
+## 源码目录
+
+当前仍按 Minecraft 版本和加载器分支维护，不改变公开包名、配置路径和 Mixin 类名。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
+
+| 目录 | 负责什么 |
+| --- | --- |
+| `src/core/kotlin` | 和加载器无关的几何、颜色、旋转、单环配置模型；不要引入 MC、GUI 或具体平台类型 |
+| `src/client` | Fabric 入口、Mixin、缓存、配置持久化、世界和玩家状态、顶点提交 |
+| `src/gui/kotlin` | 可选配置页、编辑器、Mod Menu 和 KotlinMCUI 入口；依赖方向是 GUI 使用核心，而不是反过来 |
+| `src/main/resources` | 模组元数据与访问声明 |
+| `src/renderCheck` | 无窗口的几何回归检查，随构建执行 |
+| `src/clientTest` | 独立的游戏测试模组和固定配置，只由 `checkHaloClient` 使用 |
+| `gradle/` | Wrapper、实机检查任务和按需启用的发布逻辑 |
+
+日常开发先跑 [渲染检查](docs/render-check.md)。准备发版时请按[发布说明](docs/release.md)操作。
+
+## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
 由于多分支维护比architectury框架更方便，上述仓库已经废弃。forge 以及 neoforge 都在本仓库中单独的分支中进行维护。
 
 
-使用[architectury loom](https://github.com/architectury/architectury-loom)进行了yarn映射以及access widener的兼容
+部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom) 兼容 Yarn 映射和 access widener。本分支使用 Fabric Loom。
 
 
 # 光影适配

@@ -1,0 +1,56 @@
+{
+  "special": {
+    "clientCache": true,
+    "enablePlayerHalos": true
+  },
+  "levels": {
+    "1": [
+      {
+        "cycle": 360,
+        "height": 9,
+        "radius": 10,
+        "width": 0.8,
+        "style": {
+          "type": "radar",
+          "minAlpha": 0.6
+        },
+        "sampler": {
+          "type": "sample",
+          "height": 1
+        }
+      },
+      {
+        "cycle": -260,
+        "height": 9,
+        "radius": 15,
+        "width": 0.6,
+        "style": {
+          "type": "pulse"
+        },
+        "sampler": {
+          "type": "fixed",
+          "color": -16711681
+        }
+      }
+    ]
+  },
+  "players": {
+    "HaloTest": [
+      {
+        "radius": 0.55,
+        "width": 0.06,
+        "height": 0.7,
+        "cycle": 0,
+        "style": {
+          "type": "radar",
+          "minAlpha": 1,
+          "maxAlpha": 1
+        },
+        "sampler": {
+          "type": "fixed",
+          "color": -65281
+        }
+      }
+    ]
+  }
+}

@@ -8,22 +8,13 @@ import com.mojang.blaze3d.pipeline.DepthStencilState
 import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.platform.CompareOp
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
-import com.terraformersmc.modmenu.api.ConfigScreenFactory
-import com.terraformersmc.modmenu.api.ModMenuApi
 import io.github.u2894638479.bahalo.cache.BeaconCacheMap
 import io.github.u2894638479.bahalo.cache.BeaconCacheMapMap
 import io.github.u2894638479.bahalo.config.Config
-import io.github.u2894638479.bahalo.config.ConfigPage
 import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
-import io.github.u2894638479.kotlinmcui.backend.dslBackend
-import io.github.u2894638479.kotlinmcui.context.DslContext
-import io.github.u2894638479.kotlinmcui.entry.DslEntryClient
-import io.github.u2894638479.kotlinmcui.entry.DslEntryGui
-import io.github.u2894638479.kotlinmcui.image.ImageHolder
-import io.github.u2894638479.kotlinmcui.math.px
+import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.impl.client.rendering.BlockEntityRendererRegistryImpl
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.rendertype.RenderSetup
 import net.minecraft.core.SectionPos
@@ -34,17 +25,10 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
 import org.slf4j.LoggerFactory
 import java.util.*
 
-object Entry: DslEntryClient, DslEntryGui, ModMenuApi {
-    override fun getModConfigScreenFactory() = ConfigScreenFactory {
-        dslBackend.create(name) { ConfigPage(false) }.screen as Screen
-    }
-    override val name = "Blue Archive Halo"
-    override val id = "blue-archive-halo"
-    override val icon = ImageHolder("$id:icon.png",16.px,16.px)
+object Entry : ClientModInitializer {
+    const val id = "blue-archive-halo"
 
-    context(ctx: DslContext)
-    override fun content() { ConfigPage(true) }
-    override fun initializeClient() {
+    override fun onInitializeClient() {
         BlockEntityRendererRegistryImpl.register(
             BlockEntityTypes.BEACON,
             { BeaconHaloRenderer() }

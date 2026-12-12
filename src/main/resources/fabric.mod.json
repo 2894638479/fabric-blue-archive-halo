@@ -3,7 +3,7 @@
 	"id": "blue-archive-halo",
 	"version": "${version}",
 	"name": "Blue Archive Halo",
-	"description": "仿碧蓝档案光环。支持多数光影，安装modmenu以进入配置页面",
+	"description": "仿碧蓝档案光环。支持多数光影，图形配置需另装 Mod Menu、KotlinMCUI 和对应后端",
 	"authors": [
 		"2894638479"
 	],
@@ -16,9 +16,15 @@
 	"icon": "assets/blue-archive-halo/icon.png",
 	"environment": "client",
 	"entrypoints": {
-		"modmenu": [
+		"client": [
 			{
 				"value": "io.github.u2894638479.bahalo.Entry",
+				"adapter": "kotlin"
+			}
+		],
+		"modmenu": [
+			{
+				"value": "io.github.u2894638479.bahalo.ModMenuEntry",
 				"adapter": "kotlin"
 			}
 		]
@@ -28,15 +34,19 @@
 	],
 	"accessWidener": "bahalo.accesswidener",
 	"depends": {
-		"fabricloader": ">=0.16.14",
+		"fabricloader": ">=0.18.4",
 		"minecraft": "${minecraft_version}",
-		"java": ">=17",
+		"java": ">=25",
 		"fabric-api": "*",
-		"fabric-language-kotlin": ">=${fabric_kotlin_version}",
-		"kotlinmcui": "^${kotlinmcui_version}"
+		"fabric-language-kotlin": ">=${fabric_kotlin_version}"
+	},
+	"breaks": {
+		"kotlinmcui": "<${kotlinmcui_version}"
 	},
 	"suggests": {
 		"modmenu": "*",
+		"kotlinmcui": "^${kotlinmcui_version}",
+		"kotlinmcuibackend": "*",
 		"bigbeacons": "*",
 		"better_beacons": "*"
 	}

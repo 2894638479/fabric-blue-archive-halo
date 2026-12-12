@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-	id "me.modmuss50.mod-publish-plugin" version "0.8.1"
+	id "me.modmuss50.mod-publish-plugin" version "0.8.1" apply false
 	id "org.jetbrains.kotlin.jvm" version "2.4.0"
 	id 'org.jetbrains.kotlin.plugin.serialization' version '2.4.0'
 }
@@ -43,14 +43,18 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
-	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
-	implementation "com.terraformersmc:modmenu:${project.mod_menu_version}"
 	implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${project.kotlin_serialization_version}"
 
-	implementation("com.github.2894638479:KotlinMCUI:v${kotlinmcui_version}")
-	implementation("com.github.2894638479:KotlinMCUI-backend:v${kotlinmcuibackend_version}-${loader}-${minecraft_version}")
+	// Keep the optional GUI out of the default dev runtime as well as the published jar.
+	compileOnly "com.terraformersmc:modmenu:${project.mod_menu_version}"
+	compileOnly "com.github.2894638479:KotlinMCUI:v${kotlinmcui_version}"
+	if (providers.gradleProperty("withHaloUi").isPresent()) {
+		runtimeOnly "com.terraformersmc:modmenu:${project.mod_menu_version}"
+		runtimeOnly "com.github.2894638479:KotlinMCUI:v${kotlinmcui_version}"
+		runtimeOnly "com.github.2894638479:KotlinMCUI-backend:v${kotlinmcuibackend_version}-${loader}-${minecraft_version}"
+	}
 }
 
 processResources {
@@ -91,64 +95,24 @@ jar {
 }
 
 
-def tag = "$mod_version-$minecraft_version-$loader"
-
-def shouldPublishProvider = providers.exec {
-	commandLine 'git', 'ls-remote', '--tags', 'origin', "refs/tags/${tag}"
-}.standardOutput.asText.map { it.trim().isEmpty() }
-
-tasks.configureEach {
-	if (group == 'publishing') {
-		enabled = shouldPublishProvider.get()
-	}
+// Compile the same kernel without Minecraft or the optional GUI on its classpath.
+sourceSets {
+    client.kotlin.srcDirs += ['src/core/kotlin', 'src/gui/kotlin']
+    renderCheck {
+        kotlin.srcDir 'src/core/kotlin/io/github/u2894638479/bahalo/render'
+        kotlin.include 'Main.kt', 'RingGeometry.kt', 'rotation.kt'
+    }
 }
 
-publishMods {
-	file = jar.archiveFile
-	additionalFiles = files(sourcesJar.archiveFile)
-	changelog = "no changelog."
-	if(mod_version.toUpperCase().contains("SNAPSHOT")) {
-		type = ALPHA
-	} else if(mod_version.toLowerCase().contains("alpha")) {
-		type = ALPHA
-	} else if(mod_version.toLowerCase().contains("beta")) {
-		type = BETA
-	} else {
-		type = STABLE
-	}
-	displayName = "Blue Archive Halo $loader-$mod_version"
-	modLoaders.add(loader)
+def checkHalo = tasks.register('checkHalo', JavaExec) {
+    group = 'verification'
+    description = 'Check halo geometry and animation without launching Minecraft.'
+    classpath = sourceSets.renderCheck.runtimeClasspath
+    mainClass = 'MainKt'
+}
+tasks.named('check') { dependsOn checkHalo }
 
-	modrinth {
-		accessToken = providers.environmentVariable("MODRINTH_TOKEN")
-		projectId = "rtLQjYeH"
-		optional("modmenu")
-		requires("kotlinmcui","fabric-language-kotlin")
-		minecraftVersionRange {
-			start = minecraft_version
-			end = minecraft_version
-		}
-	}
-	curseforge {
-		accessToken = providers.environmentVariable("CURSEFORGE_TOKEN")
-		projectId = "1368384"
-		optional("modmenu")
-		requires("kotlinmcui","fabric-language-kotlin")
-		clientRequired = true
-		serverRequired = false
-		minecraftVersionRange {
-			start = minecraft_version
-			end = minecraft_version
-		}
-	}
-	github {
-		accessToken = providers.environmentVariable("GITHUB_TOKEN")
-		repository = "2894638479/fabric-blue-archive-halo"
-		if(loader == "fabric") {
-			commitish = minecraft_version
-		} else {
-			commitish = "$minecraft_version-$loader"
-		}
-		tagName = tag
-	}
+apply from: 'gradle/halo-client-test.gradle'
+if (providers.gradleProperty('publishTag').isPresent()) {
+    apply from: 'gradle/publish.gradle'
 }

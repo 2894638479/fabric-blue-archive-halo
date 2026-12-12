@@ -2,11 +2,9 @@ package io.github.u2894638479.bahalo.cache
 
 import io.github.u2894638479.bahalo.Entry
 import io.github.u2894638479.bahalo.Entry.logger
-import io.github.u2894638479.kotlinmcui.backend.dslBackend
+import net.fabricmc.loader.api.FabricLoader
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.File
-import kotlin.io.path.pathString
 
 
 @Serializable
@@ -20,7 +18,7 @@ value class BeaconCacheMapMap(
             ignoreUnknownKeys = true
             allowStructuredMapKeys = true
         }
-        val file get() = File(dslBackend.configDir.resolve("${Entry.id}-beacon-cache.json").pathString)
+        val file get() = FabricLoader.getInstance().configDir.resolve("${Entry.id}-beacon-cache.json").toFile()
 
         var instance = loadInstance()
             private set

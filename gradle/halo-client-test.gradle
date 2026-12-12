@@ -1,0 +1,58 @@
+// Run a separate Fabric test mod, never part of the release jar.
+def testClasses = layout.buildDirectory.dir('classes/haloClientTest')
+def compileTest = tasks.register('compileHaloClientTest', JavaCompile) {
+    source = fileTree('src/clientTest/java') { include '**/*.java' }
+    classpath = sourceSets.client.compileClasspath
+    destinationDirectory = testClasses
+}
+def testMod = tasks.register('haloClientTestJar', Jar) {
+    archiveFileName = 'halo-client-test.jar'
+    destinationDirectory = layout.buildDirectory.dir('halo-client-test')
+    from compileTest
+    from 'src/clientTest/resources'
+}
+
+def testDir = "build/halo-client-test/runs/${UUID.randomUUID()}"
+loom.runs {
+    haloClientTest {
+        client()
+        source sourceSets.client
+        ideConfigGenerated false
+        runDir testDir
+        vmArgs '-Xmx3G', '-XX:ActiveProcessorCount=5'
+        property 'fabric.client.gametest', 'true'
+        property 'fabric.client.gametest.modid', 'halotest'
+        property 'fabric.client.gametest.testModResourcesPath', file('src/clientTest/resources').absolutePath
+        programArgs '--username', 'HaloTest'
+    }
+}
+
+tasks.named('runHaloClientTest') {
+    dependsOn testMod
+    doFirst {
+        if (providers.gradleProperty('withHaloUi').isPresent()) {
+            throw new GradleException('Run checkHaloClient without -PwithHaloUi: Fabric GameTest disables GLFW callbacks.')
+        }
+        copy {
+            from testMod
+            into "${testDir}/mods"
+        }
+        copy {
+            from 'src/clientTest/config'
+            into "${testDir}/config"
+        }
+    }
+    doLast {
+        ['beacon', 'player'].each { name ->
+            def shots = fileTree("${testDir}/screenshots") { include "*_${name}.png" }
+            if (shots.empty) throw new GradleException("GameTest did not capture ${name}")
+        }
+        logger.lifecycle("Halo screenshots: ${file(testDir)}/screenshots")
+    }
+}
+
+tasks.register('checkHaloClient') {
+    group = 'verification'
+    description = 'Run the 26.2 client with a disposable world and check halo screenshots.'
+    dependsOn 'runHaloClientTest'
+}

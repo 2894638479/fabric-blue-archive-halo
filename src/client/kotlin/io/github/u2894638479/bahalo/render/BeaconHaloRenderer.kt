@@ -6,8 +6,8 @@ import io.github.u2894638479.bahalo.cache.BeaconCacheMap
 import io.github.u2894638479.bahalo.cache.BeaconCacheMapMap
 import io.github.u2894638479.bahalo.config.ColorSampler
 import io.github.u2894638479.bahalo.config.Config
+import io.github.u2894638479.bahalo.math.HaloColor
 import io.github.u2894638479.bahalo.math.Vec3L
-import io.github.u2894638479.kotlinmcui.math.Color
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.blockentity.BeaconRenderer
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer
@@ -52,7 +52,7 @@ class BeaconHaloRenderer : BlockEntityRenderer<BeaconBlockEntity, BeaconHaloRend
             return delegate.submit(state, poseStack, submitNodeCollector, camera)
         }
         val segments = state.sections.ifEmpty { return }.map {
-            ColorSampler.Segment(it.height, Color.ofARGB(it.color))
+            ColorSampler.Segment(it.height, HaloColor.ofARGB(it.color))
         }
         if(!shouldRender(state.blockPos,state.levels,segments)) return
         context(RenderParam(submitNodeCollector,poseStack,state.tick,state.tickDelta)) {
