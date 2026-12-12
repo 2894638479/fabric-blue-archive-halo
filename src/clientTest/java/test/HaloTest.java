@@ -6,6 +6,8 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
+import net.minecraft.client.Screenshot;
+import java.util.concurrent.CompletableFuture;
 import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -17,6 +19,22 @@ import net.fabricmc.loader.api.ModContainer;
 import org.lwjgl.glfw.GLFW;
 
 public final class HaloTest implements FabricClientGameTest {
+    // 26.1 GameTest re-renders without updating Sodium terrain uniforms. Read the completed frame instead.
+    private static Path capture(ClientGameTestContext context, String name) {
+        var path = Path.of("screenshots", name + ".png");
+        var done = new CompletableFuture<Path>();
+        context.runOnClient(client -> Screenshot.takeScreenshot(HaloCapture.target(client), image -> {
+            try (image) {
+                Files.createDirectories(path.getParent());
+                image.writeToFile(path);
+                done.complete(path);
+            } catch (IOException | RuntimeException ex) {
+                done.completeExceptionally(ex);
+            }
+        }));
+        context.waitFor(client -> done.isDone(), 100);
+        return done.join();
+    }
     @Override public void runTest(ClientGameTestContext c) {
         c.waitForScreen(TitleScreen.class);
         String profile = System.getProperty("halo.profile");
@@ -36,10 +54,10 @@ public final class HaloTest implements FabricClientGameTest {
             server.runCommand("setblock 0 197 0 minecraft:cyan_stained_glass");
             world.getClientLevel().waitForChunksRender();
             c.waitTicks(140);
-            Path beacon = c.takeScreenshot("beacon");
+            Path beacon = capture(c, "0000_beacon");
             c.getInput().pressKey(GLFW.GLFW_KEY_F5);
             c.waitTicks(15);
-            Path player = c.takeScreenshot("player");
+            Path player = capture(c, "0001_player");
             // The default fixture must stay on the actual vanilla beacon pipeline.
             // A new pipeline built from the same snippet still loses shader overrides.
             c.runOnClient(client -> {
@@ -56,15 +74,9 @@ public final class HaloTest implements FabricClientGameTest {
                 if (shaderInUse != expected) throw new AssertionError("Expected shader pack in use=" + expected + ", got " + shaderInUse);
                 System.out.println("HALOTEST ENV profile=" + profile + " sha256=" + sha256 + " shaders=" + shaderInUse);
             }
-            int[] beaconPixels = countPixels(beacon);
-            int[] playerPixels = countPixels(player);
-            System.out.println("HALOTEST PIXELS beacon magenta=" + beaconPixels[0] + " yellow=" + beaconPixels[1]
-                    + " player magenta=" + playerPixels[0] + " yellow=" + playerPixels[1]);
-            boolean beaconPass = passes(beaconPixels, false);
-            boolean playerPass = passes(playerPixels, true);
-            if (!beaconPass || !playerPass) {
+            if (!HaloPixels.check(readPixels(beacon), readPixels(player), "shader".equals(profile))) {
                 if ("shader".equals(profile)) review = true;
-                else throw new AssertionError("Pixel thresholds failed: beacon=" + beaconPass + ", player=" + playerPass);
+                else throw new AssertionError("Pixel thresholds failed; see HALOTEST PIXELS");
             }
         }
         c.waitForScreen(TitleScreen.class);
@@ -105,26 +117,11 @@ public final class HaloTest implements FabricClientGameTest {
         } catch (ReflectiveOperationException e) { throw new AssertionError("Cannot query IrisApi shader state", e); }
     }
 
-    // Check color coverage instead of exact pixels: the pulse rotates and antialiasing varies.
-    private static int[] countPixels(Path screenshot) {
+    private static java.awt.image.BufferedImage readPixels(Path screenshot) {
         try {
-            var image = ImageIO.read(screenshot.toFile());
-            int magenta = 0, yellow = 0;
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    int pixel = image.getRGB(x, y);
-                    int r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
-                    if (r > 190 && b > 190 && g < 140) magenta++;
-                    if (y < image.getHeight() / 2 && r > 200 && g > 200 && b < 90) yellow++;
-                }
-            }
-            return new int[] {magenta, yellow};
+            return ImageIO.read(screenshot.toFile());
         } catch (IOException e) {
             throw new AssertionError("Cannot read " + screenshot, e);
         }
-    }
-
-    private static boolean passes(int[] counts, boolean thirdPerson) {
-        return counts[0] >= 300 && (thirdPerson ? counts[1] >= 30 : counts[1] <= 20);
     }
 }

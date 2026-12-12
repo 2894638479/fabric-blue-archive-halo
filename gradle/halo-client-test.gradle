@@ -2,6 +2,7 @@
 def testClasses = layout.buildDirectory.dir('classes/haloClientTest')
 def compileTest = tasks.register('compileHaloClientTest', JavaCompile) {
     source = fileTree('src/clientTest/java') { include '**/*.java' }
+    source fileTree("src/adapters/${project.haloAdapter}/clientTest/java") { include '**/*.java' }
     classpath = sourceSets.client.compileClasspath
     destinationDirectory = testClasses
 }

@@ -13,6 +13,7 @@ def target = targetRegistry[targetName]
 if (target == null) {
 	throw new GradleException("Unknown haloTarget '${targetName}'. Available targets: ${targetRegistry.keySet().sort().join(', ')}")
 }
+ext.set('haloAdapter', target.adapter)
 ext.set('minecraft_version', target.minecraft)
 ext.set('loader', target.loader)
 ext.set('fabric_version', target.fabricApi)
@@ -115,6 +116,8 @@ sourceSets {
     client.kotlin.srcDirs 'src/gui/kotlin', 'src/core/kotlin', "src/adapters/${target.adapter}/client/kotlin"
     renderCheck {
         kotlin.srcDir 'src/core/kotlin/io/github/u2894638479/bahalo/render'
+        java.srcDir 'src/clientTest/java'
+        java.include 'test/HaloPixels.java', 'test/HaloPixelsTest.java'
         kotlin.include 'Main.kt', 'RingGeometry.kt', 'rotation.kt'
     }
 }
@@ -125,7 +128,13 @@ def checkHalo = tasks.register('checkHalo', JavaExec) {
     classpath = sourceSets.renderCheck.runtimeClasspath
     mainClass = 'MainKt'
 }
-tasks.named('check') { dependsOn checkHalo }
+def checkHaloPixels = tasks.register('checkHaloPixels', JavaExec) {
+    group = 'verification'
+    description = 'Test the screenshot classifier without running Minecraft.'
+    classpath = sourceSets.renderCheck.runtimeClasspath
+    mainClass = 'test.HaloPixelsTest'
+}
+tasks.named('check') { dependsOn checkHalo, checkHaloPixels }
 
 apply from: 'gradle/halo-client-test.gradle'
 if (providers.gradleProperty('publishTag').isPresent()) {

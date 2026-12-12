@@ -35,18 +35,27 @@ foreach ($target in $targets.PSObject.Properties.Name) {
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
 | 1.21.1、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
-| 26.1、26.1.2 | `submitCustomGeometry`，沿用 `POSITION_COLOR` 三角带 |
-| 26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
+| 26.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
-26.2 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
+26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
 
-26.2 未安装 Iris 时，用户关闭「透明」或「深度写入」仍可使用原有自定义混合或写入掩码。装有 Iris 时（包括关闭光影的情况）优先保留原版映射，不应用这两个自定义覆盖，也不修改配置文件。测试时请区分「光影调色导致颜色阈值未通过」与「光环彻底消失」。
+26.x 未安装 Iris 时，用户关闭「透明」或「深度写入」仍可使用原有自定义混合或写入掩码。装有 Iris 时（包括关闭光影的情况）优先保留原版映射，不应用这两个自定义覆盖，也不修改配置文件。测试时请区分「光影调色导致颜色阈值未通过」与「光环彻底消失」。
+
+## 截图判定与离线复查
+
+`checkHaloPixels` 会在 `check` 和 `build` 时运行合成图回归。未开启光影保持原有阈值。开启光影时，要求两张图的左右两侧都有品红外环；只在第三人称的固定头环区域左右两侧寻找黄色，允许辉光使其变浅，但不把白云或中央光柱算进去。更换站位、视角或 FOV 时应重新校准。未通过的光影组仍为 REVIEW。
+
+使用 JDK 25 可复查一对已有截图，不改写原始报告（参数顺序：第一人称、第三人称；无光影用 `vanilla`）：
+
+```powershell
+java src/clientTest/java/test/HaloPixels.java shader 0000_beacon.png 0001_player.png
+```
 
 ## 真实客户端（按需）
 
 在有可用图形驱动的本地环境运行 `./gradlew checkHaloClient`（Windows：`.\gradlew.bat checkHaloClient`）。此任务不随 `build` 启动，也不使用开发存档。首次准备 Minecraft 资源可能比较慢。
 
-测试 mod 由 `src/clientTest` 独立构建。Loom 在 `build/targets/<目标>/halo-client-test/runs/<随机目录>/` 创建测试实例，使用固定配置建世界、搭一层信标并放置青色玻璃，然后拍摄第一和第三人称截图。检查外环品红区域和头顶黄色光环，而非要求不同 GPU 输出逐像素相同。每次运行的日志和截图位于该实例的 `logs/`、`screenshots/`，需要留档请在 clean 之前复制出去。
+测试 mod 由 `src/clientTest` 和版本适配器的 `clientTest` 独立构建。直接读取已经渲染的主帧缓冲，避免 26.1.x 配合 Sodium 时 GameTest 额外重绘引起地形 uniform 未更新。Loom 在 `build/targets/<目标>/halo-client-test/runs/<随机目录>/` 创建测试实例，使用固定配置建世界、搭一层信标并放置青色玻璃，然后拍摄第一和第三人称截图。检查外环品红区域和头顶黄色光环，而非要求不同 GPU 输出逐像素相同。每次运行的日志和截图位于该实例的 `logs/`、`screenshots/`，需要留档请在 clean 之前复制出去。
 
 不要把 `-PwithHaloUi` 与该任务一起用。Fabric Client GameTest 会取消原版 GLFW 回调注册，而当前 KotlinMCUI 后端需要接管已有回调。GUI 验证改用正常客户端 `runClient -PwithHaloUi`，修改后关闭页面，退出，再通过不带该参数的 `runClient` 检查设置是否生效。
 
