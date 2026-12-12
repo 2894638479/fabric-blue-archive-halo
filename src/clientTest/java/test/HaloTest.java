@@ -3,6 +3,9 @@ package test;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.resources.Identifier;
 import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -37,6 +40,16 @@ public final class HaloTest implements FabricClientGameTest {
             c.getInput().pressKey(GLFW.GLFW_KEY_F5);
             c.waitTicks(15);
             Path player = c.takeScreenshot("player");
+            // The default fixture must stay on the actual vanilla beacon pipeline.
+            // A new pipeline built from the same snippet still loses shader overrides.
+            c.runOnClient(client -> {
+                var white = Identifier.tryBuild("blue-archive-halo", "textures/pure_white.png");
+                var halo = RenderTypes.beaconBeam(white, true);
+                if (halo.pipeline() != RenderPipelines.BEACON_BEAM_TRANSLUCENT) {
+                    throw new AssertionError("Default halo no longer uses the vanilla beacon pipeline");
+                }
+                System.out.println("HALOTEST PIPELINE " + halo.pipeline().getLocation());
+            });
             if (evidence) {
                 boolean shaderInUse = !profile.equals("vanilla") && irisShaderPackInUse();
                 boolean expected = profile.equals("shader");

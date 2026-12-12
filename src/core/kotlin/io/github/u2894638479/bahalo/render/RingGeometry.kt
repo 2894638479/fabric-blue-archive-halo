@@ -10,7 +10,8 @@ fun interface RingVertexSink {
 }
 
 fun ringGeometry(radius: Double, width: Double, sides: Int, columnSides: Int,
-                 colorAt: (Double) -> Int, submit: ((RingVertexSink) -> Unit) -> Unit) {
+                 colorAt: (Double) -> Int, quads: Boolean = false,
+                 submit: ((RingVertexSink) -> Unit) -> Unit) {
     if (sides < 3 || columnSides < 3) return
     val angles = Array(sides + 1) { i ->
         val angle = 2 * PI * i / sides
@@ -21,6 +22,17 @@ fun ringGeometry(radius: Double, width: Double, sides: Int, columnSides: Int,
         fun vertex(sample: AngleSample, r: Float, y: Float) = sink.vertex(
             r * sample.cos, y, r * sample.sin, sample.argb)
         fun edge(r1: Float, r2: Float, y1: Float, y2: Float) {
+            if (quads) {
+                for (i in 0 until sides) {
+                    val previous = angles[i]
+                    val next = angles[i + 1]
+                    vertex(previous, r1, y1)
+                    vertex(previous, r2, y2)
+                    vertex(next, r2, y2)
+                    vertex(next, r1, y1)
+                }
+                return
+            }
             vertex(angles.first(), r1, y1)
             vertex(angles.first(), r1, y1)
             for (sample in angles) {

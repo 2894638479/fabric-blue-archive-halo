@@ -47,6 +47,44 @@ fun main() {
     ringGeometry(1.0, 1.0, 4, 2, { error("sampled invalid ring") }) { invalidColumns = true }
     check(!invalidColumns)
 
+    // Each independent quad follows the corresponding strip cell's winding: i1, i2, j2, j1.
+    for (sides in listOf(3, 4, 7)) {
+        val sampled = mutableListOf<Double>()
+        val stripJobs = mutableListOf<(RingVertexSink) -> Unit>()
+        val quadJobs = mutableListOf<(RingVertexSink) -> Unit>()
+        ringGeometry(1.7, .35, sides, 3, { sampled.add(it); (it * 10000).toInt() }) {
+            stripJobs.add(it)
+        }
+        check(sampled.size == sides + 1 && sampled.indices.all { abs(sampled[it] - it.toDouble() / sides) < 1e-12 })
+        ringGeometry(1.7, .35, sides, 3, { sampled.add(it); (it * 10000).toInt() }, quads = true) {
+            quadJobs.add(it)
+        }
+        check(sampled.size == 2 * (sides + 1) && quadJobs.size == 1)
+        val stripVertices = mutableListOf<V>()
+        stripJobs.single().invoke { x, y, z, color -> stripVertices.add(V(x, y, z, color)) }
+        val quadVertices = mutableListOf<V>()
+        quadJobs.single().invoke { x, y, z, color -> quadVertices.add(V(x, y, z, color)) }
+        check(sampled.size == 2 * (sides + 1)) // invoking either deferred job never resamples
+        check(quadVertices.size == 3 * sides * 4)
+        for (edge in 0 until 3) for (i in 0 until sides) {
+            val strip = stripVertices.subList(edge * (2 * sides + 6), (edge + 1) * (2 * sides + 6))
+            val base = 2 + 2 * i
+            val expected = listOf(strip[base], strip[base + 1], strip[base + 3], strip[base + 2])
+            val face = quadVertices.subList((edge * sides + i) * 4, (edge * sides + i + 1) * 4)
+            check(face == expected) { "quad order mismatch for sides=$sides edge=$edge interval=$i" }
+        }
+    }
+    for (badSides in listOf(0, 2)) {
+        var called = false
+        ringGeometry(1.0, 1.0, badSides, 4, { error("sampled invalid ring") }, quads = true) { called = true }
+        check(!called)
+    }
+    var invalidQuadColumns = false
+    ringGeometry(1.0, 1.0, 4, 2, { error("sampled invalid ring") }, quads = true) {
+        invalidQuadColumns = true
+    }
+    check(!invalidQuadColumns)
+
     check(rotation(0, 0.0, 20) == 0.0)
     check(rotation(5, 0.0, 20) == PI / 2)
     check(rotation(5, 0.0, -20) == -PI / 2)

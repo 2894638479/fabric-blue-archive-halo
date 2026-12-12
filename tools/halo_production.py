@@ -124,7 +124,9 @@ def launch(folder, runtime, mc, profile, sha):
     (folder / "launch.args").write_text(
         "".join('"' + arg.replace("\\", "/") + '"\n' for arg in args), encoding="utf8")
     with (folder / "run.log").open("wb") as log:
-        proc = subprocess.run(["java", "@launch.args"], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
+        # Sodium's Windows/NVIDIA workaround needs more command line space than "java @launch.args".
+        proc = subprocess.run(["java", "@" + str(folder.resolve() / "launch.args")], cwd=folder,
+                              stdout=log, stderr=subprocess.STDOUT,
                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=600)
     return judge(folder, proc.returncode, profile, sha)
 

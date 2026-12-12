@@ -5,17 +5,5 @@ accessible method net/minecraft/world/level/block/entity/BeaconBlockEntity updat
 accessible method net/minecraft/client/renderer/blockentity/BeaconRenderer submitBeaconBeam (Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;FFIII)V
 accessible class net/minecraft/client/renderer/rendertype/RenderSetup$TextureBinding
 accessible field net/minecraft/client/renderer/rendertype/RenderSetup pipeline Lcom/mojang/blaze3d/pipeline/RenderPipeline;
-accessible field com/mojang/blaze3d/pipeline/RenderPipeline cull Z
-accessible field net/minecraft/client/renderer/rendertype/RenderSetup useLightmap Z
-accessible field com/mojang/blaze3d/pipeline/RenderPipeline primitiveTopology Lcom/mojang/blaze3d/PrimitiveTopology;
-accessible field com/mojang/blaze3d/pipeline/RenderPipeline colorTargetStates [Lcom/mojang/blaze3d/pipeline/ColorTargetState;
-accessible field com/mojang/blaze3d/pipeline/RenderPipeline vertexFormatPerBuffer [Lcom/mojang/blaze3d/vertex/VertexFormat;
 mutable field net/minecraft/client/renderer/rendertype/RenderSetup pipeline Lcom/mojang/blaze3d/pipeline/RenderPipeline;
-mutable field com/mojang/blaze3d/pipeline/RenderPipeline cull Z
-mutable field net/minecraft/client/renderer/rendertype/RenderSetup useLightmap Z
-mutable field com/mojang/blaze3d/pipeline/RenderPipeline primitiveTopology Lcom/mojang/blaze3d/PrimitiveTopology;
-mutable field com/mojang/blaze3d/pipeline/RenderPipeline colorTargetStates [Lcom/mojang/blaze3d/pipeline/ColorTargetState;
-mutable field com/mojang/blaze3d/pipeline/RenderPipeline vertexFormatPerBuffer [Lcom/mojang/blaze3d/vertex/VertexFormat;
 accessible field net/minecraft/client/gui/Hud isHidden Z
-accessible field net/minecraft/client/renderer/rendertype/RenderSetup sortOnUpload Z
-mutable field net/minecraft/client/renderer/rendertype/RenderSetup sortOnUpload Z
