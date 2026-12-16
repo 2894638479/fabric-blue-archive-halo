@@ -48,6 +48,7 @@ public final class HaloUiTest implements ClientModInitializer {
         var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
         if (paths.size() != 1 || !Files.isSameFile(paths.getFirst(), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Wrong mod origin: " + paths);
+        if (full) verifyCoreEntry(paths.getFirst());
         var entry = Class.forName("io.github.u2894638479.bahalo.ModMenuEntry");
         var factory = entry.getMethod("getModConfigScreenFactory").invoke(entry.getField("INSTANCE").get(null));
         var create = Class.forName("com.terraformersmc.modmenu.api.ConfigScreenFactory").getMethod("create", Screen.class);
@@ -55,6 +56,24 @@ public final class HaloUiTest implements ClientModInitializer {
         if ((screen != null) != full) throw new AssertionError("Incorrect Mod Menu entry gate");
         System.out.println("HALOUI FACTORY " + screen);
         return screen;
+    }
+
+    // The newer Core discovers client entries independently from Mod Menu.
+    private void verifyCoreEntry(Path halo) throws Exception {
+        try (var jar = new java.util.zip.ZipFile(halo.toFile())) {
+            if (jar.getEntry("META-INF/kotlinmcui/entries") == null) return; // alpha.32
+        }
+        var registry = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryLoader");
+        var entries = (Iterable<?>) registry.getMethod("getEntries").invoke(registry.getField("INSTANCE").get(null));
+        var gui = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryGui");
+        int count = 0;
+        for (var pair : entries) {
+            var entry = pair.getClass().getMethod("getFirst").invoke(pair);
+            if (entry.getClass().getName().equals("io.github.u2894638479.bahalo.GuiEntry") && gui.isInstance(entry))
+                count++;
+        }
+        if (count != 1) throw new AssertionError("Expected one Halo Core GUI entry, got " + count);
+        System.out.println("HALOUI REGISTRY GuiEntry count=" + count);
     }
 
     private void tick(Minecraft client) throws Exception {

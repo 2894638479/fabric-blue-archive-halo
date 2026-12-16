@@ -35,6 +35,22 @@ class MatrixTests(unittest.TestCase):
         cases = matrix.plan(options("--mode", "full", "--iris-off"), self.targets)
         self.assertEqual([m for m, _ in cases["fabric-26.2"]], ["bare", "full", "iris-off"])
 
+    def test_spi35_pins_only_the_full_runtime(self):
+        jars = {"fabric-loader": Path("base-loader"), "fabric-language-kotlin": Path("base-kotlin")}
+        targets = matrix.halo.check(matrix.halo.ROOT)
+        props = matrix.halo.properties(matrix.halo.ROOT / "gradle.properties")
+        target = targets["fabric-26.2"]
+        with patch.object(prod, "cached_mod", side_effect=lambda _, group, name, version: name + ":" + version) as cache:
+            for mode in ["bare", "menu", "iris-off", "shader"]:
+                self.assertEqual(tuple(jars.values()), matrix.ui_runtime(self.root, target, jars, mode))
+            self.assertEqual(tuple(jars.values()), matrix.ui_runtime(self.root, targets["fabric-26.1"], jars, "full"))
+            cache.assert_not_called()
+            self.assertEqual(("fabric-loader:0.19.5", "fabric-language-kotlin:1.14.1+kotlin.2.4.20"),
+                             matrix.ui_runtime(self.root, target, jars, "full"))
+            self.assertEqual(["KotlinMCUI:v1.0.0-alpha.35.1", "KotlinMCUI-backend:v1.0.0-alpha.35.1-fabric-26.2"],
+                             prod.ui_mods(self.root, target, props, "full")[1:])
+        self.assertEqual("1.0.0-alpha.34", matrix.halo.ui_version(targets["fabric-1.20.1"], props))
+
     def test_invalid_selections(self):
         for argv in [["fabric-26.2", "--all"], ["unknown"], ["fabric-1.21.1", "--iris-off"],
                      ["--mode", "bare", "--mode", "bare"], ["--pack", "a.zip", "--pack", "./a.zip"],

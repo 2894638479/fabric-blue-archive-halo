@@ -10,6 +10,7 @@ import subprocess
 import sys
 import zipfile
 
+import halo
 import halo_report
 import release
 
@@ -77,7 +78,7 @@ def ui_mods(cache, target, props, mode):
         return []
     jars = [cached_mod(cache, "com.terraformersmc", "modmenu", target["modMenu"])]
     if mode == "full":
-        core = "v" + props["kotlinmcui_" + target["uiAdapter"]]
+        core = "v" + halo.ui_version(target, props)
         backend = "v" + target["backend"] + "-fabric-" + target["minecraft"]
         jars += [cached_mod(cache, "com.github.2894638479", "KotlinMCUI", core),
                  cached_mod(cache, "com.github.2894638479", "KotlinMCUI-backend", backend)]

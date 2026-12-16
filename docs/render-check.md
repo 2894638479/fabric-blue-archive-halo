@@ -98,7 +98,7 @@ python tools/halo.py verify fabric-26.2 fabric-26.1.2 --mode bare --graphics-for
 ```
 
 - **准备**：先为对应目标准备 Loom 缓存、游戏资源和 UI 依赖。26.x 自动调用 `prepareHaloProduction` 创建独立测试模组；`--offline` 限制 Gradle 离线解析，`--prepared` 复用刚准备的驱动，修改测试代码后不要用此选项。旧版使用本地 intermediary 映射和 `javac` 构建探针。缺少原版依赖时，可用 `--libraries '<启动器的 libraries 目录>'` 补充，仍校验 Mojang SHA-1。旧版游戏 JVM 分别用 `--java17`、`--java21` 指定，不影响 PATH 上的 JDK 25 编译器。
-- **UI 依赖**：需要与目标表匹配的 Mod Menu、KotlinMCUI 和后端。默认构建不一定缓存后端，可先运行 `./gradlew -PhaloTarget=fabric-26.2 -PwithHaloUi prepareHaloProduction downloadAssets`。旧版用 `./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.21.1 -PwithHaloUi build downloadAssets`；另需准备下文列出的生产运行时。缺失或损坏的依赖不算测试通过。
+- **UI 依赖**：需要与目标表匹配的 Mod Menu、KotlinMCUI 和后端。26.2 使用 Core 和后端 1.0.0-alpha.35.1。先用 `./gradlew -PhaloTarget=fabric-26.2 -PwithHaloUi prepareHaloProduction downloadAssets` 缓存完整依赖，再不带 `-PwithHaloUi` 运行 `prepareHaloProduction` 生成本体基线（`halo.py verify` 未加 `--prepared` 时会自动执行）。仅 `full` 使用 Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20，并检查 Core 注册表中恰有一个光环配置页。旧版用 `./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.21.1 -PwithHaloUi build downloadAssets`；另需准备下文列出的生产运行时。缺失或损坏的依赖不算测试通过。
 - **范围**：默认只选 26.2；多个目标以空格分隔，或用 `--all`。可重复指定 `--mode bare`、`--mode menu`、`--mode full`；未指定时运行所有适用组合，无 UI 目标只跑本体。
 - **光影**：`--iris-off` 增加关闭光影的 Iris 对照，`--pack` 自动包含本体和关闭光影两组对照，可传多个 zip。默认对所有选中的现代目标生效；可重复用 `--graphics-for` 限定。将自己信任的 Iris 和 Sodium jar 放在 `<deps>/fabric-26.2/` 等对应目录。单目标也接受直接放在 `<deps>`。不将 26.x 的光影结论外推到旧版。
 - **证据**：`build/production-test/matrix/<时间戳>/report.html` 汇总每个目标、配置、截图和日志，点击表格跳转；`results.json` 记录机器可读结果和被测文件 SHA-256。退出码 0 = 全通过，1 = 有失败、阻塞或缺项，2 = 仅有待复核项及通过项。矩阵中“—”表示没有该项证据。保留原始实例，勿将测试模组、光影或其他第三方资源打包发布。
@@ -112,7 +112,7 @@ python tools/halo.py verify fabric-26.2 fabric-26.1.2 --mode bare --graphics-for
 
 完整 UI 用例在配置页打开一段时间后检查 HUD 是否保持隐藏，并对比测试配置文件的修改时间：打开时不应提前写盘，关闭后必须保存并恢复先前的 HUD 状态。26.x 在自己的临时 `options.txt` 里跳过首次无障碍引导，不修改玩家的设置。探针在原版关闭方法返回后再判定结果；即使客户端退出码是 0，若缺少完成标记也不通过。
 
-这只覆盖入口和页面生命周期，不代替分享、预览、编辑后重启等人工操作，也不等于所有版本都已获准发布。
+自动矩阵只覆盖入口和页面生命周期。验证 SPI 35 时，还需在可丢弃的世界里实际点开 **Mod Menu → Blue Archive Halo** 和 **Mod Menu → KotlinMCUI-backend → Blue Archive Halo** 两个入口。各自切换透明度或拖动玩家环半径，第三人称下检查预览与暂停，确认打开期间没有提前写盘。关闭后应返回对应的父页面，重新读盘再打开应保留编辑结果；分别从 HUD 显示和隐藏状态进入，关闭后均应恢复原值。此检查不代替分享、跨进程重启等专项测试。
 
 ## 候选包渲染检查（Windows x64，Fabric 26.x）
 

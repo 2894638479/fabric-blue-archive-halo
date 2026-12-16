@@ -93,6 +93,17 @@ def exit_code(results, expected):
     return 2 if any(r["result"] == "REVIEW" for r in results) else 0
 
 
+def ui_runtime(cache, target, jars, mode):
+    # Only the installed GUI backend requires its newer Loader and Kotlin runtime.
+    loader, kotlin = jars["fabric-loader"], jars["fabric-language-kotlin"]
+    if mode == "full":
+        if target.get("uiLoader"):
+            loader = prod.cached_mod(cache, "net.fabricmc", "fabric-loader", target["uiLoader"])
+        if target.get("uiFabricKotlin"):
+            kotlin = prod.cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", target["uiFabricKotlin"])
+    return loader, kotlin
+
+
 def modern(args, name, target, cases, binary, sha, folder):
     if not args.prepared:
         halo.gradle(halo.ROOT, name, target, "prepareHaloProduction", args.offline)
@@ -112,8 +123,7 @@ def modern(args, name, target, cases, binary, sha, folder):
                          ("fabric-language-kotlin", props["fabric_kotlin_version"])]:
         if jars[mod].name != f"{mod}-{version}.jar":
             raise ValueError(f"outdated {mod}; rerun without --prepared")
-    runtime = prod.classpath(cache, jars["fabric-loader"], mc, args.libraries)
-    base = [jars["fabric-api"], jars["fabric-language-kotlin"], test_jar]
+    runtimes = {}
     deps = args.deps / name
     if not deps.is_dir() and (not args.all and len(args.targets) <= 1 or len(set(args.graphics_for)) == 1):
         deps = args.deps
@@ -121,13 +131,17 @@ def modern(args, name, target, cases, binary, sha, folder):
     for i, (mode, pack) in enumerate(cases, 1):
         leaf = folder / f"{i:02d}-{mode}"
         try:
+            loader, kotlin = ui_runtime(cache, target, jars, mode)
+            if loader not in runtimes:
+                runtimes[loader] = prod.classpath(cache, loader, mc, args.libraries)
+            base = [jars["fabric-api"], kotlin, test_jar]
             if mode in ("menu", "full"):
                 mods = base + prod.ui_mods(cache, target, props, mode)
             else:
                 mods = base + [jars["fabric-client-gametest-api-v1"]]
             # Keep the existing GameTest profile contract.
             profile = "vanilla" if mode == "bare" else mode
-            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtime, deps)
+            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtimes[loader], deps)
         except (ValueError, OSError, KeyError, zipfile.BadZipFile) as exc:
             evidence(leaf, target, mode, pack, binary, sha, exc)
         report(folder.parent)

@@ -53,7 +53,7 @@ class TargetTests(unittest.TestCase):
         target = self.targets["fabric-1.20.1"]
         for change in [{"adapter": "1.2.3"}, {"family": "fabric-modern"}, {"widenerSha256": None},
                        {"widenerSha256": "0" * 63}, {"widenerSha256": 10 ** 63},
-                       {"uiAdapter": "alpha99"}, {"yarn": "1.21.1+build.3"}, {"adapter": "../26.2"}]:
+                       {"uiCore": "alpha99"}, {"uiAdapter": "alpha99"}, {"yarn": "1.21.1+build.3"}, {"adapter": "../26.2"}]:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.targets["fabric-1.20.1"] = {**target, **change}
                 self.write()
@@ -70,17 +70,17 @@ class TargetTests(unittest.TestCase):
         self.write()
         halo.check(self.root)
 
-    def test_jar_guards(self):
+    def make_jar(self, declaration=None):
         name = "fabric-26.2"
         target = self.targets[name]
         props = halo.properties(self.root / "gradle.properties")
         version = props["mod_version"] + "+26.2+fabric"
         path = self.root / "build/targets" / name / "libs" / f"{props['archives_base_name']}-{version}.jar"
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         depends = dict.fromkeys(["java", "fabricloader", "fabric-api", "fabric-language-kotlin"], "*")
         meta = {"id": "blue-archive-halo", "version": version, "depends": {**depends, "minecraft": "26.2"},
                 "environment": "client", "accessWidener": "bahalo.accesswidener", "mixins": ["blue-archive-halo-client.mixin.json"],
-                "entrypoints": {"modmenu": []}, "breaks": {"kotlinmcui": "<" + props["kotlinmcui_" + target["uiAdapter"]]},
+                "entrypoints": {"modmenu": []}, "breaks": {"kotlinmcui": "<" + halo.ui_version(target, props)},
                 "suggests": dict.fromkeys(["kotlinmcui", "modmenu", "kotlinmcuibackend"], "*")}
         marker = halo.UI_MARKERS[target["uiAdapter"]]
         with zipfile.ZipFile(path, "w") as jar:
@@ -91,8 +91,15 @@ class TargetTests(unittest.TestCase):
             jar.write(self.root / "src/adapters/26.2/main/resources/bahalo.accesswidener", "bahalo.accesswidener")
             jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nFabric-Minecraft-Version: 26.2\r\n"
                          "Fabric-Mapping-Namespace: official\r\n\r\n")
-            for file in ["assets/blue-archive-halo/lang/zh_cn.json", marker]:
-                jar.writestr(file, b"")
+            jar.writestr("assets/blue-archive-halo/lang/zh_cn.json", b"")
+            if declaration is None:
+                jar.write(self.root / "src/gui-adapters" / target["uiAdapter"] / "resources" / marker, marker)
+            else:
+                jar.writestr(marker, declaration)
+        return name, target, path
+
+    def test_jar_guards(self):
+        name, target, path = self.make_jar()
         with self.assertRaisesRegex(ValueError, "missing mixin"):
             halo.check_jar(self.root, name, target)
         with zipfile.ZipFile(path, "a") as jar:
@@ -104,6 +111,16 @@ class TargetTests(unittest.TestCase):
             jar.writestr("test/HaloTest.class", b"")
         with self.assertRaisesRegex(ValueError, "contaminated"):
             halo.check_jar(self.root, name, target)
+
+    def test_registry_rejects_missing_client_or_duplicate_entries(self):
+        entry = "io.github.u2894638479.bahalo.GuiEntry"
+        for bad in [entry, entry + " server", (entry + " client\n") * 2]:
+            with self.subTest(bad=bad):
+                name, target, path = self.make_jar(bad)
+                with zipfile.ZipFile(path, "a") as jar:
+                    jar.writestr("mix/Render.class", b"")
+                with self.assertRaisesRegex(ValueError, "wrong GUI entry declaration"):
+                    halo.check_jar(self.root, name, target)
 
     def test_duplicate_key(self):
         self.registry.write_text('{"fabric-26.2": {}, "fabric-26.2": {}}', encoding="utf-8")

@@ -25,6 +25,14 @@ def properties(path):
                 if "=" in line and not line.startswith("#"))
 
 
+def ui_version(target, props):
+    # Several Core releases may use the same source adapter and registry format.
+    key = target.get("uiCore", target["uiAdapter"])
+    if not isinstance(key, str) or not props.get("kotlinmcui_" + key):
+        raise ValueError(f"unknown GUI Core: {key}")
+    return props["kotlinmcui_" + key]
+
+
 def unique(pairs):
     result = {}
     for key, value in pairs:
@@ -109,10 +117,11 @@ def check(root):
         ui = target["uiAdapter"]
         required = ["fabricApi"]
         if ui is not None:
-            if ui not in UI_MARKERS or not props.get("kotlinmcui_" + ui):
+            if ui not in UI_MARKERS:
                 raise ValueError(f"{name}: unknown GUI adapter")
+            ui_version(target, props)
             required += ["backend", "modMenu"]
-        elif any(k in target for k in ("modMenu", "backend", "uiLoader", "uiFabricKotlin")):
+        elif any(k in target for k in ("modMenu", "backend", "uiCore", "uiLoader", "uiFabricKotlin")):
             raise ValueError(f"{name}: GUI dependencies without GUI adapter")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
             raise ValueError(f"{name}: missing dependency")
@@ -159,13 +168,20 @@ def inspect_binary(root, path, version, target):
             raise ValueError(f"missing mixin in {path}")
         ui = target["uiAdapter"]
         markers = files.intersection(UI_MARKERS.values())
+        if ui and UI_MARKERS[ui] in files:
+            # A correct path alone does not prove Core can discover exactly one client page.
+            entry = PACKAGE.replace("/", ".") + ".GuiEntry"
+            expected = [entry] if ui == "alpha32" else [entry, "client"]
+            lines = jar.read(UI_MARKERS[ui]).decode("utf-8").splitlines()
+            if [line.split() for line in lines if line.strip()] != [expected]:
+                raise ValueError(f"wrong GUI entry declaration in {path}")
         gui_classes = {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"}
         gui_keys = {"modmenu", "kotlinmcui", "kotlinmcuibackend"}
         if (markers != ({UI_MARKERS[ui]} if ui else set())
                 or ("modmenu" in meta["entrypoints"]) != bool(ui)
                 or files.intersection(gui_classes) != (gui_classes if ui else set())
                 or gui_keys.intersection(meta.get("suggests", {})) != (gui_keys if ui else set())
-                or meta.get("breaks", {}).get("kotlinmcui") != ("<" + props["kotlinmcui_" + ui] if ui else None)):
+                or meta.get("breaks", {}).get("kotlinmcui") != ("<" + ui_version(target, props) if ui else None)):
             raise ValueError(f"wrong GUI adapter in {path}")
 
 
@@ -211,7 +227,7 @@ def main():
     if args.command == "list":
         for name, t in targets.items():
             status = "release" if t["releaseReady"] else "build-only"
-            print(name, t["family"], t["adapter"], t["uiAdapter"] or "headless", status, sep="\t")
+            print(name, t["family"], t["adapter"], t.get("uiCore", t["uiAdapter"]) or "headless", status, sep="\t")
     elif args.command == "check":
         print(f"Checked {len(targets)} targets")
     else:

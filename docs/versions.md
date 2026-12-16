@@ -18,7 +18,7 @@ python tools/halo.py verify --all --plan
 
 | 目标 | 工程 / 映射 | 渲染适配器 | KotlinMCUI | 当前范围 |
 | --- | --- | --- | --- | --- |
-| fabric-26.2 | 根工程 / modern | 26.2 | alpha32 | 基准，可列入候选 |
+| fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
 | fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | alpha32 | 可列入候选 |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 | alpha32 | 可列入候选 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 | alpha34 | 可列入候选 |
@@ -35,13 +35,13 @@ python tools/halo.py verify --all --plan
 
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
-- 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 使用自己的页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
-- 统一模组版本和 UI Core 对应关系在根 `gradle.properties`；每个游戏目标的版本、映射和依赖在 [targets.json](../gradle/targets.json)。旧版生产探针也从这里读取依赖。
+- 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
+- 统一模组版本和 UI Core 对应关系在根 `gradle.properties`；每个游戏目标的版本、映射和依赖在 [targets.json](../gradle/targets.json)。`uiAdapter` 选择源码，`uiCore` 选择 `kotlinmcui_<键>` 版本，未填写时与 `uiAdapter` 同名。26.2 在复用 alpha34 入口的同时使用 Core alpha.35.1；1.20.1 仍用 alpha.34。`uiLoader` 和 `uiFabricKotlin` 只在装齐 UI 的环境生效，不提高本体的最低依赖。
 
 ## 增加一个版本
 
 1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn`。
-2. 没有兼容的 UI 时设 `uiAdapter: null`，不要填 `modMenu`、`backend`、`uiLoader` 或 `uiFabricKotlin`。这会完全排除 GUI 源码、依赖和元数据，只保留文件配置。它与已有五个目标的“包内支持 UI，但玩家可不安装 UI”不同。
+2. 没有兼容的 UI 时设 `uiAdapter: null`，不要填 `uiCore`、`modMenu`、`backend`、`uiLoader` 或 `uiFabricKotlin`。这会完全排除 GUI 源码、依赖和元数据，只保留文件配置。它与已有五个目标的“包内支持 UI，但玩家可不安装 UI”不同。
 3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。接通 UI 后补齐匹配的 `uiAdapter`、`modMenu` 和 `backend`，必要时另设完整 UI 开发运行时的 Loader 和 Fabric Language Kotlin。
 4. 用 `python tools/halo.py verify <目标>`，按[渲染验证](render-check.md)检查本体、可选 UI 和适用的光影组合。26.x 用客户端测试模组；旧版用 remap 后的 jar 和独立探针。缺少资源、未运行或仅编译都不算实机通过。
 5. 旧版按下节校对 remap。确认可选 UI、产物和实机验证都通过后，才将目标设为 `releaseReady: true`。push / PR 构建所有登记目标；[发布](release.md)只选本次清单里的目标，仍需审核候选包和人工确认。

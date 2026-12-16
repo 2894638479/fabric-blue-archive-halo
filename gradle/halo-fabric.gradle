@@ -16,7 +16,7 @@ def common = new Properties()
 new File(root, 'gradle.properties').withInputStream { common.load(it) }
 def hasGui = target.uiAdapter != null
 def withGui = providers.gradleProperty('withHaloUi').isPresent()
-def uiVersion = hasGui ? common["kotlinmcui_${target.uiAdapter}".toString()] : ''
+def uiVersion = hasGui ? common["kotlinmcui_${target.uiCore ?: target.uiAdapter}".toString()] : ''
 if ((hasGui && !uiVersion) || (!hasGui && withGui)) {
     throw new GradleException("No compatible GUI configured for ${nameKey}")
 }

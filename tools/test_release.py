@@ -58,7 +58,8 @@ class ReleaseTests(unittest.TestCase):
                         f"Fabric-Mapping-Namespace: {namespace}\r\n\r\n")
             zf.writestr("bahalo.accesswidener", self.official if aw is None else aw)
             zf.writestr("blue-archive-halo-client.mixin.json", '{"package":"mix","client":["M"]}')
-            for entry in [halo.UI_MARKERS[spec["uiAdapter"]], "assets/blue-archive-halo/lang/zh_cn.json",
+            zf.writestr(halo.UI_MARKERS[spec["uiAdapter"]], "io.github.u2894638479.bahalo.GuiEntry\n")
+            for entry in ["assets/blue-archive-halo/lang/zh_cn.json",
                           "mix/M.class", f"{halo.PACKAGE}/Entry.class", f"{halo.PACKAGE}/config/RingShare.class",
                           f"{halo.PACKAGE}/GuiEntry.class", f"{halo.PACKAGE}/ModMenuEntry.class"]:
                 zf.writestr(entry, b"test")

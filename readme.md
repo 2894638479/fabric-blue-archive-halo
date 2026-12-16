@@ -1,8 +1,8 @@
 # Blue Archive Halo · Fabric 26.x
 
-**只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。26.x 使用 Java 25，开发环境采用 Fabric Loader 0.19.3。
+**只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。26.x 使用 Java 25，仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
 
-**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配游戏版本的 KotlinMCUI 后端。26.x 开发配置使用 KotlinMCUI 1.0.0-alpha.32，Mod Menu 和后端版本见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
+**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配游戏版本的 KotlinMCUI 后端。26.1 系列使用 KotlinMCUI 1.0.0-alpha.32。本分支的 26.2 版本使用 Core 和 Fabric 26.2 后端 1.0.0-alpha.35.1；装齐 UI 时需要 Fabric Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。各版本依赖见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
 
 配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
 

@@ -5,9 +5,12 @@
     "loader": "fabric",
     "adapter": "26.2",
     "fabricApi": "0.154.2+26.2",
-    "uiAdapter": "alpha32",
+    "uiAdapter": "alpha34",
+    "uiCore": "alpha35",
     "modMenu": "20.0.1",
-    "backend": "1.0.0-alpha.19",
+    "backend": "1.0.0-alpha.35.1",
+    "uiLoader": "0.19.5",
+    "uiFabricKotlin": "1.14.1+kotlin.2.4.20",
     "releaseReady": true
   },
   "fabric-26.1.2": {
