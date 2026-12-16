@@ -22,6 +22,8 @@ public final class Probe implements ClientModInitializer {
             "setblock 0 210 25 glass", "fill -1 195 -1 1 195 1 iron_block",
             "setblock 0 196 0 beacon", "setblock 0 197 0 cyan_stained_glass");
     private final String mode = System.getProperty("halo.ui");
+    private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
+    private java.nio.file.attribute.FileTime beforeOpen;
     private int ticks, delay;
     private boolean originalHudHidden, checkNewUi;
     private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
@@ -96,6 +98,7 @@ public final class Probe implements ClientModInitializer {
                 delay = 18; step = Step.MENU;
             }
             case MENU -> {
+                beforeOpen = Files.getLastModifiedTime(CONFIG);
                 var screen = mode.equals("bare") ? null : openConfig();
                 if (screen == null) step = Step.VERIFY;
                 else {
@@ -106,8 +109,11 @@ public final class Probe implements ClientModInitializer {
             }
             case PAGE -> {
                 if (client.field_1755 == null) throw new AssertionError("Screen closed unexpectedly");
-                if (checkNewUi && !client.field_1690.field_1842)
+                if (!Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
+                    throw new AssertionError("Config written while page open");
+                if (!client.field_1690.field_1842)
                     throw new AssertionError("Config page did not hide HUD");
+                System.out.println("HALOPROBE OPEN hudHidden=true configUnchanged=true");
                 shot(client, "ui");
                 delay = 20; step = Step.CLOSE;
             }
@@ -122,7 +128,9 @@ public final class Probe implements ClientModInitializer {
                     if (client.field_1755 != null) throw new AssertionError("Config did not close");
                     if (client.field_1690.field_1842 != originalHudHidden)
                         throw new AssertionError("HUD not restored after closing config");
-                    System.out.println("HALOPROBE CLOSED hudHidden=" + client.field_1690.field_1842);
+                    if (Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
+                        throw new AssertionError("Config not saved on close");
+                    System.out.println("HALOPROBE CLOSED hudHidden=" + client.field_1690.field_1842 + " saved=true");
                 }
                 if (!HaloPixels.check(ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile()),
                         ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))

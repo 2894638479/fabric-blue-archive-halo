@@ -1,0 +1,156 @@
+// Both builds use the same source tree, version, tests and Fabric metadata.
+// Only the Loom plugin, mappings, dependency configurations and JVM level differ.
+def root = project.haloRoot
+def modern = project.haloFamily == 'fabric-modern'
+def registry = new groovy.json.JsonSlurper().parse(new File(root, 'gradle/targets.json'))
+def nameKey = providers.gradleProperty('haloTarget').getOrElse(project.haloDefault)
+def target = registry[nameKey]
+if (!target || target.family != project.haloFamily || nameKey != "fabric-${target.minecraft}") {
+    throw new GradleException("Invalid target '${nameKey}' for ${project.haloFamily}. Use python tools/halo.py list.")
+}
+if (providers.gradleProperty('publishTag').isPresent()) {
+    throw new GradleException('Building and publishing are separate. Use the reviewed candidate workflow.')
+}
+
+def common = new Properties()
+new File(root, 'gradle.properties').withInputStream { common.load(it) }
+def hasGui = target.uiAdapter != null
+def withGui = providers.gradleProperty('withHaloUi').isPresent()
+def uiVersion = hasGui ? common["kotlinmcui_${target.uiAdapter}".toString()] : ''
+if ((hasGui && !uiVersion) || (!hasGui && withGui)) {
+    throw new GradleException("No compatible GUI configured for ${nameKey}")
+}
+
+ext.haloAdapter = target.adapter
+ext.minecraft_version = target.minecraft
+ext.loader = target.loader
+version = "${common.mod_version}+${target.minecraft}+${target.loader}"
+group = common.maven_group
+base.archivesName = common.archives_base_name
+layout.buildDirectory.set(new File(root, "build/targets/${nameKey}"))
+
+apply plugin: 'idea'
+idea.module.downloadSources = true
+
+def src = new File(root, 'src')
+def family = new File(src, "families/${target.family}/client")
+def adapter = new File(src, "adapters/${target.adapter}")
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        "blue-archive-halo" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+    accessWidenerPath = new File(adapter, 'main/resources/bahalo.accesswidener')
+}
+
+if (hasGui) {
+    repositories {
+        maven { url "https://maven.terraformersmc.com" }
+        exclusiveContent {
+            forRepository { maven { url "https://jitpack.io" } }
+            filter {
+                includeModule("com.github.2894638479", "KotlinMCUI")
+                includeModule("com.github.2894638479", "KotlinMCUI-backend")
+            }
+        }
+    }
+}
+
+def modDep = modern ? 'implementation' : 'modImplementation'
+def apiDep = modern ? 'compileOnly' : 'modCompileOnly'
+def runtimeDep = modern ? 'runtimeOnly' : 'modLocalRuntime'
+def loaderVersion = withGui && target.uiLoader ? target.uiLoader : project.loader_version
+def kotlinVersion = withGui && target.uiFabricKotlin ? target.uiFabricKotlin : common.fabric_kotlin_version
+dependencies {
+    minecraft "com.mojang:minecraft:${target.minecraft}"
+    if (!modern) mappings "net.fabricmc:yarn:${target.yarn}:v2"
+    add(modDep, "net.fabricmc:fabric-loader:${loaderVersion}")
+    add(modDep, "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}")
+    add(modDep, "net.fabricmc:fabric-language-kotlin:${kotlinVersion}")
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
+    if (hasGui) {
+        def menu = "com.terraformersmc:modmenu:${target.modMenu}"
+        def ui = "com.github.2894638479:KotlinMCUI:v${uiVersion}"
+        add(apiDep, menu)
+        add(apiDep, ui)
+        if (withGui) {
+            add(runtimeDep, menu)
+            add(runtimeDep, ui)
+            add(runtimeDep, "com.github.2894638479:KotlinMCUI-backend:v${target.backend}-${target.loader}-${target.minecraft}")
+        }
+    }
+}
+
+sourceSets {
+    main.resources.setSrcDirs([new File(src, 'main/resources'), new File(adapter, 'main/resources')])
+    client.java.setSrcDirs([new File(family, 'java'), new File(adapter, 'client/java')])
+    client.kotlin.setSrcDirs([new File(src, 'core/kotlin'), new File(src, 'common/kotlin'),
+                              new File(family, 'kotlin'), new File(adapter, 'client/kotlin')])
+    client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources')])
+    if (hasGui) {
+        def gui = new File(src, "gui-adapters/${target.uiAdapter}")
+        client.kotlin.srcDirs new File(src, 'gui/kotlin'), new File(gui, 'kotlin')
+        client.resources.srcDir new File(gui, 'resources')
+    }
+    renderCheck {
+        kotlin.setSrcDirs([new File(src, 'renderCheck/kotlin'), new File(src, 'core/kotlin/io/github/u2894638479/bahalo/render')])
+        java.setSrcDirs([new File(src, 'renderCheck/java'), new File(src, 'clientTest/java')])
+        java.include 'test/HaloPixels.java', 'test/HaloPixelsTest.java'
+        kotlin.include 'Main.kt', 'RingGeometry.kt', 'rotation.kt'
+    }
+    shareCheck {
+        kotlin.setSrcDirs([new File(src, 'shareCheck/kotlin')])
+        compileClasspath += sourceSets.client.compileClasspath
+    }
+}
+
+def metadata = [version: project.version.toString(), minecraft_version: target.minecraft,
+                min_loader: project.haloMinLoader, min_java: project.haloJava,
+                fabric_kotlin_version: common.fabric_kotlin_version, kotlinmcui_version: uiVersion]
+processResources {
+    inputs.properties(metadata)
+    filesMatching('fabric.mod.json') { expand(metadata) }
+    if (!hasGui) {
+        doLast {
+            def file = new File(destinationDir, 'fabric.mod.json')
+            def mod = new groovy.json.JsonSlurper().parse(file)
+            mod.description = '仿碧蓝档案光环。此版本仅支持配置文件。'
+            mod.entrypoints.remove('modmenu')
+            mod.remove('breaks')
+            ['modmenu', 'kotlinmcui', 'kotlinmcuibackend'].each { mod.suggests.remove(it) }
+            file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod)), 'UTF-8')
+        }
+    }
+}
+
+jar {
+    inputs.property 'archivesName', base.archivesName
+    from(new File(root, 'LICENSE')) { rename { "${it}_${common.archives_base_name}" } }
+}
+
+def checkHalo = tasks.register('checkHalo', JavaExec) {
+    group = 'verification'
+    description = 'Check halo geometry and animation without launching Minecraft.'
+    classpath = sourceSets.renderCheck.runtimeClasspath
+    mainClass = 'MainKt'
+}
+def checkHaloPixels = tasks.register('checkHaloPixels', JavaExec) {
+    group = 'verification'
+    description = 'Test the screenshot classifier without running Minecraft.'
+    classpath = sourceSets.renderCheck.runtimeClasspath
+    mainClass = 'test.HaloPixelsTest'
+}
+tasks.named('check') { dependsOn checkHalo, checkHaloPixels }
+
+// Exercise the actual client models without starting Minecraft or reading a clipboard.
+kotlin.target.compilations.shareCheck.associateWith(kotlin.target.compilations.client)
+def checkHaloSharing = tasks.register('checkHaloSharing', JavaExec) {
+    group = 'verification'
+    description = 'Check share codes, previews and atomic ring replacement.'
+    classpath = sourceSets.shareCheck.output + sourceSets.client.runtimeClasspath
+    mainClass = 'io.github.u2894638479.bahalo.config.ShareCheckKt'
+}
+tasks.named('check') { dependsOn checkHaloSharing }

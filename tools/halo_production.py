@@ -61,6 +61,29 @@ def classpath(cache, loader, mc, launcher_libraries=None):
     return cp + [client], assets, index
 
 
+def cached_mod(cache, group, name, version):
+    folder = cache / "modules-2/files-2.1" / group / name / version
+    matches = list(folder.glob(f"*/{name}-{version}.jar"))
+    if not matches:
+        raise FileNotFoundError(f"Missing dependency: {name} {version}")
+    for jar in matches:
+        if digest(jar, "sha1") == jar.parent.name.zfill(40):
+            return jar
+    raise ValueError(f"Corrupt dependency: {folder}")
+
+
+def ui_mods(cache, target, props, mode):
+    if mode == "bare":
+        return []
+    jars = [cached_mod(cache, "com.terraformersmc", "modmenu", target["modMenu"])]
+    if mode == "full":
+        core = "v" + props["kotlinmcui_" + target["uiAdapter"]]
+        backend = "v" + target["backend"] + "-fabric-" + target["minecraft"]
+        jars += [cached_mod(cache, "com.github.2894638479", "KotlinMCUI", core),
+                 cached_mod(cache, "com.github.2894638479", "KotlinMCUI-backend", backend)]
+    return jars
+
+
 def graphics_mods(deps):
     result = {}
     for path in deps.glob("*.jar"):
@@ -111,20 +134,27 @@ def judge(folder, code, profile, sha):
     return "PASS", "加载来源、光影状态及第一/第三人称颜色覆盖检查通过"
 
 
-def launch(folder, runtime, mc, profile, sha):
+def launch(folder, runtime, mc, profile, sha, *, ui_binary=None):
     cp, assets, index = runtime
     args = [
         "-Xmx3G", "-XX:ActiveProcessorCount=5", "--enable-native-access=ALL-UNNAMED",
         "--sun-misc-unsafe-memory-access=allow", "-Dfabric.development=false",
-        "-Dfabric.client.gametest=true", "-Dfabric.client.gametest.modid=halotest",
-        "-Dfabric.client.gametest.testModResourcesPath=" + str(folder / "testresources"),
-        "-Dhalo.profile=" + profile, "-Dhalo.sha256=" + sha,
+    ]
+    if ui_binary:
+        args += ["-Dhalo.ui=" + profile, "-Dhalo.jar=" + str(ui_binary)]
+    else:
+        (folder / "testresources").mkdir()
+        args += [
+            "-Dfabric.client.gametest=true", "-Dfabric.client.gametest.modid=halotest",
+            "-Dfabric.client.gametest.testModResourcesPath=" + str(folder / "testresources"),
+            "-Dhalo.profile=" + profile, "-Dhalo.sha256=" + sha,
+        ]
+    args += [
         "-cp", os.pathsep.join(map(str, cp)), "net.fabricmc.loader.impl.launch.knot.KnotClient",
         "--username", "HaloTest", "--version", mc, "--accessToken", "0",
         "--gameDir", str(folder), "--assetsDir", str(assets), "--assetIndex", index,
         "--width", "960", "--height", "540",
     ]
-    (folder / "testresources").mkdir()
     (folder / "launch.args").write_text(
         "".join('"' + arg.replace("\\", "/") + '"\n' for arg in args), encoding="utf8")
     with (folder / "run.log").open("wb") as log:
@@ -132,29 +162,59 @@ def launch(folder, runtime, mc, profile, sha):
         proc = subprocess.run(["java", "@" + str(folder.resolve() / "launch.args")], cwd=folder,
                               stdout=log, stderr=subprocess.STDOUT,
                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=600)
+    if ui_binary:
+        return judge_ui(folder, proc.returncode, profile)
     return judge(folder, proc.returncode, profile, sha)
+
+
+def judge_ui(folder, code, mode):
+    text = (folder / "run.log").read_text(encoding="utf8", errors="replace")
+    for line in text.splitlines():
+        if "HALOUI FAIL " in line:
+            return "FAIL", line.partition("HALOUI FAIL ")[2]
+    if code != 0 or f"HALOUI PASS {mode}" not in text or "load config failed" in text:
+        return "FAIL", f"配置入口验证失败（退出码 {code}），见日志"
+    if mode == "menu":
+        if "HALOUI FACTORY null" not in text:
+            return "FAIL", "未证实 Mod Menu 入口不可用"
+        return "PASS", "只装 Mod Menu 时未提供无效配置页"
+    shot = folder / "screenshots/ui.png"
+    if ("HALOUI OPEN hudHidden=true configUnchanged=true" not in text
+            or not any("HALOUI CLOSED hudHidden=" in line and "saved=true" in line for line in text.splitlines())
+            or not shot.is_file() or not shot.stat().st_size):
+        return "FAIL", "缺少配置页截图、保存时机或 HUD 恢复证据"
+    return "PASS", "配置页打开期间隐藏 HUD、未提前写盘，关闭后保存并恢复 HUD"
 
 
 def run_case(folder, profile, pack, mc, mods, binary, sha, runtime, deps):
     folder.mkdir()
     case = {"profile": profile, "minecraft": mc, "jar": binary.name, "sha256": sha,
             "shader": pack.name if pack else None, "mods": []}
+    ui = profile in ("full", "menu")
+    if ui:
+        case["scope"] = "ui"
     try:
         selected = mods + [binary]
         shutil.copytree(ROOT / "src/clientTest/config", folder / "config")
-        if profile != "vanilla":
+        if ui:
+            # A fresh normal client otherwise stops at accessibility onboarding, not the title screen.
+            (folder / "options.txt").write_text(
+                "onboardAccessibility:false\npauseOnLostFocus:false\nguiScale:2\nmaxFps:60\n", encoding="ascii")
+        if profile in ("iris-off", "shader"):
             configure_shader(folder, pack)
-        if pack:
-            case["shader_sha256"] = digest(folder / "shaderpacks" / pack.name)
-        if profile != "vanilla":
+            if pack:
+                case["shader_sha256"] = digest(folder / "shaderpacks" / pack.name)
             selected += graphics_mods(deps)
         (folder / "mods").mkdir()
         for path in selected:
             shutil.copyfile(path, folder / "mods" / path.name)
             case["mods"].append(path.name)
-        case["result"], case["reason"] = launch(folder, runtime, mc, profile, sha)
+        copied = folder / "mods" / binary.name
+        if digest(copied) != sha:
+            raise ValueError("Binary changed during verification")
+        case["result"], case["reason"] = launch(folder, runtime, mc, profile, sha, ui_binary=copied if ui else None)
     except FileNotFoundError as exc:
-        case.update(result="BLOCKED", reason=str(exc))
+        case.update(result="FAIL" if (folder / "run.log").exists() else "BLOCKED", reason=str(exc))
     except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, zipfile.BadZipFile) as exc:
         case.update(result="FAIL", reason=str(exc))
     (folder / "case.json").write_text(json.dumps(case, ensure_ascii=False, indent=2), encoding="utf8")
@@ -179,6 +239,8 @@ def main():
         parser.error("target absent from verified candidate")
     _, configs = release.manifest(receipt["version"])
     config = configs[args.target]
+    if config["family"] != "fabric-modern":
+        parser.error("legacy candidates require tools/halo.py verify " + args.target + " --candidate DIR --sha SHA")
     name = release.artifact_name(receipt["version"], config)
     sha = receipt["files"][name]["sha256"]
     tests = ROOT / "build/targets" / args.target / "halo-client-test"

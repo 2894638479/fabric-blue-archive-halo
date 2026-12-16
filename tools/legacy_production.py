@@ -10,18 +10,13 @@ import struct
 import subprocess
 import zipfile
 
-from halo_production import ROOT, WORK, classpath, digest
+from halo_production import ROOT, WORK, cached_mod, classpath, digest, ui_mods
+import halo
 import halo_report
 
 
-# DataVersion, Fabric API, Mod Menu.
-TARGETS = {"1.20.1": (3465, "0.92.6+1.20.1", "7.2.2"), "1.21.1": (3955, "0.116.4+1.21.1", "11.0.0")}
-# Core and backend must move together. Keep the no-UI clients on the pre-upgrade runtime.
-BASE_RUNTIME = ("0.19.3", "1.13.12+kotlin.2.4.0")
-UI_STACK = {
-    "1.20.1": ("v1.0.0-alpha.34", "v1.0.0-alpha.21", ("0.19.5", "1.14.1+kotlin.2.4.20")),
-    "1.21.1": ("v1.0.0-alpha.32", "v1.0.0-alpha.18", BASE_RUNTIME),
-}
+# Only the world format is specific to the probe. Build and test use one dependency registry.
+DATA_VERSIONS = {"1.20.1": 3465, "1.21.1": 3955}
 CONFIG = "blue-archive-halo-config.json"
 BEACONS = "blue-archive-halo-beacon-cache.json"
 
@@ -55,7 +50,7 @@ def create_world(folder, mc):
     world.mkdir(parents=True)
     dims = dimension("overworld", "overworld") + dimension("the_nether", "nether") + dimension("the_end", "end")
     settings = b"\x04" + utf("seed") + struct.pack(">q", 6117) + flag("generate_features", 0)
-    data = (number("DataVersion", TARGETS[mc][0]) + number("version", 19133) + text("LevelName", "HaloTest")
+    data = (number("DataVersion", DATA_VERSIONS[mc]) + number("version", 19133) + text("LevelName", "HaloTest")
             + number("GameType", 1) + flag("allowCommands", 1) + flag("initialized", 1)
             + number("SpawnX", 0) + number("SpawnY", 211) + number("SpawnZ", 25)
             + obj("GameRules", text("sendCommandFeedback", "false")) + obj("DragonFight", b"")
@@ -121,13 +116,18 @@ def launch(folder, args, mode, runtime, binary):
         raise ValueError(f"Game or probe failure (exit {proc.returncode}), see run.log")
     if "load config failed" in log or (args.baseline and "load cache failed" in log):
         raise ValueError("Failed to load existing fixture")
-    if mode == "full" and not (folder / "screenshots/ui.png").stat().st_size:
-        raise ValueError("Missing UI screenshot")
+    shots = ["0000_beacon", "0001_player"] + (["ui"] if mode == "full" else [])
+    for shot in shots:
+        if not (folder / f"screenshots/{shot}.png").stat().st_size:
+            raise ValueError(f"Missing screenshot: {shot}")
+    if mode == "full" and ("HALOPROBE OPEN hudHidden=true configUnchanged=true" not in log
+            or not any("HALOPROBE CLOSED hudHidden=" in line and "saved=true" in line for line in log.splitlines())):
+        raise ValueError("No evidence of correct HUD and save lifecycle")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mc", choices=TARGETS)
+    p.add_argument("mc", choices=DATA_VERSIONS)
     p.add_argument("jar", type=Path, help="the remapped release jar")
     p.add_argument("--java", default="java", help="absolute path to the game JVM")
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
@@ -137,27 +137,32 @@ def main():
     args = p.parse_args()
     if os.name != "nt":
         p.error("requires Windows x64")
+    batch = WORK / ("legacy-" + args.mc) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    try:
+        return run(args, batch)
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        p.error(str(exc))
+
+
+def run(args, batch, *, expected_sha=None):
     mc, cache = args.mc, args.cache.resolve()
-    modes = args.mode or ["bare", "menu", "full"]
+    target = halo.check(ROOT)["fabric-" + mc]
+    props = halo.properties(ROOT / "gradle.properties")
+    ui = target["uiAdapter"]
+    modes = args.mode or (["bare", "menu", "full"] if ui else ["bare"])
+    if not ui and modes != ["bare"]:
+        raise ValueError("no GUI configured for this target")
     if len(set(modes)) != len(modes):
-        p.error("duplicate mode")
-    batch = WORK / ("legacy-" + mc) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        raise ValueError("duplicate mode")
     batch.mkdir(parents=True)
     print(batch, flush=True)
 
-    def lib(group, name, version):
-        folder = cache / "modules-2/files-2.1" / group / name / version
-        for jar in folder.glob(f"*/{name}-{version}.jar"):
-            if digest(jar, "sha1") == jar.parent.name.zfill(40):
-                return jar
-        raise ValueError(f"Missing or corrupt dependency: {folder}")
-
-    _, fabric, menu = TARGETS[mc]
-    core, backend, ui_runtime = UI_STACK[mc]
-    api = lib("net.fabricmc.fabric-api", "fabric-api", fabric)
+    base_runtime = (props["loader_version"], props["fabric_kotlin_version"])
+    ui_runtime = (target.get("uiLoader", base_runtime[0]), target.get("uiFabricKotlin", base_runtime[1]))
+    api = cached_mod(cache, "net.fabricmc.fabric-api", "fabric-api", target["fabricApi"])
     libraries = args.libraries.resolve() if args.libraries else None
     mapping = driver = None
-    sha = digest(args.jar)
+    sha = expected_sha or digest(args.jar)
     failed = False
     for i, mode in enumerate(modes, 1):
         folder = batch / f"{i:02d}-{mode}"
@@ -165,20 +170,16 @@ def main():
         (folder / "config").mkdir()
         result = dict(profile=mode, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL")
         try:
-            loader_version, kotlin_version = ui_runtime if mode == "full" else BASE_RUNTIME
+            loader_version, kotlin_version = ui_runtime if mode == "full" else base_runtime
             result["loader"] = loader_version
-            loader = lib("net.fabricmc", "fabric-loader", loader_version)
-            kotlin = lib("net.fabricmc", "fabric-language-kotlin", kotlin_version)
+            loader = cached_mod(cache, "net.fabricmc", "fabric-loader", loader_version)
+            kotlin = cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", kotlin_version)
             cp, assets, index = classpath(cache, loader, mc, libraries)
             if driver is None:
                 mapping, driver = prepare(batch, cache, mc, api, loader)
             runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
             mods = [args.jar, driver, api, kotlin]
-            if mode != "bare":
-                mods.append(lib("com.terraformersmc", "modmenu", menu))
-            if mode == "full":
-                mods.extend([lib("com.github.2894638479", "KotlinMCUI", core),
-                             lib("com.github.2894638479", "KotlinMCUI-backend", backend + "-fabric-" + mc)])
+            mods.extend(ui_mods(cache, target, props, mode))
             for jar in mods:
                 shutil.copyfile(jar, folder / "mods" / jar.name)
                 result["mods"].append(jar.name)
@@ -199,8 +200,10 @@ def main():
                     saved = json.loads((folder / "config" / name).read_text(encoding="utf8"))
                     if old != saved:
                         raise ValueError(f"Changed fixture: {name}")
-            result.update(result="PASS", reason="光环与入口检查通过" + ("，配置页截图见 screenshots/ui.png" if mode == "full" else ""))
-        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            result.update(result="PASS", reason="光环与入口检查通过" + ("，配置页开关、HUD 恢复与保存时机正常" if mode == "full" else ""))
+        except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
+            if isinstance(exc, FileNotFoundError) and not (folder / "run.log").exists():
+                result["result"] = "BLOCKED"
             failed = True
             result["reason"] = str(exc)
         (folder / "case.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")

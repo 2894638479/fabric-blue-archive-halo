@@ -22,8 +22,9 @@ sealed interface RingStyle {
         var maxAlpha = 1.0
         var length = 0.25
         override fun color(direction: Double, color: HaloColor): HaloColor {
+            if (length <= 0.0) return color.withAlphaFactor(minAlpha)
             val alphaRange = maxAlpha - minAlpha
-            val radarAlpha = alphaRange * (1 - direction / length)
+            val radarAlpha = maxAlpha - alphaRange * direction / length
             return color.withAlphaFactor(max(minAlpha, radarAlpha))
         }
     }

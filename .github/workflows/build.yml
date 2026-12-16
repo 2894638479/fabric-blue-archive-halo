@@ -47,6 +47,7 @@ jobs:
         with: { python-version: '3.12' }
       - run: |
           python -m pip install -r tools/requirements-release.txt
+          python tools/halo.py check
           python -B -m unittest discover -s tools -v
       - id: plan
         env:
@@ -105,10 +106,12 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { java-version: '25', distribution: microsoft }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
       - name: Build target
         env:
           TARGET: ${{ matrix.target }}
-        run: bash gradlew build "-PhaloTarget=$TARGET"
+        run: python tools/halo.py build "$TARGET"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
@@ -140,6 +143,22 @@ jobs:
           python tools/release.py bundle "$VERSION" --sha "$GITHUB_SHA" --input candidate-input --output candidate
           python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate
           cat candidate/release.json
+      - uses: actions/setup-java@v4
+        if: needs.plan.outputs.stores != '[]'
+        with: { java-version: '25', distribution: microsoft }
+      - name: Check selected store tasks without credentials or uploads
+        if: needs.plan.outputs.stores != '[]'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          jq -er '.targets[] as $target | .platforms[] | select(. != "github") |
+            [$target, .] | @tsv' candidate/release.json > store-plan.tsv
+          while read -r TARGET STORE; do
+            bash gradlew --dry-run -p builds/publish "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
+              -PreleaseDir=candidate "-Pstore=$STORE" "publish${STORE^}" </dev/null
+          done < store-plan.tsv
+          python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ inputs.version }}
@@ -174,7 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           : "${STORE_TOKEN:?Missing platform token}"
-          bash gradlew --no-daemon "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
+          bash gradlew --no-daemon -p builds/publish "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
             -PreleaseDir=candidate "-Pstore=$STORE" "publish${STORE^}"
 
   github:

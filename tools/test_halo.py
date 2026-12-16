@@ -1,0 +1,115 @@
+import json
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+import unittest
+import zipfile
+from unittest.mock import patch
+
+import halo
+
+
+class TargetTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        # Mutate a private source snapshot, never a working tree or a Gradle cache.
+        shutil.copytree(halo.ROOT / "src", self.root / "src")
+        for path in ["gradle.properties", "gradle/targets.json", "build.gradle", "builds/fabric-legacy/build.gradle"]:
+            to = self.root / path
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(halo.ROOT / path, to)
+        self.registry = self.root / "gradle/targets.json"
+        self.targets = json.loads(self.registry.read_text(encoding="utf-8"))
+
+    def write(self):
+        self.registry.write_text(json.dumps(self.targets), encoding="utf-8")
+
+    def test_build_routing(self):
+        targets = halo.check(self.root)
+        for name, where in [("fabric-26.2", "."), ("fabric-1.21.1", "builds/fabric-legacy")]:
+            with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify:
+                run.return_value.stdout = b""
+                halo.build(self.root, name, targets[name])
+                self.assertEqual(self.root / where, run.call_args.kwargs["cwd"])
+                self.assertIn("-PhaloTarget=" + name, run.call_args.args[0])
+                verify.assert_called_once_with(self.root, name, targets[name])
+
+    def test_reject_divergent_core_copy(self):
+        path = self.root / "src/adapters/1.20.1/client/kotlin" / halo.PACKAGE / "config/RingShare.kt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("// stale version", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate source.*RingShare.kt"):
+            halo.check(self.root)
+
+    def test_reject_optional_import_in_common(self):
+        path = self.root / "src/common/kotlin" / halo.PACKAGE / "Leak.kt"
+        path.write_text("import io.github.u2894638479.kotlinmcui.dsl.root", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "optional GUI dependency"):
+            halo.check(self.root)
+
+    def test_wrong_adapter_or_family(self):
+        target = self.targets["fabric-1.20.1"]
+        for change in [{"adapter": "1.2.3"}, {"family": "fabric-modern"}, {"widenerSha256": None},
+                       {"widenerSha256": "0" * 63}, {"widenerSha256": 10 ** 63},
+                       {"uiAdapter": "alpha99"}, {"yarn": "1.21.1+build.3"}, {"adapter": "../26.2"}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.targets["fabric-1.20.1"] = {**target, **change}
+                self.write()
+                halo.check(self.root)
+
+    def test_headless_has_no_gui_dependencies(self):
+        target = self.targets["fabric-1.21.1"]
+        target["releaseReady"] = False
+        target["uiAdapter"] = None
+        self.write()
+        with self.assertRaisesRegex(ValueError, "without GUI adapter"):
+            halo.check(self.root)
+        del target["backend"], target["modMenu"]
+        self.write()
+        halo.check(self.root)
+
+    def test_jar_guards(self):
+        name = "fabric-26.2"
+        target = self.targets[name]
+        props = halo.properties(self.root / "gradle.properties")
+        version = props["mod_version"] + "+26.2+fabric"
+        path = self.root / "build/targets" / name / "libs" / f"{props['archives_base_name']}-{version}.jar"
+        path.parent.mkdir(parents=True)
+        depends = dict.fromkeys(["java", "fabricloader", "fabric-api", "fabric-language-kotlin"], "*")
+        meta = {"id": "blue-archive-halo", "version": version, "depends": {**depends, "minecraft": "26.2"},
+                "environment": "client", "accessWidener": "bahalo.accesswidener", "mixins": ["blue-archive-halo-client.mixin.json"],
+                "entrypoints": {"modmenu": []}, "breaks": {"kotlinmcui": "<" + props["kotlinmcui_" + target["uiAdapter"]]},
+                "suggests": dict.fromkeys(["kotlinmcui", "modmenu", "kotlinmcuibackend"], "*")}
+        marker = halo.UI_MARKERS[target["uiAdapter"]]
+        with zipfile.ZipFile(path, "w") as jar:
+            jar.writestr("fabric.mod.json", json.dumps(meta))
+            jar.writestr("blue-archive-halo-client.mixin.json", '{"package":"mix","client":["Render"]}')
+            for file in ["Entry", "config/RingShare", "GuiEntry", "ModMenuEntry"]:
+                jar.writestr(f"{halo.PACKAGE}/{file}.class", b"")
+            jar.write(self.root / "src/adapters/26.2/main/resources/bahalo.accesswidener", "bahalo.accesswidener")
+            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nFabric-Minecraft-Version: 26.2\r\n"
+                         "Fabric-Mapping-Namespace: official\r\n\r\n")
+            for file in ["assets/blue-archive-halo/lang/zh_cn.json", marker]:
+                jar.writestr(file, b"")
+        with self.assertRaisesRegex(ValueError, "missing mixin"):
+            halo.check_jar(self.root, name, target)
+        with zipfile.ZipFile(path, "a") as jar:
+            jar.writestr("mix/Render.class", b"")
+        halo.check_jar(self.root, name, target)
+        with self.assertRaisesRegex(ValueError, "wrong GUI adapter"):
+            halo.check_jar(self.root, name, {**target, "uiAdapter": None})
+        with zipfile.ZipFile(path, "a") as jar:
+            jar.writestr("test/HaloTest.class", b"")
+        with self.assertRaisesRegex(ValueError, "contaminated"):
+            halo.check_jar(self.root, name, target)
+
+    def test_duplicate_key(self):
+        self.registry.write_text('{"fabric-26.2": {}, "fabric-26.2": {}}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate key"):
+            halo.check(self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

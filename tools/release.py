@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+import halo
+
 ROOT = Path(__file__).resolve().parents[1]
 MOD_ID = "blue-archive-halo"
 PLATFORMS = {"modrinth", "curseforge", "github"}
@@ -52,7 +54,7 @@ def manifest(version):
         fail("manifest must contain exactly version, type, targets, platforms, changelog")
     if data["version"] != version or data["type"] not in {"alpha", "beta", "release"}:
         fail("invalid manifest version or type")
-    targets_data = json.loads((ROOT / "gradle/targets.json").read_text(encoding="utf-8"))
+    targets_data = json.loads((ROOT / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=halo.unique)
     targets = data["targets"]
     platforms = data["platforms"]
     if not isinstance(targets, list) or not targets or len(set(targets)) != len(targets):
@@ -67,6 +69,8 @@ def manifest(version):
         config = targets_data[target]
         if not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", target) or target != f"{config['loader']}-{config['minecraft']}":
             fail(f"inconsistent or unsupported target: {target}")
+        if not halo.release_enabled(config):
+            fail(f"target not enabled for release: {target}")
     return data, targets_data
 
 
@@ -76,29 +80,11 @@ def artifact_name(version, config):
 
 def inspect_jar(path, version, config):
     try:
-        with zipfile.ZipFile(path) as zf:
-            names = zf.namelist()
-            required = {"fabric.mod.json", "bahalo.accesswidener", "blue-archive-halo-client.mixin.json",
-                        "io/github/u2894638479/bahalo/Entry.class"}
-            if not required.issubset(names) or len(names) != len(set(names)) or zf.testzip():
-                fail(f"incomplete, duplicate or corrupt entries in {path.name}")
-            if any("gametest" in n.lower() or "test/" in n.lower() for n in names):
-                fail(f"test classes in {path.name}")
-            widener = ROOT / "src/adapters" / config["adapter"] / "main/resources/bahalo.accesswidener"
-            if zf.read("bahalo.accesswidener").splitlines() != widener.read_bytes().splitlines():
-                fail(f"wrong render adapter in {path.name}")
-            meta = json.loads(zf.read("fabric.mod.json"))
-    except (OSError, zipfile.BadZipFile, KeyError, json.JSONDecodeError) as exc:
-        fail(f"invalid mod jar {path}: {exc}")
-    expected_version = f"{version}+{config['minecraft']}+{config['loader']}"
-    if meta.get("id") != MOD_ID or meta.get("version") != expected_version:
-        fail(f"wrong mod id/version in {path.name}")
-    depends = meta.get("depends", {})
-    if depends.get("minecraft") != config["minecraft"]:
-        fail(f"wrong Minecraft target in {path.name}")
-    if set(depends) != {"fabricloader", "minecraft", "java", "fabric-api", "fabric-language-kotlin"}:
-        fail(f"unexpected required dependencies in {path.name}: {list(depends)}")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+        binary_version = f"{version}+{config['minecraft']}+{config['loader']}"
+        halo.inspect_binary(ROOT, path, binary_version, config)
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        fail(f"invalid mod jar {path.name}: {exc}")
 
 
 def plan(version):
@@ -141,7 +127,7 @@ def verify(version, sha, source):
         fail("bundle has missing or extra files")
     if (source / "changelog.md").read_bytes() != (data["changelog"].rstrip() + "\n").encode():
         fail("changelog mismatch")
-    if json.loads((source / "release.json").read_text(encoding="utf-8")) != expected:
+    if json.loads((source / "release.json").read_text(encoding="utf-8"), object_pairs_hook=halo.unique) != expected:
         fail("release metadata or artifact hashes do not match manifest, SHA and files")
 
 

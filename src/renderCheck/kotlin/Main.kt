@@ -47,6 +47,24 @@ fun main() {
     ringGeometry(1.0, 1.0, 4, 2, { error("sampled invalid ring") }) { invalidColumns = true }
     check(!invalidColumns)
 
+    // Multiple rings of one player share a TRIANGLE_STRIP. Joining them must not
+    // produce a bridge triangle or reverse the winding of the following ring.
+    fun triangles(strip: List<V>) = strip.windowed(3).mapIndexedNotNull { i, (a, b, c) ->
+        when {
+            a == b || b == c || a == c -> null
+            i % 2 == 0 -> listOf(a, b, c)
+            else -> listOf(b, a, c)
+        }
+    }
+    val rings = listOf(3, 4, 17, 32).mapIndexed { index, sides ->
+        val ring = mutableListOf<V>()
+        ringGeometry(0.5, 0.02, sides, 3 + index, { index }) { write ->
+            write { x, y, z, color -> ring.add(V(x + 3 * index, y, z, color)) }
+        }
+        ring
+    }
+    check(triangles(rings.flatten()) == rings.flatMap(::triangles))
+
     // Each independent quad follows the corresponding strip cell's winding: i1, i2, j2, j1.
     for (sides in listOf(3, 4, 7)) {
         val sampled = mutableListOf<Double>()

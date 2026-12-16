@@ -1,11 +1,13 @@
 package io.github.u2894638479.bahalo.config
 
 import io.github.u2894638479.bahalo.config.RingInfo.Constraint.Companion.contains
+import io.github.u2894638479.bahalo.math.HaloColor
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
+import kotlin.math.abs
 import kotlin.random.Random
 
 // A pre-migration single ring: raw DEFLATE + URL-safe Base64 without padding.
@@ -118,12 +120,146 @@ private fun invalidAndStaleGroup() {
     stale.paste { code }
     active = mutableListOf()
     check(!stale.confirm() && target.size == 2 && active.isEmpty())
+    val inPlace = player(target)
+    inPlace.paste { code }
+    check(inPlace.preview != null)
+    val edited = target.first()
+    edited.subRings += SubRingInfo()
+    check(!inPlace.confirm() && inPlace.message?.key == "stale") { "Preview replaced newer in-place edits" }
+    check(target.first() === edited && edited.subRings.size == 1)
+    edited.subRings.clear()
     val small = player(target, target.first())
     small.paste { ShareCompression.encode("""{"sides":2147483647,"cycle":1,"style":{"type":"pulse","count":-1}}""") }
     check(small.preview!!.changes.map { it.field }.containsAll(listOf("sides", "speed", "count")))
     check(small.confirm())
     val r = target.first()
     check(r.sides == 100 && r.speed == 5.0 && (r.style as RingStyle.Pulse).count == 2)
+}
+
+private fun beaconToPlayerScaling() {
+    val source = beacons.defaultRings(1, false)
+    source[0].apply { radius = 10.0; width = 0.8; height = 9.0 }
+    source[1].apply { radius = 15.0; width = 0.6; height = 9.0 }
+    val target = players.defaultRings(false)
+    val before = Json.encodeToString(target)
+    val share = player(target)
+    share.paste { beacon(source).code() }
+    val preview = checkNotNull(share.preview)
+    check(Json.encodeToString(target) == before) // paste is preview-only
+    val scaled = preview.rings
+    check(abs(scaled[0].radius - 0.24) < 1e-9)
+    check(abs(scaled[1].radius - 0.36) < 1e-9)
+    check(abs(scaled[0].width - 0.0192) < 1e-9)
+    check(abs(scaled[1].width - 0.0144) < 1e-9)
+    check(scaled.all { it.height == 0.70 })
+    check(preview.changes.count { it.field == "height" && it.before == 9.0 && it.after == 0.70 } == 2)
+    check(share.confirm())
+    val unchanged = player(target)
+    unchanged.paste { player(target).code() }
+    check(unchanged.preview!!.changes.isEmpty() && unchanged.confirm())
+    check(Json.encodeToString(target) == Json.encodeToString(scaled))
+
+    for ((height, expected) in listOf(15.0 to 0.844, 180.0 to 1.0)) {
+        source[1].height = height
+        val spaced = player(target)
+        spaced.paste { beacon(source).code() }
+        val rings = spaced.preview!!.rings
+        check(rings.first().height == 0.70 && abs(rings.last().height - expected) < 1e-9)
+    }
+
+    val nested = beacons.defaultRings(1, false).take(1).toMutableList()
+    nested[0].apply {
+        radius = 12.0
+        width = 0.8
+        height = 9.0
+        subRings += SubRingInfo().apply {
+            ringInfo.radius = 3.0
+            ringInfo.width = 0.4
+            ringInfo.height = -1.0
+        }
+    }
+    val oneTarget = players.defaultRings(false).take(1).toMutableList()
+    val single = RingShare(oneTarget, oneTarget.first(), 1, players.ringConstraint()) { oneTarget }
+    single.paste { ShareCompression.encode(Json.encodeToString(nested.single())) }
+    val item = checkNotNull(single.preview).rings.single()
+    val child = item.subRings.single().ringInfo
+    check(abs(item.radius - 0.288) < 1e-9) // reach = 12 + 3
+    check(abs(child.radius - 0.072) < 1e-9 && abs(child.height + 0.024) < 1e-9)
+    check(item.height == 0.70 && item in players.ringConstraint())
+    check(single.confirm())
+}
+
+private fun radarOpacity() {
+    val radar = RingStyle.Radar().apply { minAlpha = 0.6; maxAlpha = 1.0; length = 0.5 }
+    fun alpha(angle: Double) = radar.color(angle, HaloColor.WHITE).rgbaInt and 255
+    check(alpha(0.0) == 255 && alpha(0.25) == 204 && alpha(0.75) == 153)
+    radar.length = 0.0
+    check(alpha(0.0) == 153 && alpha(1.0) == 153)
+}
+
+private fun rosterBehavior() {
+    val players = PlayerRings()
+    val legacy = players.defaultRings(false)
+    players.map["legacy-key"] = legacy
+    val roster = PlayerRoster(players)
+    roster.encounter("not-rendered")
+    check("not-rendered" in roster.names("self") && roster.current("not-rendered") == null)
+    repeat(1024) { roster.rings("view-$it") }
+    check(players.map.size == 1 && "legacy-key" in players.map)
+    val names = roster.names("self")
+    check(names.first() == "self" && names.containsAll(listOf("legacy-key", "view-0", "view-1023")))
+    check(roster.names("self") === names)
+    check(roster.names("other").first() == "other")
+    val viewed = roster.edit("view-1")
+    val copy = player(viewed).code()
+    player(viewed).apply { paste { copy }; check(preview != null) }
+    roster.flush()
+    check(players.keys == setOf("legacy-key"))
+    check(roster.edit("legacy-key") === legacy)
+    check(!roster.staysListed("legacy-key", "self"))
+    check(roster.staysListed("self", "self") && roster.staysListed("view-1", "self"))
+
+    val expanded = roster.edit("edited")
+    expanded.first().subRings += SubRingInfo().apply { ringInfo.radius = 4.0 }
+    roster.flush()
+    check(players.map["edited"] === expanded && roster.edit("edited") === expanded)
+    check(players.map["legacy-key"] === legacy)
+
+    val unchanged = roster.edit("untouched")
+    roster.flush()
+    check("untouched" !in players.map)
+    unchanged.clear()
+    roster.flush()
+    check(players.map["untouched"]!!.isEmpty())
+    roster.remove("edited")
+    check("edited" !in players.map && "edited" in roster.names("self"))
+    check(roster.rings("edited").size == 2)
+
+    val importedTarget = roster.edit("imported")
+    val share = RingShare(importedTarget, null, 2, players.ringConstraint()) { roster.current("imported") }
+    share.paste { copy }
+    check(share.confirm())
+    roster.keep("imported")
+    check(players.map["imported"] === importedTarget)
+
+    val extra = roster.edit("bonus")
+    check(!roster.exceedsLimit(2))
+    extra.add(RingInfo())
+    check(roster.exceedsLimit(2))
+    roster.remove("bonus")
+    check(!roster.exceedsLimit(2))
+    roster.disconnect()
+    val session = PlayerRoster(players)
+    val temporary = session.rings("session-only")
+    check(session.current("session-only") === temporary)
+    val stale = RingShare(temporary, null, 2, players.ringConstraint()) { session.current("session-only") }
+    stale.paste { copy }
+    session.disconnect()
+    check(!stale.confirm())
+    check(session.current("session-only") == null)
+    check(session.names("self") == setOf("self", "legacy-key", "imported", "untouched"))
+    session.remove("legacy-key")
+    check("legacy-key" !in session.names("self"))
 }
 
 private fun rawCode(input: ByteArray): String {
@@ -163,6 +299,11 @@ fun main() {
     legacyAndAtomicReplace()
     groupsAndConstraints()
     invalidAndStaleGroup()
+    beaconToPlayerScaling()
+    radarOpacity()
+    rosterBehavior()
     malformedInput()
+    checkPersistence()
+    checkBeaconCache()
     println("Halo sharing checks passed")
 }

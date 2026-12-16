@@ -6,7 +6,9 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import halo
 import release
+import widener
 
 
 class ReleaseTests(unittest.TestCase):
@@ -17,9 +19,12 @@ class ReleaseTests(unittest.TestCase):
         (self.root / "releases").mkdir()
         self.widener = self.root / "src/adapters/26.2/main/resources/bahalo.accesswidener"
         self.widener.parent.mkdir(parents=True)
-        self.widener.write_bytes(b"test")
-        (self.root / "gradle.properties").write_text("mod_version=1.2.3-alpha.1\n", encoding="utf-8")
-        self.targets = {"fabric-26.2": {"minecraft": "26.2", "loader": "fabric", "adapter": "26.2"}}
+        self.official = b"accessWidener v2 official\naccessible class net/minecraft/client/Test\n"
+        self.widener.write_bytes(self.official)
+        (self.root / "gradle.properties").write_text(
+            "mod_version=1.2.3-alpha.1\nkotlinmcui_alpha32=1.0.0-alpha.32\n", encoding="utf-8")
+        self.targets = {"fabric-26.2": {"minecraft": "26.2", "loader": "fabric", "adapter": "26.2",
+                                        "family": "fabric-modern", "uiAdapter": "alpha32", "releaseReady": True}}
         (self.root / "gradle/targets.json").write_text(json.dumps(self.targets), encoding="utf-8")
         self.manifest = {"version": "1.2.3-alpha.1", "type": "alpha", "targets": list(self.targets), "platforms": ["github"], "changelog": "- update\n- fix\n"}
         (self.root / "releases/1.2.3-alpha.1.yml").write_text(
@@ -31,14 +36,81 @@ class ReleaseTests(unittest.TestCase):
         self.patch_root.stop()
         self.temp.cleanup()
 
-    def jar(self, path, **extra_dependencies):
+    def jar(self, path, *, target="fabric-26.2", aw=None, namespace=None, **extra_dependencies):
         path.parent.mkdir(parents=True, exist_ok=True)
-        meta = {"id": release.MOD_ID, "version": self.manifest["version"] + "+26.2+fabric", "depends": {"minecraft": "26.2", "fabric-api": "*", "fabricloader": "*", "java": ">=25", "fabric-language-kotlin": "*", **extra_dependencies}, "suggests": {"modmenu": "*"}}
+        spec = self.targets[target]
+        mc = spec["minecraft"]
+        if namespace is None:
+            namespace = "intermediary" if spec["family"] == "fabric-legacy" else "official"
+        meta = {
+            "id": release.MOD_ID, "version": f"{self.manifest['version']}+{mc}+fabric",
+            "environment": "client", "accessWidener": "bahalo.accesswidener",
+            "mixins": ["blue-archive-halo-client.mixin.json"],
+            "depends": {"minecraft": mc, "fabric-api": "*", "fabricloader": "*", "java": "*",
+                        "fabric-language-kotlin": "*", **extra_dependencies},
+            "entrypoints": {"modmenu": ["test.ModMenuEntry"]},
+            "breaks": {"kotlinmcui": "<1.0.0-alpha.32"},
+            "suggests": dict.fromkeys(["kotlinmcui", "modmenu", "kotlinmcuibackend"], "*"),
+        }
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("fabric.mod.json", json.dumps(meta))
-            for entry in ["bahalo.accesswidener", "blue-archive-halo-client.mixin.json",
-                          "io/github/u2894638479/bahalo/Entry.class"]:
+            zf.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\r\nFabric-Minecraft-Version: {mc}\r\n"
+                        f"Fabric-Mapping-Namespace: {namespace}\r\n\r\n")
+            zf.writestr("bahalo.accesswidener", self.official if aw is None else aw)
+            zf.writestr("blue-archive-halo-client.mixin.json", '{"package":"mix","client":["M"]}')
+            for entry in [halo.UI_MARKERS[spec["uiAdapter"]], "assets/blue-archive-halo/lang/zh_cn.json",
+                          "mix/M.class", f"{halo.PACKAGE}/Entry.class", f"{halo.PACKAGE}/config/RingShare.class",
+                          f"{halo.PACKAGE}/GuiEntry.class", f"{halo.PACKAGE}/ModMenuEntry.class"]:
                 zf.writestr(entry, b"test")
+
+    def test_legacy_alone_or_with_modern(self):
+        key = "fabric-1.20.1"
+        spec = self.targets[key] = {
+            "minecraft": "1.20.1", "loader": "fabric", "adapter": "1.20.1", "uiAdapter": "alpha32",
+            "family": "fabric-legacy", "releaseReady": True, "yarn": "1.20.1+build.10",
+        }
+        named = b"accessWidener v2 named\naccessible method net/minecraft/Beacon renderBeam (FJII[F)V\n"
+        mapped = b"accessWidener v2 intermediary\naccessible method net/minecraft/class_822 method_3543 (FJII[F)V\n"
+        src = widener.source_path(self.root, spec)
+        src.parent.mkdir(parents=True)
+        src.write_bytes(named)
+        version, sha = self.manifest["version"], "e" * 40
+        registry = self.root / "gradle/targets.json"
+        manifest = self.root / "releases" / f"{version}.yml"
+        manifest.write_text(json.dumps({**self.manifest, "targets": [key]}), encoding="utf-8")
+        registry.write_text(json.dumps(self.targets), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not enabled for release"):
+            release.manifest(version)
+        spec["widenerSha256"] = widener.fingerprint(spec, widener.rows(named, "named"), widener.rows(mapped, "intermediary"))
+        registry.write_text(json.dumps(self.targets), encoding="utf-8")
+        source = self.root / "input"
+        jar = source / key / "libs" / release.artifact_name(version, spec)
+        self.jar(jar, target=key, aw=mapped)
+        self.jar(source / "fabric-26.2/libs" / release.artifact_name(version, self.targets["fabric-26.2"]))
+        for keys in [[key], list(self.targets)]:
+            output = self.root / f"bundle-{len(keys)}"
+            manifest.write_text(json.dumps({**self.manifest, "targets": keys}), encoding="utf-8")
+            release.bundle(version, sha, source, output)
+            release.verify(version, sha, output)
+            self.assertEqual({release.artifact_name(version, self.targets[k]) for k in keys},
+                             {p.name for p in output.glob("*.jar")})
+            self.assertEqual(jar.read_bytes(), (output / jar.name).read_bytes())
+
+        for aw, namespace, message in [
+            (named, "named", "Fabric-Mapping-Namespace"),
+            (named, None, "v2 intermediary"),
+            (named.replace(b"named", b"intermediary"), None, "fingerprint"),
+            (mapped.replace(b"FJII[F", b"FJIII"), None, "fingerprint"),
+            (mapped + b"accessible class net/minecraft/class_123\n", None, "rules differ"),
+        ]:
+            with self.subTest(aw=aw, namespace=namespace), self.assertRaisesRegex(ValueError, message):
+                self.jar(jar, target=key, aw=aw, namespace=namespace)
+                release.inspect_jar(jar, version, spec)
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            release.inspect_jar(output / jar.name, version, {**spec, "yarn": "1.20.1+build.9"})
+        src.write_bytes(named.replace(b"renderBeam", b"render"))
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            release.verify(version, sha, output)
 
     def test_plan_bundle_verify(self):
         source = self.root / "input"
@@ -63,6 +135,16 @@ class ReleaseTests(unittest.TestCase):
         (self.root / "releases/1.2.3-alpha.1.yml").write_text("version: 1.2.3-alpha.1\nversion: evil\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             release.manifest(self.manifest["version"])
+
+    def test_reject_build_only_target(self):
+        config = self.targets["fabric-26.2"]
+        for flags in [{}, {"releaseReady": False}, {"releaseReady": "true"},
+                      {"releaseReady": True, "family": "fabric-legacy"}]:
+            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "not enabled for release"):
+                record = {k: v for k, v in config.items() if k != "releaseReady"}
+                (self.root / "gradle/targets.json").write_text(
+                    json.dumps({"fabric-26.2": {**record, **flags}}), encoding="utf-8")
+                release.manifest(self.manifest["version"])
 
     def test_reject_required_optional_dependency(self):
         path = self.root / "test.jar"

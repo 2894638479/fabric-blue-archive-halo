@@ -1,0 +1,135 @@
+import argparse
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import halo_matrix as matrix
+import halo_production as prod
+
+
+def options(*argv):
+    parser = argparse.ArgumentParser()
+    matrix.configure(parser)
+    return parser.parse_args(argv)
+
+
+class MatrixTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.modern = {"family": "fabric-modern", "uiAdapter": "alpha32", "minecraft": "26.2", "loader": "fabric"}
+        self.targets = {"fabric-26.2": self.modern,
+                        "fabric-1.21.1": {**self.modern, "family": "fabric-legacy", "minecraft": "1.21.1"}}
+
+    def test_plan_is_per_target_and_ensures_control(self):
+        targets = {**self.targets, "fabric-26.1": {**self.modern, "uiAdapter": None}}
+        jobs = matrix.plan(options("--all", "--pack", "test.zip", "--graphics-for", "fabric-26.2"), targets)
+        self.assertEqual([m for m, _ in jobs["fabric-26.2"]], ["bare", "menu", "full", "iris-off", "shader"])
+        self.assertEqual([m for m, _ in jobs["fabric-1.21.1"]], ["bare", "menu", "full"])
+        self.assertEqual(jobs["fabric-26.1"], [("bare", None)])
+        cases = matrix.plan(options("--mode", "full", "--iris-off"), self.targets)
+        self.assertEqual([m for m, _ in cases["fabric-26.2"]], ["bare", "full", "iris-off"])
+
+    def test_invalid_selections(self):
+        for argv in [["fabric-26.2", "--all"], ["unknown"], ["fabric-1.21.1", "--iris-off"],
+                     ["--mode", "bare", "--mode", "bare"], ["--pack", "a.zip", "--pack", "./a.zip"],
+                     ["--graphics-for", "fabric-26.2"], ["--candidate", "missing"], ["--sha", "a" * 40]]:
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                matrix.plan(options(*argv), self.targets)
+
+    def test_candidate_must_be_verified_and_contain_requested_target(self):
+        (self.root / "release.json").write_text('{"version":"1","targets":["fabric-26.2"]}', encoding="utf-8")
+        args = options("--all", "--candidate", str(self.root), "--sha", "a" * 40)
+        with patch.object(matrix.release, "verify") as verify, patch.object(matrix, "run_targets") as run:
+            with self.assertRaisesRegex(ValueError, "absent"):
+                matrix.verify(args, self.targets)
+            verify.assert_called_once_with("1", "a" * 40, self.root)
+            run.assert_not_called()
+
+    def test_mixed_candidate_routes_the_reviewed_jars_and_hashes(self):
+        targets = {**self.targets, "fabric-1.20.1": {**self.targets["fabric-1.21.1"], "minecraft": "1.20.1"}}
+        args = options("--all", "--candidate", str(self.root), "--sha", "a" * 40,
+                       "--java17", "jdk17", "--java21", "jdk21")
+        names = [matrix.release.artifact_name("1.2.3", t) for t in targets.values()]
+        candidate = {"files": {name: {"sha256": c * 64} for name, c in zip(names, "abc")}}
+        with patch.object(matrix.halo, "properties", return_value={"mod_version": "1.2.3"}), \
+                patch.object(matrix.halo, "check_jar") as local, patch.object(matrix, "report"), \
+                patch.object(matrix, "modern") as modern, patch.object(matrix.legacy, "run") as legacy:
+            matrix.run_targets(args, targets, matrix.plan(args, targets), self.root / "results", candidate)
+        local.assert_not_called()
+        modern.assert_called_once()
+        self.assertEqual(modern.call_args.args[4:6], (self.root / names[0], "a" * 64))
+        self.assertEqual([(call.args[0].jar, call.args[0].java, call.kwargs["expected_sha"])
+                          for call in legacy.call_args_list],
+                         [(self.root / names[1], "jdk21", "b" * 64), (self.root / names[2], "jdk17", "c" * 64)])
+
+    def test_failed_target_does_not_skip_following_targets(self):
+        with patch.object(matrix.halo, "check_jar", side_effect=[FileNotFoundError("jar"), ValueError("corrupt")]), \
+                redirect_stdout(io.StringIO()):
+            args = options("--all", "--mode", "bare")
+            matrix.run_targets(args, self.targets, matrix.plan(args, self.targets), self.root)
+        cases = matrix.report(self.root)
+        self.assertEqual(sorted(r["result"] for r in cases), ["BLOCKED", "FAIL"])
+        self.assertEqual(matrix.exit_code(cases, 2), 1)
+        self.assertEqual(json.loads((self.root / "results.json").read_text(encoding="utf-8")), cases)
+
+    def test_ui_evidence_and_summary(self):
+        case = self.root / "fabric-26.2/01-full"
+        (case / "screenshots").mkdir(parents=True)
+        (case / "case.json").write_text(json.dumps(dict(profile="full", scope="ui", result="PASS")), encoding="utf8")
+        log = case / "run.log"
+        log.write_text("HALOUI PASS full", encoding="utf8")
+        self.assertEqual(prod.judge_ui(case, 0, "full")[0], "FAIL")
+        self.assertEqual(matrix.exit_code(matrix.report(self.root), 1), 2)
+        (case / "screenshots/ui.png").write_bytes(b"evidence")
+        log.write_text("HALOUI OPEN hudHidden=true configUnchanged=true\n"
+                       "HALOUI CLOSED hudHidden=false saved=true\nHALOUI PASS full", encoding="utf8")
+        self.assertEqual(prod.judge_ui(case, 0, "full")[0], "PASS")
+        self.assertEqual(prod.judge_ui(case, 1, "full")[0], "FAIL")
+        self.assertEqual(prod.judge_ui(case, 0, "menu")[0], "FAIL")
+        results = matrix.report(self.root)
+        self.assertEqual(matrix.exit_code(results, 1), 0)
+        self.assertEqual(matrix.exit_code(results, 2), 1)
+        page = (self.root / "report.html").read_text(encoding="utf-8")
+        self.assertIn("fabric-26.2/01-full/screenshots/ui.png", page)
+        self.assertIn("fabric-26.2/01-full/run.log", page)
+        self.assertIn('href="#case-0"', page)
+        self.assertIn('id="case-0"', page)
+        self.assertNotIn("信标截图", page)
+
+    def test_menu_requires_a_disabled_factory_and_no_probe_failure(self):
+        log = self.root / "run.log"
+        log.write_text("HALOUI PASS menu", encoding="utf-8")
+        self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "FAIL")
+        log.write_text("HALOUI FACTORY null\nHALOUI PASS menu", encoding="utf-8")
+        self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "PASS")
+        log.write_text("HALOUI FAIL Timed out waiting for TITLE", encoding="utf-8")
+        self.assertEqual(prod.judge_ui(self.root, 0, "menu"), ("FAIL", "Timed out waiting for TITLE"))
+
+    def test_normal_client_skips_first_run_prompt_in_its_own_instance(self):
+        binary = self.root / "halo.jar"
+        binary.write_bytes(b"client")
+        folder = self.root / "ui"
+        with patch.object(prod, "launch", return_value=("PASS", "opened")) as launch, redirect_stdout(io.StringIO()):
+            prod.run_case(folder, "full", None, "26.2", [], binary, prod.digest(binary), None, self.root)
+        self.assertEqual(launch.call_args.kwargs["ui_binary"], folder / "mods/halo.jar")
+        self.assertIn("onboardAccessibility:false", (folder / "options.txt").read_text(encoding="ascii"))
+        self.assertFalse((self.root / "options.txt").exists())
+
+    def test_copied_jar_mismatch_never_launches(self):
+        binary = self.root / "halo.jar"
+        binary.write_bytes(b"changed")
+        with patch.object(prod, "launch") as launch, redirect_stdout(io.StringIO()):
+            status = prod.run_case(self.root / "check", "menu", None, "26.2", [], binary,
+                                   "0" * 64, None, self.root)
+        self.assertEqual(status, "FAIL")
+        launch.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

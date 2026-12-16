@@ -37,11 +37,16 @@ fun <T> MutableCollection<T>.editor(
     create:() -> T,
     color: Color,
     id: Any? = null,
+    onRemove: ((T) -> Unit)? = null,
+    removeKey: (T) -> String = { "bahalo.ui.remove" },
     unfolded: context(DslContext) (T)-> Unit
 ) = Column(modifier,id = id ?: unfolded::class) {
     val visible by local { this@editor.toMutableList() }
 
-    if(!visible.containsAll(this)) {
+    // Player names are a set and can number in the thousands. Avoid a linear scan per row.
+    val refresh = if (this@editor is Set<*>) size != visible.size || !containsAll(visible)
+                  else !visible.containsAll(this)
+    if (refresh) {
         visible.clear()
         visible.addAll(this)
     }
@@ -54,8 +59,13 @@ fun <T> MutableCollection<T>.editor(
                 Row(Modifier.height(Measure.AUTO_MIN)) {
                     TextFlatten { text(it).emit() }
                     Button(Modifier.height(20.scaled).width(Measure.AUTO_MIN).padding(5.scaled)) {
-                        TextFlatten(Modifier.padding(h = 5.scaled)) { translate("bahalo.ui.remove").emit() }
-                    }.clickable { remove(it) }
+                        TextFlatten(Modifier.padding(h = 5.scaled)) { translate(removeKey(it)).emit() }
+                    }.clickable {
+                        if (onRemove != null) {
+                            onRemove(it)
+                            if (unfold === it) unfold = null
+                        } else remove(it)
+                    }
                 }
                 if(unfold === it) unfolded(it)
             }.renderScissor().clickable {

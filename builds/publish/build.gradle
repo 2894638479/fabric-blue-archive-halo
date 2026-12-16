@@ -1,0 +1,8 @@
+// Intentionally no Loom, Java or Kotlin: publishing must not compile a replacement jar.
+plugins {
+    id 'me.modmuss50.mod-publish-plugin' version '0.8.1' apply false
+}
+
+if (providers.gradleProperty('publishTag').isPresent()) {
+    apply from: '../../gradle/publish.gradle'
+}

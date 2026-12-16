@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Check the source layout and run the correct Gradle build for a registered target."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import zipfile
+
+import widener
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy"}
+PACKAGE = "io/github/u2894638479/bahalo"
+UI_MARKERS = {
+    "alpha32": "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui",
+    "alpha34": "META-INF/kotlinmcui/entries",
+}
+
+
+def properties(path):
+    return dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
+                if "=" in line and not line.startswith("#"))
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def check_sources(src, target):
+    family = src / "families" / target["family"] / "client"
+    adapter = src / "adapters" / target["adapter"]
+    roots = [src / "core", src / "common", family, adapter / "client"]
+    required = [src / "core" / "kotlin" / PACKAGE / "config/RingShare.kt",
+                src / "core" / "kotlin" / PACKAGE / "render/RingGeometry.kt",
+                src / "common" / "kotlin" / PACKAGE / "config/Config.kt",
+                family / "resources/blue-archive-halo-client.mixin.json",
+                adapter / "main/resources/bahalo.accesswidener"]
+    gui_roots = []
+    if target["uiAdapter"]:
+        gui = src / "gui-adapters" / target["uiAdapter"]
+        gui_roots = [src / "gui", gui]
+        required += [gui / "kotlin" / PACKAGE / "GuiEntry.kt",
+                     gui / "resources" / UI_MARKERS[target["uiAdapter"]]]
+    for path in required:
+        if not path.is_file():
+            raise ValueError(f"missing {path}")
+    # Check only roots compiled together. Two different MC adapters may intentionally
+    # define the same class; neither may shadow a shared source or resource.
+    owners = {}
+    for root in roots + gui_roots:
+        for path in root.rglob("*"):
+            if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
+                continue
+            relative = path.relative_to(root).as_posix()
+            if relative in owners:
+                raise ValueError(f"duplicate source: {owners[relative]} and {path}")
+            owners[relative] = path
+            if path.suffix not in (".kt", ".java"):
+                continue
+            body = path.read_text(encoding="utf-8")
+            if root == src / "core" and re.search(r"(?m)^\s*import (net\.|com\.mojang\.)", body):
+                raise ValueError(f"game dependency in core: {path}")
+            if root not in gui_roots and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
+                raise ValueError(f"optional GUI dependency outside GUI: {path}")
+
+
+def release_enabled(target):
+    if (target.get("releaseReady") is not True or target.get("family") not in BUILDS
+            or target.get("loader") != "fabric" or target.get("uiAdapter") not in UI_MARKERS
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))):
+        return False
+    if target["family"] == "fabric-legacy":
+        digest = target.get("widenerSha256")
+        return (str(target.get("yarn")).startswith(target["minecraft"] + "+")
+                and isinstance(digest, str) and bool(re.fullmatch(r"[0-9a-f]{64}", digest)))
+    return not target.get("yarn")
+
+
+def check(root):
+    targets = json.loads((root / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
+    props = properties(root / "gradle.properties")
+    if not isinstance(targets, dict) or not targets:
+        raise ValueError("empty target registry")
+    if any(p.is_file() for p in (root / "src/client").rglob("*")):
+        raise ValueError("unassigned source in src/client; choose common, family or adapter")
+    for name, target in targets.items():
+        if not isinstance(target, dict):
+            raise ValueError(f"invalid target: {name}")
+        family = target.get("family")
+        if (not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", name) or target.get("loader") != "fabric"
+                or name != f"fabric-{target.get('minecraft')}" or family not in BUILDS):
+            raise ValueError(f"inconsistent target: {name}")
+        if not (root / BUILDS[family] / "build.gradle").is_file():
+            raise ValueError(f"{name}: missing build for {family}")
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", "")):
+            raise ValueError(f"{name}: invalid adapter")
+        legacy = family == "fabric-legacy"
+        yarn = target.get("yarn")
+        if legacy != bool(yarn) or (legacy and not str(yarn).startswith(target["minecraft"] + "+")):
+            raise ValueError(f"{name}: wrong mappings for {family}")
+        ui = target["uiAdapter"]
+        required = ["fabricApi"]
+        if ui is not None:
+            if ui not in UI_MARKERS or not props.get("kotlinmcui_" + ui):
+                raise ValueError(f"{name}: unknown GUI adapter")
+            required += ["backend", "modMenu"]
+        elif any(k in target for k in ("modMenu", "backend", "uiLoader", "uiFabricKotlin")):
+            raise ValueError(f"{name}: GUI dependencies without GUI adapter")
+        if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
+            raise ValueError(f"{name}: missing dependency")
+        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target)):
+            raise ValueError(f"{name}: invalid release status")
+        check_sources(root / "src", target)
+    return targets
+
+
+def check_jar(root, name, target):
+    props = properties(root / "gradle.properties")
+    version = f"{props['mod_version']}+{target['minecraft']}+{target['loader']}"
+    path = root / "build/targets" / name / "libs" / f"{props['archives_base_name']}-{version}.jar"
+    inspect_binary(root, path, version, target)
+    print(f"Verified {path}")
+
+
+def inspect_binary(root, path, version, target):
+    """Build, candidate assembly and candidate revalidation must agree on the binary."""
+    props = properties(root / "gradle.properties")
+    with zipfile.ZipFile(path) as jar:
+        files = set(jar.namelist())
+        meta = json.loads(jar.read("fabric.mod.json"), object_pairs_hook=unique)
+        required = {f"{PACKAGE}/Entry.class", f"{PACKAGE}/config/RingShare.class", "bahalo.accesswidener",
+                    "blue-archive-halo-client.mixin.json", "assets/blue-archive-halo/lang/zh_cn.json"}
+        if not required <= files or len(files) != len(jar.namelist()) or jar.testzip():
+            raise ValueError(f"incomplete, duplicate or corrupt entries in {path}")
+        if any("test/" in n.lower() or "gametest" in n.lower() for n in files):
+            raise ValueError(f"contaminated binary: test classes in {path}")
+        if meta.get("id") != "blue-archive-halo" or meta.get("version") != version:
+            raise ValueError(f"wrong mod id/version in {path}")
+        if meta["depends"].get("minecraft") != target["minecraft"]:
+            raise ValueError(f"wrong Minecraft target in {path}")
+        if set(meta["depends"]) != {"fabricloader", "java", "minecraft", "fabric-api", "fabric-language-kotlin"}:
+            raise ValueError(f"unexpected required dependencies in {path}")
+        if (meta.get("environment") != "client" or meta.get("accessWidener") != "bahalo.accesswidener"
+                or meta.get("mixins") != ["blue-archive-halo-client.mixin.json"]):
+            raise ValueError(f"wrong client metadata in {path}")
+        widener.verify(root, target, jar)
+        mixins = json.loads(jar.read("blue-archive-halo-client.mixin.json"))
+        entries = mixins.get("mixins", []) + mixins.get("client", [])
+        mixin_path = mixins["package"].replace(".", "/")
+        if not entries or any(f"{mixin_path}/{entry}.class" not in files for entry in entries):
+            raise ValueError(f"missing mixin in {path}")
+        ui = target["uiAdapter"]
+        markers = files.intersection(UI_MARKERS.values())
+        gui_classes = {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"}
+        gui_keys = {"modmenu", "kotlinmcui", "kotlinmcuibackend"}
+        if (markers != ({UI_MARKERS[ui]} if ui else set())
+                or ("modmenu" in meta["entrypoints"]) != bool(ui)
+                or files.intersection(gui_classes) != (gui_classes if ui else set())
+                or gui_keys.intersection(meta.get("suggests", {})) != (gui_keys if ui else set())
+                or meta.get("breaks", {}).get("kotlinmcui") != ("<" + props["kotlinmcui_" + ui] if ui else None)):
+            raise ValueError(f"wrong GUI adapter in {path}")
+
+
+def gradle(root, name, target, task, offline=False):
+    java_home = os.environ.get("JAVA_HOME")
+    java = str(Path(java_home) / "bin/java") if java_home else "java"
+    cmd = [java, "-classpath", str(root / "gradle/wrapper/gradle-wrapper.jar"),
+           "org.gradle.wrapper.GradleWrapperMain", "--no-daemon", "--console=plain",
+           f"-PhaloTarget={name}", task]
+    if os.name == "nt":
+        cmd.extend(["-Pkotlin.compiler.execution.strategy=in-process", "--max-workers=3"])
+    if offline:
+        cmd.append("--offline")
+    result = subprocess.run(cmd, cwd=root / BUILDS[target["family"]],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    sys.stdout.buffer.write(result.stdout)
+    sys.stdout.buffer.flush()
+    result.check_returncode()
+
+
+def build(root, name, target, offline=False):
+    gradle(root, name, target, "build", offline)
+    check_jar(root, name, target)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list")
+    commands.add_parser("check")
+    run = commands.add_parser("build")
+    run.add_argument("target")
+    run.add_argument("--offline", action="store_true")
+    verify = commands.add_parser("verify", help="verify production jars; requires tools/requirements-release.txt")
+    if sys.argv[1:2] == ["verify"]:
+        import halo_matrix
+        halo_matrix.configure(verify)
+    args = parser.parse_args()
+    targets = check(ROOT)
+    if args.command == "verify":
+        sys.exit(halo_matrix.verify(args, targets))
+    if args.command == "list":
+        for name, t in targets.items():
+            status = "release" if t["releaseReady"] else "build-only"
+            print(name, t["family"], t["adapter"], t["uiAdapter"] or "headless", status, sep="\t")
+    elif args.command == "check":
+        print(f"Checked {len(targets)} targets")
+    else:
+        if args.target not in targets:
+            parser.error("unknown target; run list")
+        build(ROOT, args.target, targets[args.target], args.offline)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))

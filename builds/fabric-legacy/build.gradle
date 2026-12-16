@@ -1,0 +1,29 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+	id "org.jetbrains.kotlin.jvm" version "2.4.0"
+	id 'org.jetbrains.kotlin.plugin.serialization' version '2.4.0'
+}
+
+ext.haloRoot = file('../..')
+ext.haloFamily = 'fabric-legacy'
+ext.haloDefault = 'fabric-1.21.1'
+ext.haloJava = 17
+ext.haloMinLoader = '0.16.14'
+apply from: new File(haloRoot, 'gradle/halo-fabric.gradle')
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 17
+}
+
+tasks.withType(KotlinCompile).configureEach {
+    compilerOptions.jvmTarget = JvmTarget.JVM_17
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}

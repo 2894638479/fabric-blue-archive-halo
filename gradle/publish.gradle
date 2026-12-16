@@ -2,28 +2,39 @@ import java.security.MessageDigest
 
 // Applied only by an explicitly invoked platform publication task. Build inputs
 // are the previously verified, flattened candidate jars; this script never builds.
+def repo = file('../..').canonicalFile
+def common = new Properties()
+new File(repo, 'gradle.properties').withInputStream { common.load(it) }
 def target = providers.gradleProperty('haloTarget').getOrNull()
 def store = providers.gradleProperty('store').orNull
 def tag = providers.gradleProperty('publishTag').orNull
 def releaseDir = providers.gradleProperty('releaseDir').getOrNull()
 def sha = providers.environmentVariable('GITHUB_SHA').getOrNull()
 def event = providers.environmentVariable('GITHUB_EVENT_NAME').getOrNull()
-if (tag != "v${project.mod_version}" || !releaseDir || event != 'workflow_dispatch' || !(sha ==~ /[0-9a-f]{40}/)) {
+if (tag != "v${common.mod_version}" || !releaseDir || event != 'workflow_dispatch' || !(sha ==~ /[0-9a-f]{40}/)) {
     throw new GradleException('Publication requires a manual workflow dispatch, version tag, candidate directory and full commit SHA')
 }
 
-def candidate = file(releaseDir).canonicalFile
+def targets = new groovy.json.JsonSlurper().parse(new File(repo, 'gradle/targets.json'))
+def spec = targets[target]
+if (!spec || spec.releaseReady != true || !(spec.family in ['fabric-modern', 'fabric-legacy']) ||
+        spec.loader != 'fabric' || target != "fabric-${spec.minecraft}" || !spec.uiAdapter ||
+        (spec.family == 'fabric-legacy' && !(spec.widenerSha256 ==~ /[0-9a-f]{64}/))) {
+    throw new GradleException("Target not enabled for publication: ${target}")
+}
+version = "${common.mod_version}+${spec.minecraft}+${spec.loader}"
+def candidate = repo.toPath().resolve(releaseDir).toFile().canonicalFile
 def manifestFile = new File(candidate, 'release.json')
 if (!manifestFile.isFile()) throw new GradleException('Candidate release.json is missing')
 def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
-if (manifest.version != project.mod_version || manifest.sha != sha || !(target in manifest.targets)) {
+if (manifest.version != common.mod_version || manifest.sha != sha || !(target in manifest.targets)) {
     throw new GradleException('Candidate manifest does not match requested version, SHA and target')
 }
 if (!(store in ['modrinth', 'curseforge']) || !(store in manifest.platforms) ||
         !(manifest.type in ['alpha', 'beta', 'release'])) {
     throw new GradleException('Platform or release type not approved by candidate')
 }
-def binaryName = "${project.archives_base_name}-${project.version}.jar".toString()
+def binaryName = "${common.archives_base_name}-${project.version}.jar".toString()
 def binary = new File(candidate, binaryName)
 def record = manifest.files[binaryName]
 if (!binary.isFile() || record?.target != target ||
@@ -31,14 +42,20 @@ if (!binary.isFile() || record?.target != target ||
     throw new GradleException("Candidate jar missing or modified: ${binaryName}")
 }
 
+if (!gradle.startParameter.dryRun && (System.getenv('GITHUB_ACTIONS') != 'true' ||
+        !providers.environmentVariable('STORE_TOKEN').orNull)) {
+    throw new GradleException('Store publication requires the authorized Actions job and its token')
+}
+logger.lifecycle("Reviewed file: ${binaryName} (sha256=${record.sha256}, target=${target}, store=${store})")
 apply plugin: 'me.modmuss50.mod-publish-plugin'
 
 publishMods {
     file = binary
+    version = project.version.toString()
     changelog = new File(candidate, 'changelog.md').getText('UTF-8')
     type = manifest.type == 'alpha' ? ALPHA : manifest.type == 'beta' ? BETA : STABLE
-    displayName = "Blue Archive Halo ${project.loader}-${manifest.version} (${project.minecraft_version})"
-    modLoaders.add(project.loader)
+    displayName = "Blue Archive Halo ${spec.loader}-${manifest.version} (${spec.minecraft})"
+    modLoaders.add(spec.loader)
 
     if (store == 'modrinth') {
         modrinth {
@@ -48,7 +65,7 @@ publishMods {
             optional('kotlinmcui')
             optional('kotlinmcui-backend')
             requires('fabric-api', 'fabric-language-kotlin')
-            minecraftVersionRange { start = project.minecraft_version; end = project.minecraft_version }
+            minecraftVersions.add(spec.minecraft)
         }
     }
     if (store == 'curseforge') {
@@ -61,7 +78,15 @@ publishMods {
             requires('fabric-api', 'fabric-language-kotlin')
             clientRequired = true
             serverRequired = false
-            minecraftVersionRange { start = project.minecraft_version; end = project.minecraft_version }
+            minecraftVersions.add(spec.minecraft)
         }
     }
+}
+
+// Resolve the same inputs in a candidate --dry-run as in an actual upload.
+def platform = publishMods.platforms.getByName(store)
+if (platform.file.get().asFile.canonicalFile != binary || !platform.additionalFiles.files.empty ||
+        platform.version.get() != project.version.toString() || platform.modLoaders.get() != [spec.loader] ||
+        platform.minecraftVersions.get() != [spec.minecraft]) {
+    throw new GradleException("Store configuration does not match reviewed target: ${target}")
 }

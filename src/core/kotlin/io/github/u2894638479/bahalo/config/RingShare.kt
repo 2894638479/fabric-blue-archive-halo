@@ -14,6 +14,11 @@ internal class RingShare(
     private val constraint: RingInfo.Constraint,
     private val current: () -> List<RingInfo>?
 ) {
+    private companion object {
+        const val PLAYER_REACH = 0.36
+        const val PLAYER_BASE_HEIGHT = 0.70
+    }
+
     val group = selected == null
     private val original = list.toList()
     val count = if (group) list.size else 1
@@ -21,9 +26,12 @@ internal class RingShare(
 
     class Message(val key: String, vararg val args: Any)
     class Change(val path: String, val field: String, val before: Double, val after: Double)
-    class Preview(val rings: List<RingInfo>) {
+    class Preview(val rings: List<RingInfo>, private val targetSnapshot: String) {
         val changes = mutableListOf<Change>()
         val fixedColors = mutableListOf<String>()
+
+        // An editor can mutate a style or sub-ring without replacing any list entry.
+        fun stillMatches(target: List<RingInfo>) = targetSnapshot == Json.encodeToString(target)
     }
 
     var message: Message? = null
@@ -101,10 +109,12 @@ internal class RingShare(
                 // Legacy codes have no type tag. The two legal radius ranges do not overlap.
                 fromPlayer = ring.radius <= 1.0
             }
-            val candidate = Preview(rings)
-            val scale = scaleFor(rings, fromPlayer)
+            val candidate = Preview(rings, Json.encodeToString(list))
+            val toHead = !fromPlayer && constraint.fixSampler
+            val scale = if (toHead) PLAYER_REACH / rings.maxOf(::reach) else scaleFor(rings, fromPlayer)
+            val mainHeights = if (toHead) translatedBeaconHeights(rings, scale) else null
             for ((i, ring) in rings.withIndex()) {
-                if (!candidate.adapt(ring, constraint, (i + 1).toString(), scale)) return
+                if (!candidate.adapt(ring, constraint, (i + 1).toString(), scale, mainHeights?.get(i))) return
             }
             preview = candidate
         } catch (_: ShareCompression.TooLarge) {
@@ -117,7 +127,7 @@ internal class RingShare(
     fun confirm(): Boolean {
         val pending = preview ?: return false
         preview = null
-        if (!stillCurrent()) {
+        if (!stillCurrent() || !pending.stillMatches(list)) {
             report("stale")
             return false
         }
@@ -130,33 +140,48 @@ internal class RingShare(
         return true
     }
 
-    // Legacy single codes have no source level. Both legal radius minima differ by 100x.
-    // Apply a common scale to the group and all descendants before individual clamping.
+    // Player -> beacon still uses the ratio of the legal radius minima.
     private fun scaleFor(rings: List<RingInfo>, fromPlayer: Boolean): Double {
-        val factor = when {
-            fromPlayer == constraint.fixSampler -> 1.0
-            fromPlayer -> 100.0
-            else -> 0.01
-        }
+        val factor = if (fromPlayer && !constraint.fixSampler) 100.0 else 1.0
         val largest = rings.maxOf { it.radius }
         return if (largest * factor > constraint.radiusRange.endInclusive)
             constraint.radiusRange.endInclusive / largest else factor
     }
 
-    private fun Preview.adapt(ring: RingInfo, bounds: RingInfo.Constraint, path: String, scale: Double): Boolean {
+    // Each child's centre orbits the parent at the parent's radius.
+    private fun reach(ring: RingInfo): Double {
+        require(ring.radius.isFinite() && ring.radius > 0.0)
+        val child = ring.subRings.maxOfOrNull { reach(it.ringInfo) } ?: 0.0
+        val result = ring.radius + child
+        require(result.isFinite() && result > 0.0)
+        return result
+    }
+
+    private fun translatedBeaconHeights(rings: List<RingInfo>, scale: Double): List<Double> {
+        require(scale.isFinite() && scale > 0.0)
+        val heights = rings.map { it.height * scale }
+        require(heights.all { it.isFinite() })
+        val low = heights.min()
+        val span = heights.max() - low
+        val room = constraint.heightRange.endInclusive - PLAYER_BASE_HEIGHT
+        val factor = if (span > room) room / span else 1.0
+        return heights.map { PLAYER_BASE_HEIGHT + (it - low) * factor }
+    }
+
+    private fun Preview.adapt(ring: RingInfo, bounds: RingInfo.Constraint, path: String, scale: Double, mainHeight: Double? = null): Boolean {
         if (ring.subRings.size > bounds.maxSubRingNum) {
             message = Message("children", path, ring.subRings.size, bounds.maxSubRingNum)
             return false
         }
-        fun adjust(name: String, old: Double, range: ClosedFloatingPointRange<Double>, factor: Double = 1.0): Double {
-            require(old.isFinite())
-            val value = (old * factor).coerceIn(range)
+        fun adjust(name: String, old: Double, range: ClosedFloatingPointRange<Double>, target: Double = old): Double {
+            require(old.isFinite() && target.isFinite())
+            val value = target.coerceIn(range)
             if (old != value) changes += Change(path, name, old, value)
             return value
         }
-        ring.radius = adjust("radius", ring.radius, bounds.radiusRange, scale)
-        ring.width = adjust("width", ring.width, bounds.widthRange, scale)
-        ring.height = adjust("height", ring.height, bounds.heightRange, scale)
+        ring.radius = adjust("radius", ring.radius, bounds.radiusRange, ring.radius * scale)
+        ring.width = adjust("width", ring.width, bounds.widthRange, ring.width * scale)
+        ring.height = adjust("height", ring.height, bounds.heightRange, mainHeight ?: (ring.height * scale))
         ring.sides = adjust("sides", ring.sides.toDouble(), 3.0..100.0).toInt()
         if (ring.speed !in -5.0..5.0) ring.speed = adjust("speed", ring.speed, -5.0..5.0)
         when (val style = ring.style) {

@@ -3,153 +3,29 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-	id "me.modmuss50.mod-publish-plugin" version "0.8.1" apply false
 	id "org.jetbrains.kotlin.jvm" version "2.4.0"
 	id 'org.jetbrains.kotlin.plugin.serialization' version '2.4.0'
 }
-def targetName = providers.gradleProperty('haloTarget').getOrElse('fabric-26.2')
-def targetRegistry = new groovy.json.JsonSlurper().parse(file('gradle/targets.json'))
-def target = targetRegistry[targetName]
-if (target == null) {
-	throw new GradleException("Unknown haloTarget '${targetName}'. Available targets: ${targetRegistry.keySet().sort().join(', ')}")
-}
-ext.set('haloAdapter', target.adapter)
-ext.set('minecraft_version', target.minecraft)
-ext.set('loader', target.loader)
-ext.set('fabric_version', target.fabricApi)
-ext.set('mod_menu_version', target.modMenu)
-ext.set('kotlinmcuibackend_version', target.backend)
-layout.buildDirectory.set(layout.projectDirectory.dir("build/targets/${targetName}"))
-apply plugin: 'idea'
-idea {
-	module {
-		downloadSources = true
-	}
-}
-version = "$mod_version+$minecraft_version+$loader"
-group = project.maven_group
 
-base.archivesName = project.archives_base_name
-
-repositories {
-	maven {
-		url "https://maven.terraformersmc.com"
-	}
-	maven { url "https://jitpack.io" }
-}
-
-loom {
-	splitEnvironmentSourceSets()
-
-	mods {
-		"blue-archive-halo" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
-		}
-	}
-
-	accessWidenerPath = file("src/adapters/${target.adapter}/main/resources/bahalo.accesswidener")
-}
-
-
-dependencies {
-	// Shared versions: gradle.properties; target versions: gradle/targets.json
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
-	implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${project.kotlin_serialization_version}"
-
-	// Keep the optional GUI out of the default dev runtime as well as the published jar.
-	compileOnly "com.terraformersmc:modmenu:${project.mod_menu_version}"
-	compileOnly "com.github.2894638479:KotlinMCUI:v${kotlinmcui_version}"
-	if (providers.gradleProperty("withHaloUi").isPresent()) {
-		runtimeOnly "com.terraformersmc:modmenu:${project.mod_menu_version}"
-		runtimeOnly "com.github.2894638479:KotlinMCUI:v${kotlinmcui_version}"
-		runtimeOnly "com.github.2894638479:KotlinMCUI-backend:v${kotlinmcuibackend_version}-${loader}-${minecraft_version}"
-	}
-}
-
-processResources {
-	inputs.property "version", project.version
-	inputs.property "minecraft_version", project.minecraft_version
-	inputs.property "fabric_kotlin_version", project.fabric_kotlin_version
-	inputs.property "kotlinmcui_version", project.kotlinmcui_version
-	filesMatching("fabric.mod.json") {
-		expand (
-                "version": inputs.properties.version,
-				"minecraft_version": inputs.properties.minecraft_version,
-				"fabric_kotlin_version": inputs.properties.fabric_kotlin_version,
-				"kotlinmcui_version": inputs.properties.kotlinmcui_version
-        )
-	}
-}
+ext.haloRoot = file('.')
+ext.haloFamily = 'fabric-modern'
+ext.haloDefault = 'fabric-26.2'
+ext.haloJava = 25
+ext.haloMinLoader = '0.18.4'
+apply from: new File(haloRoot, 'gradle/halo-fabric.gradle')
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
+    it.options.release = 25
 }
 
 tasks.withType(KotlinCompile).configureEach {
-	compilerOptions.jvmTarget = JvmTarget.JVM_25
+    compilerOptions.jvmTarget = JvmTarget.JVM_25
 }
 
 java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
-
-jar {
-	inputs.property "archivesName", base.archivesName
-
-	from("LICENSE") {
-		rename { "${it}_${inputs.properties.archivesName}"}
-	}
-}
-
-
-// Compile the same kernel without Minecraft or the optional GUI on its classpath.
-sourceSets {
-    main.resources.srcDir "src/adapters/${target.adapter}/main/resources"
-    client.java.srcDir "src/adapters/${target.adapter}/client/java"
-    client.kotlin.srcDirs 'src/gui/kotlin', 'src/core/kotlin', "src/adapters/${target.adapter}/client/kotlin"
-    renderCheck {
-        kotlin.srcDir 'src/core/kotlin/io/github/u2894638479/bahalo/render'
-        java.srcDir 'src/clientTest/java'
-        java.include 'test/HaloPixels.java', 'test/HaloPixelsTest.java'
-        kotlin.include 'Main.kt', 'RingGeometry.kt', 'rotation.kt'
-    }
-}
-
-def checkHalo = tasks.register('checkHalo', JavaExec) {
-    group = 'verification'
-    description = 'Check halo geometry and animation without launching Minecraft.'
-    classpath = sourceSets.renderCheck.runtimeClasspath
-    mainClass = 'MainKt'
-}
-def checkHaloPixels = tasks.register('checkHaloPixels', JavaExec) {
-    group = 'verification'
-    description = 'Test the screenshot classifier without running Minecraft.'
-    classpath = sourceSets.renderCheck.runtimeClasspath
-    mainClass = 'test.HaloPixelsTest'
-}
-tasks.named('check') { dependsOn checkHalo, checkHaloPixels }
-
-// Exercise the actual client models without starting Minecraft or reading a clipboard.
-sourceSets {
-    shareCheck { compileClasspath += sourceSets.client.compileClasspath }
-}
-kotlin.target.compilations.shareCheck.associateWith(kotlin.target.compilations.client)
-def checkHaloSharing = tasks.register('checkHaloSharing', JavaExec) {
-    group = 'verification'
-    description = 'Check share codes, previews and atomic ring replacement.'
-    classpath = sourceSets.shareCheck.output + sourceSets.client.runtimeClasspath
-    mainClass = 'io.github.u2894638479.bahalo.config.ShareCheckKt'
-}
-tasks.named('check') { dependsOn checkHaloSharing }
 
 apply from: 'gradle/halo-client-test.gradle'
-if (providers.gradleProperty('publishTag').isPresent()) {
-    apply from: 'gradle/publish.gradle'
-}

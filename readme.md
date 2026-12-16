@@ -1,8 +1,8 @@
 # Blue Archive Halo · Fabric 26.x
 
-**只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。本分支使用 Java 25，开发环境采用 Fabric Loader 0.19.3。
+**只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。26.x 使用 Java 25，开发环境采用 Fabric Loader 0.19.3。
 
-**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配游戏版本的 KotlinMCUI 后端。开发配置使用 KotlinMCUI 1.0.0-alpha.32，Mod Menu 和后端版本见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
+**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配游戏版本的 KotlinMCUI 后端。26.x 开发配置使用 KotlinMCUI 1.0.0-alpha.32，Mod Menu 和后端版本见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
 
 配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
 
@@ -18,20 +18,23 @@
 
 跨类型时会按组等比缩放，再按目标范围调整尺寸；玩家环无法从信标取色，预览会列出改为固定白色的环。超出主环或子环数量上限时整组不导入，不会裁掉多余的环。容量以实际 Bonus 开关为准。
 
-## 源码目录
+## 开发和源码目录
 
-三个目标在同一分支维护。默认构建 `fabric-26.2`，其他版本可运行 `./gradlew build -PhaloTarget=fabric-26.1.2` 等命令。此次整理不改变公开包名、配置路径和 Mixin 类名。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
+26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.14` 的清单仍只包含三个 26.x 目标。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
 
 | 目录 | 负责什么 |
 | --- | --- |
 | `src/core/kotlin` | 和加载器无关的几何、颜色、旋转、单环配置模型；不要引入 MC、GUI 或具体平台类型 |
-| `src/client` | Fabric 入口、Mixin、缓存、配置持久化、世界和玩家状态、顶点提交 |
-| `src/gui/kotlin` | 可选配置页、编辑器、Mod Menu 和 KotlinMCUI 入口；依赖方向是 GUI 使用核心，而不是反过来 |
+| `src/common` | 所有目标共享的配置、持久化、缓存模型、语言和贴图 |
+| `src/families/<系列>/client` | 同一代 Fabric 的入口、Mixin、世界读取与渲染提交 |
+| `src/gui/kotlin` | 可选配置页、编辑器、Mod Menu 入口 |
+| `src/gui-adapters/<API>` | KotlinMCUI 特有的入口、发现文件和少量控件差异 |
 | `src/main/resources` | 共用模组元数据 |
 | `src/adapters/<接口版本>` | 有版本差异的 Mixin、访问声明、渲染管线和 HUD 接口；26.1.2 复用 26.1 |
 | `src/renderCheck` | 无窗口的几何回归检查，随构建执行 |
 | `src/shareCheck` | `checkHaloSharing`：无游戏窗口的分享码回归检查，随构建执行 |
 | `src/clientTest` | 独立的游戏测试模组和固定配置，只由 `checkHaloClient` 使用 |
+| `builds/` | 旧版 Fabric 编译工程和独立的候选包发布工程 |
 | `gradle/` | 目标表、Wrapper、实机检查任务和按需启用的发布逻辑 |
 | `releases/`、`tools/` | 每版的发布清单和候选包校验工具 |
 
@@ -40,7 +43,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-1.21.1（Fabric、NeoForge）和 1.20.1（Fabric、Forge）的 2.0 代码仍在原分支中，尚未接入当前目标表。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
+1.21.1 和 1.20.1 的 Fabric 版已接入目标表。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
 
 # 光影适配
 兼容大部分光影。可以调节透明度达到合适的显示效果。如果某光影无法出现渐变效果，请按照下列步骤排查后反馈。

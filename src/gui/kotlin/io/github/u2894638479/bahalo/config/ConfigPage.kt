@@ -1,6 +1,6 @@
 package io.github.u2894638479.bahalo.config
 
-import io.github.u2894638479.bahalo.haloHudHidden
+import io.github.u2894638479.bahalo.ui.inWorld
 import io.github.u2894638479.bahalo.ui.myBackground
 import io.github.u2894638479.kotlinmcui.context.DslContext
 import io.github.u2894638479.kotlinmcui.context.scaled
@@ -9,13 +9,12 @@ import io.github.u2894638479.kotlinmcui.dsl.decorator.clickable
 import io.github.u2894638479.kotlinmcui.dsl.decorator.onHovered
 import io.github.u2894638479.kotlinmcui.dsl.ui.*
 import io.github.u2894638479.kotlinmcui.math.Color
-import io.github.u2894638479.kotlinmcui.math.Scroller
+import io.github.u2894638479.bahalo.ui.Scroller
 import io.github.u2894638479.kotlinmcui.math.align.Aligner
 import io.github.u2894638479.kotlinmcui.modifier.*
 import io.github.u2894638479.kotlinmcui.prop.getValue
 import io.github.u2894638479.kotlinmcui.prop.setValue
 import io.github.u2894638479.kotlinmcui.text.DslCharStyle
-import net.minecraft.client.Minecraft
 
 private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
     "beaconRings" to {
@@ -49,15 +48,7 @@ private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
 
 context(ctx: DslContext)
 fun ConfigPage(hasBonus: Boolean) {
-    val hudHidden by local {
-        Minecraft.getInstance().haloHudHidden.also {
-            Minecraft.getInstance().haloHudHidden = true
-        }
-    }
-    local.dispose {
-        Config.save()
-        Minecraft.getInstance().haloHudHidden = hudHidden
-    }
+    configPageLifecycle()
     val pages by local { pages(hasBonus).mapKeys { translate("bahalo.page.${it.key}") } }
     val previewPage = pages.entries.last()
     var selected by local { pages.entries.first() }
@@ -71,7 +62,7 @@ fun ConfigPage(hasBonus: Boolean) {
                 Row(alignerHorizontal = Aligner.weightedExtend) {
                     Button(Modifier.height(30.scaled).padding(3.scaled).padding(v = padding.scaled)) {
                         TextFlatten { it.key.emit() }
-                    }.clickable(selected != it && !(it == previewPage && !backend.isInWorld)) {
+                    }.clickable(selected != it && !(it == previewPage && !inWorld)) {
                         selected = it }.onHovered { hovered = it }
                     Spacer(Modifier.weight(0.5 - 0.5*size)) {}
                 }

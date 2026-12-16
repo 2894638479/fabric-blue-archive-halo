@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-FIELDS = (("profile", "配置"), ("minecraft", "Minecraft"), ("loader", "加载器版本"), ("jar", "候选包"),
+FIELDS = (("profile", "配置"), ("minecraft", "Minecraft"), ("loader", "加载器版本"), ("jar", "被测包"),
           ("sha256", "SHA-256"), ("shader", "光影"), ("mods", "模组"),
           ("shader_sha256", "光影 SHA-256"))
 STATUSES = {"PASS", "FAIL", "REVIEW", "BLOCKED"}
@@ -23,9 +23,10 @@ def local_url(path: Path, root: Path) -> str:
     return quote(path.relative_to(root).as_posix(), safe="/._-()")
 
 
-def collect(root: Path) -> list[dict]:
+def collect(root: Path, *, matrix=False) -> list[dict]:
     cases = []
-    for folder in sorted(root.iterdir(), key=lambda p: p.name.casefold()):
+    folders = root.glob("fabric-*/*") if matrix else root.iterdir()
+    for folder in sorted(folders, key=lambda p: p.as_posix().casefold()):
         config = folder / "case.json"
         if not folder.is_dir() or not config.is_file():
             continue
@@ -40,19 +41,51 @@ def collect(root: Path) -> list[dict]:
         player = sorted(shots.glob("*_player.png")) if shots.is_dir() else []
         status = str(data.get("result", "UNKNOWN")).upper()
         ui = shots / "ui.png"
-        if not beacon or not player or (data.get("profile") == "full" and not ui.is_file()):
+        ui_only = data.get("scope") == "ui" and data.get("profile") in ("menu", "full")
+        if ((not ui_only and (len(beacon) != 1 or len(player) != 1
+                             or not beacon[0].stat().st_size or not player[0].stat().st_size))
+                or (ui_only and not (folder / "run.log").is_file())
+                or (data.get("profile") == "full" and (not ui.is_file() or not ui.stat().st_size))):
             status = "REVIEW" if status == "PASS" else status
         if status not in STATUSES:
             status = "UNKNOWN"
-        cases.append({"name": folder.name, "data": data, "status": status,
+        cases.append({"name": folder.relative_to(root).as_posix(), "data": data, "ui_only": ui_only, "status": status,
                       "beacon": beacon[0] if beacon else None,
                       "player": player[0] if player else None, "ui": ui if ui.is_file() else None})
     return cases
 
 
+def matrix_table(cases):
+    if not any("/" in case["name"] for case in cases):
+        return ""
+    columns = {"bare": "本体", "menu": "仅 Mod Menu", "full": "完整 UI",
+               "iris-off": "Iris 关闭光影", "shader": "开启光影"}
+    rows = {}
+    for number, case in enumerate(cases):
+        data = case["data"]
+        key = str(data.get("profile", ""))
+        if key == "vanilla":
+            key = "bare"
+        if key not in columns:
+            continue
+        group = rows.setdefault(str(data.get("minecraft", "—")), {})
+        status = case["status"]
+        label = (str(data.get("shader")) + " · " if data.get("shader") else "") + status
+        group.setdefault(key, []).append(
+            f'<a class="{status.lower()}" href="#case-{number}">{esc(label)}</a>')
+    head = "<th>Minecraft</th>" + "".join(f"<th>{label}</th>" for label in columns.values())
+    body = []
+    for mc, group in rows.items():
+        cells = "".join("<td>" + "<br>".join(group.get(key, ["—"])) + "</td>" for key in columns)
+        body.append(f"<tr><th>{esc(mc)}</th>{cells}</tr>")
+    return ('<div class="overview"><table><thead><tr>' + head + '</tr></thead><tbody>'
+            + "".join(body) + '</tbody></table></div>'
+            '<p>点击结果跳转至证据。— 表示暂无用例。26.x 的菜单和完整 UI 单独验证入口，不代表游戏内渲染结果。</p>')
+
+
 def render(root: Path, cases: list[dict]) -> str:
     cards = []
-    for case in cases:
+    for number, case in enumerate(cases):
         d = case["data"]
         values = []
         for key, label in FIELDS:
@@ -67,9 +100,11 @@ def render(root: Path, cases: list[dict]) -> str:
         status = case["status"]
         reason = str(d.get("reason", "—"))
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
-            reason = (reason + "；" if reason != "—" else "") + "截图缺失，不能判定通过"
+            reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复或缺少日志，不能判定通过"
         shots = []
         for title, key in (("信标截图", "beacon"), ("玩家截图", "player"), ("配置页", "ui")):
+            if key != "ui" and case.get("ui_only"):
+                continue
             if key == "ui" and d.get("profile") != "full":
                 continue
             p = case[key]
@@ -81,10 +116,14 @@ def render(root: Path, cases: list[dict]) -> str:
             shots = []
             log_link = "未启动客户端"
         title = d.get("shader") or d.get("profile") or case["name"]
-        cards.append(f'<section class="case"><h2>{esc(d.get("minecraft", ""))} · {esc(title)} <span class="{status.lower()}">{esc(status)}</span></h2>'
+        if case.get("ui_only"):
+            title += " · 仅配置入口"
+        cards.append(f'<section class="case" id="case-{number}"><h2>{esc(d.get("minecraft", ""))} · {esc(title)} <span class="{status.lower()}">{esc(status)}</span></h2>'
                      f'<p>{esc(reason)} · {log_link}</p>'
                      f'<div class="shots">{"".join(shots)}</div>'
                      f'<details><summary>文件与校验信息</summary><dl>{"".join(values)}</dl></details></section>')
+    counts = " · ".join(f"{s} {sum(c['status'] == s for c in cases)}"
+                        for s in ("PASS", "REVIEW", "FAIL", "BLOCKED", "UNKNOWN"))
     body = "".join(cards) if cards else '<p>未找到有效测试用例。</p>'
     return f"""<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -94,12 +133,15 @@ body{{font:15px system-ui,sans-serif;margin:2rem auto;padding:0 1em;max-width:13
 .case{{border:1px solid #ccd2d8;border-radius:12px;padding:1rem;margin:1rem 0;background:white}}
 h2{{font-size:1.12rem;margin:0}}.pass{{color:#08752c}}.fail{{color:#b00020}}
 .review,.unknown,.blocked{{color:#995000}}a{{color:#0d548a}}details{{margin-top:1em}}
+.overview{{overflow:auto}}table{{border-collapse:collapse;background:white;width:100%}}
+th,td{{border:1px solid #ccd2d8;padding:.65rem;text-align:left}}.case:target{{border-color:#0d548a}}
 dl{{display:grid;grid-template-columns:auto 1fr;row-gap:.6em}}dd{{overflow-wrap:anywhere}}
 .shots{{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem}}
 @media(max-width:720px){{.shots{{grid-template-columns:1fr}}}}
 img{{display:block;width:100%;margin-top:.45em;border-radius:6px}}.missing{{color:#a33}}
 </style><body><h1>光环渲染验证</h1>
-<p>用例数：{len(cases)}。PASS 表示自动检查通过；请点开原图复核渐变、色调和遮挡。BLOCKED 表示未运行。</p>
+<p>用例数：{len(cases)}。{counts}</p><p>PASS 表示自动检查通过；请点开原图复核渐变、色调和遮挡。BLOCKED 表示未运行。</p>
+{matrix_table(cases)}
 {body}</body></html>"""
 
 
@@ -111,7 +153,7 @@ def main(argv: list[str]) -> int:
     if not root.is_dir():
         print(f"ROOT 不是目录：{root}", file=sys.stderr)
         return 2
-    (root / "report.html").write_text(render(root, collect(root)), encoding="utf-8")
+    (root / "report.html").write_text(render(root, collect(root, matrix=any(root.glob("fabric-*/*/case.json")))), encoding="utf-8")
     return 0
 
 

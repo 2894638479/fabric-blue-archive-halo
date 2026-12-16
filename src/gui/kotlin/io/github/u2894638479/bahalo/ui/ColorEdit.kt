@@ -7,15 +7,13 @@ import io.github.u2894638479.kotlinmcui.dsl.local
 import io.github.u2894638479.kotlinmcui.dsl.ui.*
 import io.github.u2894638479.kotlinmcui.math.Axis
 import io.github.u2894638479.kotlinmcui.math.Color
-import io.github.u2894638479.kotlinmcui.math.Scroller
 import io.github.u2894638479.kotlinmcui.modifier.*
 import io.github.u2894638479.kotlinmcui.prop.StableRW
 import io.github.u2894638479.kotlinmcui.prop.getValue
 import io.github.u2894638479.kotlinmcui.prop.setValue
 import io.github.u2894638479.kotlinmcui.prop.value
-import io.github.u2894638479.kotlinmcui.utils.Config
 
-private enum class Mode {
+internal enum class Mode {
     RGBA_TEXT,
     RGBA_SLIDER,
     RGBAHSV_SLIDER,
@@ -60,7 +58,7 @@ fun ColorEdit(
     }.editBoxBackground().clickable {  }
     Row {
         Spacer(Modifier.weight(Double.MAX_VALUE)) {}
-        Config.EnumButton(mode,"mode") {}
+        ColorModeButton(mode)
     }
     when(mode.value) {
         Mode.RGBAHSV_SLIDER -> {

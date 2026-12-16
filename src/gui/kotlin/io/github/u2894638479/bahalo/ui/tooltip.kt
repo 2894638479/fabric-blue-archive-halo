@@ -2,7 +2,6 @@ package io.github.u2894638479.bahalo.ui
 
 import io.github.u2894638479.kotlinmcui.context.DslContext
 import io.github.u2894638479.kotlinmcui.context.scaled
-import io.github.u2894638479.kotlinmcui.dsl.backend
 import io.github.u2894638479.kotlinmcui.dsl.decorator.tooltip
 import io.github.u2894638479.kotlinmcui.dsl.decorator.tooltipBackground
 import io.github.u2894638479.kotlinmcui.dsl.translate
@@ -17,7 +16,7 @@ import io.github.u2894638479.kotlinmcui.container.DslChild
 
 
 context(ctx: DslContext)
-fun DslChild.confTooltip(name: String) = backend.translate("bahalo.conf.$name.desc")
+fun DslChild.confTooltip(name: String) = optionalTranslation("bahalo.conf.$name.desc")
     ?.let { simpleTooltip(translate("bahalo.conf.$name"),it) } ?: this
 
 context(ctx: DslContext)

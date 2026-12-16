@@ -27,7 +27,7 @@ fun Special.editor(modifier: Modifier = Modifier, hasBonus: Boolean) = Column(mo
         if (hasBonus) {
             // Switching off while over capacity would truncate lists on the next Config.save().
             val config = Config.instance
-            val excess = bonus && (config.players.values.any { it.size > config.players.ringNum(false) } ||
+            val excess = bonus && (config.roster.exceedsLimit(config.players.ringNum(false)) ||
                 config.levels.any { (level, rings) -> rings.size > config.levels.ringNum(level, false) })
             if (excess) TextAutoFold { translate("bahalo.share.bonusLocked").emit() }
             else BoolConfig(::bonus)

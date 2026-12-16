@@ -34,9 +34,9 @@
 	],
 	"accessWidener": "bahalo.accesswidener",
 	"depends": {
-		"fabricloader": ">=0.18.4",
+		"fabricloader": ">=${min_loader}",
 		"minecraft": "${minecraft_version}",
-		"java": ">=25",
+		"java": ">=${min_java}",
 		"fabric-api": "*",
 		"fabric-language-kotlin": ">=${fabric_kotlin_version}"
 	},
