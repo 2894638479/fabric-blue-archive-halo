@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -5,6 +6,7 @@ import unittest
 import zipfile
 
 import halo_production as prod
+import legacy_production as legacy
 
 
 class ProductionTests(unittest.TestCase):
@@ -60,6 +62,42 @@ class ProductionTests(unittest.TestCase):
         jar.write_bytes(b"wrong")
         with self.assertRaises(ValueError):
             prod.classpath(self.root, loader, "mc", libraries)
+
+    def test_fabric_overrides_vanilla_but_not_native_classifiers(self):
+        loader = self.root / "loader.jar"
+        with zipfile.ZipFile(loader, "w") as z:
+            z.writestr("fabric-installer.json", '{"libraries":{"common":[{"name":"test:lib:2"}]}}')
+        sha = hashlib.sha1(b"fabric").hexdigest()
+        replacement = self.root / "modules-2/files-2.1/test/lib/2" / sha / "lib-2.jar"
+        replacement.parent.mkdir(parents=True)
+        replacement.write_bytes(b"fabric")
+        native = self.root / "lib-1-natives-windows.jar"
+        native.write_bytes(b"natives")
+        loom = self.root / "fabric-loom"
+        (loom / "mc").mkdir(parents=True)
+        (loom / "assets/indexes").mkdir(parents=True)
+        (loom / "assets/indexes/mc-test.json").write_text("{}")
+        client = loom / "mc/minecraft-client.jar"
+        client.write_bytes(b"client")
+        info = {"id": "mc", "assetIndex": {"id": "test"},
+                "downloads": {"client": {"sha1": prod.digest(client, "sha1")}},
+                "libraries": [{"name": "test:lib:1"},
+                              {"name": "test:lib:1:natives-windows", "downloads": {
+                                  "artifact": {"path": native.name, "sha1": prod.digest(native, "sha1")}}}]}
+        (loom / "mc/mojang_minecraft_info.json").write_text(json.dumps(info))
+        cp, _, _ = prod.classpath(self.root, loader, "mc", self.root)
+        self.assertEqual(cp, [loader, replacement, native, client])
+
+    def test_world_fixture_uses_selected_client(self):
+        client = self.root / "client.jar"
+        for name, version in [("1.21.4", 4189), ("1.21.1", 3955), ("1.21.4", False), ("1.21.4", -1)]:
+            with self.subTest(name=name, version=version), zipfile.ZipFile(client, "w") as jar:
+                jar.writestr("version.json", json.dumps({"id": name, "world_version": version}))
+            if version == 4189:
+                self.assertEqual(legacy.world_version(client, "1.21.4"), 4189)
+            else:
+                with self.assertRaisesRegex(ValueError, "Invalid world version"):
+                    legacy.world_version(client, "1.21.4")
 
     def test_mod_identity_and_ambiguity(self):
         def mod(filename, mod_id):

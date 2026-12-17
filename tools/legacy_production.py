@@ -1,4 +1,4 @@
-"""Run the optional UI matrix on a Fabric 1.20.1 or 1.21.1 release jar (Windows x64)."""
+"""Run installed-jar checks for legacy Fabric targets (Windows x64)."""
 import argparse
 from datetime import datetime
 import gzip
@@ -15,13 +15,21 @@ import halo
 import halo_report
 
 
-# Only the world format is specific to the probe. Build and test use one dependency registry.
-DATA_VERSIONS = {"1.20.1": 3465, "1.21.1": 3955}
 CONFIG = "blue-archive-halo-config.json"
 BEACONS = "blue-archive-halo-beacon-cache.json"
 
 
-def create_world(folder, mc):
+def world_version(client, mc):
+    """Read DataVersion from the exact client already SHA-1 checked by classpath()."""
+    with zipfile.ZipFile(client) as jar:
+        info = json.loads(jar.read("version.json"))
+    version = info.get("world_version")
+    if info.get("id") != mc or type(version) is not int or not 0 < version < 2**31:
+        raise ValueError(f"Invalid world version for {mc}: {client}")
+    return version
+
+
+def create_world(folder, data_version):
     """Minimal level.dat for Quick Play. No player saves, accounts or GUI automation."""
     def utf(value):
         data = value.encode()
@@ -50,7 +58,7 @@ def create_world(folder, mc):
     world.mkdir(parents=True)
     dims = dimension("overworld", "overworld") + dimension("the_nether", "nether") + dimension("the_end", "end")
     settings = b"\x04" + utf("seed") + struct.pack(">q", 6117) + flag("generate_features", 0)
-    data = (number("DataVersion", DATA_VERSIONS[mc]) + number("version", 19133) + text("LevelName", "HaloTest")
+    data = (number("DataVersion", data_version) + number("version", 19133) + text("LevelName", "HaloTest")
             + number("GameType", 1) + flag("allowCommands", 1) + flag("initialized", 1)
             + number("SpawnX", 0) + number("SpawnY", 211) + number("SpawnZ", 25)
             + obj("GameRules", text("sendCommandFeedback", "false")) + obj("DragonFight", b"")
@@ -58,8 +66,10 @@ def create_world(folder, mc):
     (world / "level.dat").write_bytes(gzip.compress(obj("", obj("Data", data))))
 
 
-def prepare(batch, cache, mc, api, loader):
+def prepare(batch, cache, target, api, loader):
     # Use Loom's own intermediary mapping and jars for the selected MC, never named dev classes.
+    mc = target["minecraft"]
+    mapped = f"{mc}-net.fabricmc.yarn.{mc.replace('.', '_')}.{target['yarn']}-v2"
     loom = cache / "fabric-loom"
     tiny = loom / mc / "intermediary-v2.tiny"
     with tiny.open("rb") as stream:
@@ -71,10 +81,10 @@ def prepare(batch, cache, mc, api, loader):
     cp = [loader]
     for split in ("common", "clientonly"):
         directory = loom / "minecraftMaven/net/minecraft" / f"minecraft-{split}-intermediary"
-        matches = list(directory.glob(f"{mc}-net.fabricmc.yarn.*-v2/*.jar"))
-        if len(matches) != 1:
-            raise ValueError(f"Need one cached Yarn {mc} {split} jar: {matches}")
-        cp.append(matches[0])
+        jar = directory / mapped / f"{directory.name}-{mapped}.jar"
+        if not jar.is_file():
+            raise FileNotFoundError(f"Missing Loom jar for {target['yarn']}: {jar}")
+        cp.append(jar)
     with zipfile.ZipFile(api) as z:
         for name in z.namelist():
             if Path(name).name.startswith(("fabric-lifecycle-events-v1-", "fabric-api-base-")) and name.endswith(".jar"):
@@ -127,13 +137,14 @@ def launch(folder, args, mode, runtime, binary):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mc", choices=DATA_VERSIONS)
+    p.add_argument("mc", choices=[t["minecraft"] for t in halo.check(ROOT).values()
+                                  if t["family"] == "fabric-legacy"])
     p.add_argument("jar", type=Path, help="the remapped release jar")
     p.add_argument("--java", default="java", help="absolute path to the game JVM")
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
     p.add_argument("--libraries", type=Path, help="fallback launcher libraries; SHA-1 checked against Mojang")
     p.add_argument("--baseline", type=Path, help="old probe config/ directory with both saved JSON files")
-    p.add_argument("--mode", choices=["bare", "menu", "full"], action="append", help="default: all three")
+    p.add_argument("--mode", choices=["bare", "menu", "full"], action="append", help="default: all available")
     args = p.parse_args()
     if os.name != "nt":
         p.error("requires Windows x64")
@@ -176,7 +187,7 @@ def run(args, batch, *, expected_sha=None):
             kotlin = cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", kotlin_version)
             cp, assets, index = classpath(cache, loader, mc, libraries)
             if driver is None:
-                mapping, driver = prepare(batch, cache, mc, api, loader)
+                mapping, driver = prepare(batch, cache, target, api, loader)
             runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
             mods = [args.jar, driver, api, kotlin]
             mods.extend(ui_mods(cache, target, props, mode))
@@ -186,7 +197,7 @@ def run(args, batch, *, expected_sha=None):
             binary = folder / "mods" / args.jar.name
             if digest(binary) != sha:
                 raise ValueError("Candidate changed")
-            create_world(folder, mc)
+            create_world(folder, world_version(cp[-1], mc))
             fixture = args.baseline or ROOT / "src/clientTest/config"
             for file in ([CONFIG, BEACONS] if args.baseline else [CONFIG]):
                 shutil.copyfile(fixture / file, folder / "config" / file)

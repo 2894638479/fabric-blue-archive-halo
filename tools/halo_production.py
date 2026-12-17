@@ -39,9 +39,12 @@ def classpath(cache, loader, mc, launcher_libraries=None):
     with zipfile.ZipFile(loader) as z:
         installer = json.loads(z.read("fabric-installer.json"))
     cp = [loader]
+    overrides = set()
     for scope in ("common", "client"):
         for dep in installer["libraries"].get(scope, []):
-            cp.append(library(*dep["name"].split(":"), sha1=dep.get("sha1")))
+            group, name, version = dep["name"].split(":")
+            cp.append(library(group, name, version, sha1=dep.get("sha1")))
+            overrides.add((group, name))
     loom = cache / "fabric-loom"
     info = json.loads((loom / mc / "mojang_minecraft_info.json").read_text(encoding="utf8"))
     for dep in info["libraries"]:
@@ -49,8 +52,13 @@ def classpath(cache, loader, mc, launcher_libraries=None):
         if rules and not any(rule.get("os", {}).get("name") == "windows"
                              and rule["action"] == "allow" for rule in rules):
             continue
+        # Fabric replaces matching vanilla libraries (e.g. ASM on 1.21.4).
+        # Classified artifacts such as native libraries must still be included.
+        coords = dep["name"].split(":")
+        if len(coords) == 3 and tuple(coords[:2]) in overrides:
+            continue
         artifact = dep["downloads"]["artifact"]
-        cp.append(library(*dep["name"].split(":")[:3], Path(artifact["path"]).name,
+        cp.append(library(*coords[:3], Path(artifact["path"]).name,
                           artifact["sha1"], artifact["path"]))
     client = loom / mc / "minecraft-client.jar"
     if info["id"] != mc or digest(client, "sha1") != info["downloads"]["client"]["sha1"]:

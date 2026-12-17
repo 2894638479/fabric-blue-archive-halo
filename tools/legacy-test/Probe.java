@@ -13,7 +13,7 @@ import net.minecraft.class_318;
 import net.minecraft.class_437;
 import net.minecraft.class_5498;
 
-/** Isolated test mod. Intermediary names are shared by 1.20.1 and 1.21.1; not shipped in Halo. */
+/** Isolated test mod using shared intermediary names; not shipped in Halo. */
 public final class Probe implements ClientModInitializer {
     private static final String PACKAGE = "io.github.u2894638479.bahalo.";
     private static final Path SHOTS = Path.of("screenshots");
