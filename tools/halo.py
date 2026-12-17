@@ -51,6 +51,15 @@ def check_sources(src, target):
                 src / "common" / "kotlin" / PACKAGE / "config/Config.kt",
                 family / "resources/blue-archive-halo-client.mixin.json",
                 adapter / "main/resources/bahalo.accesswidener"]
+    if target["family"] == "fabric-legacy":
+        if target.get("renderHook") not in ("entity", "state"):
+            raise ValueError("missing or unknown legacy renderHook")
+        hooks = family.parent / "hooks" / target["renderHook"]
+        roots.append(hooks)
+        required += [hooks / "kotlin" / PACKAGE / "RenderHooks.kt",
+                     hooks / "java" / PACKAGE / "mixin/PlayerEntityRendererMixin.java"]
+    elif "renderHook" in target:
+        raise ValueError("legacy renderHook on modern target")
     gui_roots = []
     if target["uiAdapter"]:
         gui = src / "gui-adapters" / target["uiAdapter"]
@@ -164,8 +173,13 @@ def inspect_binary(root, path, version, target):
         mixins = json.loads(jar.read("blue-archive-halo-client.mixin.json"))
         entries = mixins.get("mixins", []) + mixins.get("client", [])
         mixin_path = mixins["package"].replace(".", "/")
-        if not entries or any(f"{mixin_path}/{entry}.class" not in files for entry in entries):
+        declared = {f"{mixin_path}/{entry}.class" for entry in entries}
+        if not declared or not declared <= files:
             raise ValueError(f"missing mixin in {path}")
+        stale = {f for f in files - declared if f.startswith(mixin_path + "/") and f.endswith(".class")
+                 and "$" not in f}
+        if stale:
+            raise ValueError(f"undeclared mixin classes in {path}: {sorted(stale)}")
         ui = target["uiAdapter"]
         markers = files.intersection(UI_MARKERS.values())
         if ui and UI_MARKERS[ui] in files:

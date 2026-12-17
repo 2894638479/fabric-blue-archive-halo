@@ -59,6 +59,18 @@ class TargetTests(unittest.TestCase):
                 self.write()
                 halo.check(self.root)
 
+    def test_hook_sources_are_scoped_and_checked(self):
+        hooks = self.root / "src/families/fabric-legacy/hooks"
+        state = hooks / "state/kotlin" / halo.PACKAGE / "RenderHooks.kt"
+        state.write_text("import io.github.u2894638479.kotlinmcui.dsl.root", encoding="utf-8")
+        # Only entity targets are allowed to ignore the state hook.
+        halo.check_sources(self.root / "src", self.targets["fabric-1.21.1"])
+        with self.assertRaisesRegex(ValueError, "optional GUI dependency"):
+            halo.check_sources(self.root / "src", self.targets["fabric-1.21.4"])
+        for name in ("fabric-1.21.1", "fabric-26.2"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "renderHook"):
+                halo.check_sources(self.root / "src", {**self.targets[name], "renderHook": "../state"})
+
     def test_headless_has_no_gui_dependencies(self):
         target = self.targets["fabric-1.21.1"]
         target["releaseReady"] = False
@@ -110,6 +122,17 @@ class TargetTests(unittest.TestCase):
         with zipfile.ZipFile(path, "a") as jar:
             jar.writestr("test/HaloTest.class", b"")
         with self.assertRaisesRegex(ValueError, "contaminated"):
+            halo.check_jar(self.root, name, target)
+
+    def test_reject_stale_mixin_after_switching_sources(self):
+        name, target, path = self.make_jar()
+        with zipfile.ZipFile(path, "a") as jar:
+            jar.writestr("mix/Render.class", b"")
+            jar.writestr("mix/Render$Inner.class", b"")
+        halo.check_jar(self.root, name, target)
+        with zipfile.ZipFile(path, "a") as jar:
+            jar.writestr("mix/OldRender.class", b"")
+        with self.assertRaisesRegex(ValueError, "undeclared mixin.*OldRender"):
             halo.check_jar(self.root, name, target)
 
     def test_registry_rejects_missing_client_or_duplicate_entries(self):

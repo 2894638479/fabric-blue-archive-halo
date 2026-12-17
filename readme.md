@@ -27,6 +27,7 @@
 | `src/core/kotlin` | 和加载器无关的几何、颜色、旋转、单环配置模型；不要引入 MC、GUI 或具体平台类型 |
 | `src/common` | 所有目标共享的配置、持久化、缓存模型、语言和贴图 |
 | `src/families/<系列>/client` | 同一代 Fabric 的入口、Mixin、世界读取与渲染提交 |
+| `src/families/fabric-legacy/hooks/<入口>` | 旧版 Fabric 的玩家渲染、着色器和方块实体渲染入口 |
 | `src/gui/kotlin` | 可选配置页、编辑器、Mod Menu 入口 |
 | `src/gui-adapters/<API>` | KotlinMCUI 特有的入口、发现文件和少量控件差异 |
 | `src/main/resources` | 共用模组元数据 |
@@ -43,7 +44,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-1.21.1 和 1.20.1 的 Fabric 版已接入目标表。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
+Fabric 1.21.4 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
 
 # 光影适配
 兼容大部分光影。可以调节透明度达到合适的显示效果。如果某光影无法出现渐变效果，请按照下列步骤排查后反馈。

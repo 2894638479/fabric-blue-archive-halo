@@ -7,7 +7,7 @@
     },
     "client": [
         "BackgroundRendererMixin",
-        "FuckMojangWorldRendererDoubleRenderBug",
+        "WorldRendererMixin",
         "GameRendererMixin",
         "MultiPhaseMixin",
         "PlayerEntityRendererMixin"

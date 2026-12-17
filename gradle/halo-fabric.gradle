@@ -93,6 +93,13 @@ sourceSets {
     // Give each registry format its own output, including the no-UI variant.
     client.output.resourcesDir = layout.buildDirectory.dir("resources/client-${target.uiAdapter ?: 'headless'}").get().asFile
     client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources')])
+    if (!modern) {
+        def hooks = new File(family.parentFile, "hooks/${target.renderHook}")
+        // Do not package leftover mixins from a different hook layout.
+        client.java.destinationDirectory.set(layout.buildDirectory.dir("classes/java/client-${target.renderHook}"))
+        client.java.srcDir new File(hooks, 'java')
+        client.kotlin.srcDir new File(hooks, 'kotlin')
+    }
     if (hasGui) {
         def gui = new File(src, "gui-adapters/${target.uiAdapter}")
         client.kotlin.srcDirs new File(src, 'gui/kotlin'), new File(gui, 'kotlin')

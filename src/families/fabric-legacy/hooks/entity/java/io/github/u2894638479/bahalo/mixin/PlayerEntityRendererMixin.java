@@ -29,7 +29,9 @@ public class PlayerEntityRendererMixin {
                         abstractClientPlayerEntity.getWorld().getTime(),
                         g
                 ),
-                abstractClientPlayerEntity
+                abstractClientPlayerEntity.getName().getString(),
+                abstractClientPlayerEntity.getYaw(),
+                abstractClientPlayerEntity.getPitch()
         );
     }
 }

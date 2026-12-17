@@ -10,6 +10,7 @@
 python tools/halo.py list
 python tools/halo.py check
 python tools/halo.py build fabric-26.2
+python tools/halo.py build fabric-1.21.4
 python tools/halo.py build fabric-1.20.1
 python tools/halo.py verify --all --plan
 ```
@@ -20,8 +21,9 @@ python tools/halo.py verify --all --plan
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
 | fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | alpha32 | 可列入候选 |
-| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 | alpha32 | 可列入候选 |
-| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 | alpha34 | 可列入候选 |
+| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 构建和本体验证，不发布 |
+| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | alpha32 | 可列入候选 |
+| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity | alpha34 | 可列入候选 |
 
 产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
@@ -33,6 +35,7 @@ python tools/halo.py verify --all --plan
 
 ## 改动放在哪里
 
+- 旧版 Fabric 的 `adapter` 选择顶点、信标实现及访问声明；`renderHook` 独立选择 `src/families/fabric-legacy/hooks/<名称>` 下的玩家渲染入口、光束着色器和方块实体渲染方法。1.21.4 从玩家渲染状态读取名字及朝向，1.21.1 从实体读取，两者复用同一套光环绘制代码。不要为这些入口差异复制整个适配器。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
@@ -40,18 +43,29 @@ python tools/halo.py verify --all --plan
 
 ## 增加一个版本
 
-1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn`。
+1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn` 和 `renderHook`。先核对实际方法描述符，不能只按版本号猜。
 2. 没有兼容的 UI 时设 `uiAdapter: null`，不要填 `uiCore`、`modMenu`、`backend`、`uiLoader` 或 `uiFabricKotlin`。这会完全排除 GUI 源码、依赖和元数据，只保留文件配置。它与已有五个目标的“包内支持 UI，但玩家可不安装 UI”不同。
 3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。接通 UI 后补齐匹配的 `uiAdapter`、`modMenu` 和 `backend`，必要时另设完整 UI 开发运行时的 Loader 和 Fabric Language Kotlin。
 4. 用 `python tools/halo.py verify <目标>`，按[渲染验证](render-check.md)检查本体、可选 UI 和适用的光影组合。26.x 用客户端测试模组；旧版用 remap 后的 jar 和独立探针。缺少资源、未运行或仅编译都不算实机通过。
 5. 旧版按下节校对 remap。确认可选 UI、产物和实机验证都通过后，才将目标设为 `releaseReady: true`。push / PR 构建所有登记目标；[发布](release.md)只选本次清单里的目标，仍需审核候选包和人工确认。
 
-优先维护上述五个 Fabric 目标，再扩展其他历史 Fabric 版本；Forge / NeoForge 单独评估加载器入口和验证方式，不为它们复制一套核心代码。
+## 历史 Fabric 版本的调查顺序
+
+优先维护五个已有 UI 的目标，历史版本先验证本体。下面是对本地 Yarn 客户端签名的抽查，不表示整组已支持，也不把未检查的版本自动归组。
+
+| 代表版本 | 核对过相同入口的版本 | 移植时先查 |
+| --- | --- | --- |
+| 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
+| 1.21.5 | 1.21.7、1.21.8 | 玩家仍走即时提交，但 `RenderLayer.MultiPhase` 构造器改接 `RenderPipeline`，帧进度改为 `getTickProgress`。先拆出旧构造器的 Mixin，再尝试复用玩家入口 |
+| 1.21.9 | 1.21.10 | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，需要另查远距离信标提交时机 |
+| 1.21.11 | — | 玩家也用命令队列，映射中不再有原 `RenderLayer.MultiPhase`，不要直接套用上一组的访问声明 |
+
+Forge / NeoForge 单独评估加载器入口和验证方式，不复制核心代码。
 
 
 ## 核对访问声明
 
-构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。两个旧版即使映射后的类名和方法名相同，`renderBeam` 的 JVM 参数签名仍不同。
+构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。1.20.1 和 1.21.1 的 `renderBeam` 映射后同名但 JVM 参数签名不同。1.21.1 和 1.21.4 即使共用声明，也分别锁定映射指纹。
 
 新增旧版目标、变更 `yarn` 或修改访问声明时：
 

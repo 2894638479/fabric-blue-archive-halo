@@ -50,7 +50,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 | 分支 | 顶点提交 |
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
-| 1.21.1、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
+| 1.21.1、1.21.4、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
 | 26.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
@@ -167,6 +167,18 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 3. **R03** 放置遮挡物，切换光影开关并重载，观察是否有异常穿透、残影、渐变丢失。可用同一视角复测对照组。
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
+
+## Fabric 1.21.4：仅验证本体
+
+使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。只跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。这不是 UI 或光影兼容性验证。
+
+```powershell
+python tools/halo.py build fabric-1.21.4
+.\gradlew.bat -p builds/fabric-legacy -PhaloTarget=fabric-1.21.4 downloadAssets
+python tools/halo.py verify fabric-1.21.4 --java21 'D:\jdk21\bin\java.exe'
+```
+
+旧版探针按目标表的 Yarn 版本取 Loom 的 intermediary jar，从已核对 SHA-1 的客户端读取存档数据版本。Fabric 安装清单和游戏清单中同名的普通依赖只使用 Fabric 提供的版本，避免同时加载两份 ASM；带分类器的原生库仍需保留。
 
 ## Fabric 1.20.1 / 1.21.1：可选 UI 生产环境验证
 
