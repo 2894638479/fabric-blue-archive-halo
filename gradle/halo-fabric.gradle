@@ -89,6 +89,9 @@ sourceSets {
     client.java.setSrcDirs([new File(family, 'java'), new File(adapter, 'client/java')])
     client.kotlin.setSrcDirs([new File(src, 'core/kotlin'), new File(src, 'common/kotlin'),
                               new File(family, 'kotlin'), new File(adapter, 'client/kotlin')])
+    // Copy tasks can retain a previous adapter's registry when a target changes UI.
+    // Give each registry format its own output, including the no-UI variant.
+    client.output.resourcesDir = layout.buildDirectory.dir("resources/client-${target.uiAdapter ?: 'headless'}").get().asFile
     client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources')])
     if (hasGui) {
         def gui = new File(src, "gui-adapters/${target.uiAdapter}")
