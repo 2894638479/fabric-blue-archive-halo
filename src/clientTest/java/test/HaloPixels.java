@@ -44,6 +44,29 @@ public final class HaloPixels {
         return new Counts(magenta, yellow, left, right, headLeft, headRight);
     }
 
+    /** Fixed first-person legacy probe only. The magenta outer ring can survive even
+     * when the iron platform is missing, or when the vanilla beam was suppressed. */
+    public static boolean checkLegacyScene(BufferedImage image) {
+        int base = 0, beam = 0, left = 0, right = 0;
+        for (int y = 20; y < 416; y++) {
+            for (int x = 290; x < 670; x++) {
+                int rgb = image.getRGB(x * image.getWidth() / 960, y * image.getHeight() / 540);
+                int r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, b = rgb & 255;
+                // Top surface, above the part sometimes occluded by the outer ring.
+                if (y >= 400 && x >= 460 && x < 500 && r >= 160 && r <= 220
+                        && Math.abs(r - g) < 25 && Math.abs(r - b) < 25) base++;
+                if (Math.min(g, b) - r < 45 || r >= 120 || Math.min(g, b) < 95) continue;
+                if (y < 175 && x >= 476 && x < 484) beam++;
+                if (y >= 250 && y < 385) {
+                    if (x < 450) left++;
+                    if (x >= 510) right++;
+                }
+            }
+        }
+        System.out.printf("HALOPROBE SCENE PIXELS base=%d beam=%d inner=%d/%d%n", base, beam, left, right);
+        return base >= 350 && beam >= 300 && left >= 500 && right >= 500;
+    }
+
     public static boolean check(BufferedImage beacon, BufferedImage player, boolean shader) {
         Counts a = count(beacon), b = count(player);
         System.out.printf("HALOTEST PIXELS beacon magenta=%d yellow=%d player magenta=%d yellow=%d"
@@ -54,10 +77,11 @@ public final class HaloPixels {
 
     /** Replay two ordered PNGs (beacon/first-person, then player/third-person). */
     public static void main(String[] args) throws IOException {
-        if (args.length != 3 || !(args[0].equals("shader") || args[0].equals("vanilla")))
-            throw new IllegalArgumentException("usage: HaloPixels shader|vanilla beacon.png player.png");
-        boolean ok = check(ImageIO.read(Path.of(args[1]).toFile()), ImageIO.read(Path.of(args[2]).toFile()),
-                args[0].equals("shader"));
+        if (args.length != 3 || !(args[0].equals("shader") || args[0].equals("vanilla") || args[0].equals("legacy")))
+            throw new IllegalArgumentException("usage: HaloPixels shader|vanilla|legacy beacon.png player.png");
+        var beacon = ImageIO.read(Path.of(args[1]).toFile());
+        boolean ok = check(beacon, ImageIO.read(Path.of(args[2]).toFile()), args[0].equals("shader"));
+        if (args[0].equals("legacy")) ok &= checkLegacyScene(beacon);
         System.out.println(ok ? "HALOTEST PASS" : "HALOTEST REVIEW");
         if (!ok) System.exit(1);
     }

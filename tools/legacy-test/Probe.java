@@ -31,7 +31,7 @@ public final class Probe implements ClientModInitializer {
     private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
     private int ticks, delay, readyTicks;
     private String waitingFor;
-    private boolean originalHudHidden, checkNewUi;
+    private boolean originalHudHidden, checkNewUi, terrainRebuilt;
     private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
     private Step step = Step.WORLD;
 
@@ -119,6 +119,15 @@ public final class Probe implements ClientModInitializer {
                     return;
                 }
                 waitingFor = null;
+                // Commands can reach an initially empty section before its first mesh is
+                // ready. Rebuild once from the completed world, never in response to pixels.
+                if (!terrainRebuilt) {
+                    terrainRebuilt = true;
+                    client.field_1769.method_3279(); // WorldRenderer.reload()
+                    System.out.println("HALOPROBE TERRAIN REBUILD");
+                    delay = 40;
+                    return;
+                }
                 if (++readyTicks < 3) return;
                 System.out.println("HALOPROBE SCENE READY tick=" + ticks);
                 shot(client, "0000_beacon");
@@ -167,8 +176,10 @@ public final class Probe implements ClientModInitializer {
                         throw new AssertionError("Config not saved on close");
                     System.out.println("HALOPROBE CLOSED hudHidden=" + client.field_1690.field_1842 + " saved=true");
                 }
-                if (!HaloPixels.check(ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile()),
-                        ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))
+                var beacon = ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile());
+                if (!HaloPixels.checkLegacyScene(beacon))
+                    throw new AssertionError("Incomplete beacon base, beam or inner ring");
+                if (!HaloPixels.check(beacon, ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))
                     throw new AssertionError("Missing halos");
                 var config = Class.forName(PACKAGE + "config.Config").getField("Companion").get(null);
                 config.getClass().getMethod("save").invoke(config);

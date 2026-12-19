@@ -33,6 +33,18 @@ public final class HaloPixelsTest {
         check(!HaloPixels.count(player).passes(true, false), "non-shader remains strict");
         check(!HaloPixels.count(new BufferedImage(960, 540, BufferedImage.TYPE_INT_RGB)).passes(false, true),
                 "missing outer halo rejected");
+        BufferedImage scene = image();
+        for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0xff208888);
+        for (int y=300; y<330; y++) for (int x=310; x<340; x++) scene.setRGB(x,y,0xff50b0c0);
+        for (int y=300; y<330; y++) for (int x=620; x<650; x++) scene.setRGB(x,y,0xff50b0c0);
+        check(!HaloPixels.checkLegacyScene(scene), "floating beam and rings without terrain rejected");
+        for (int y=400; y<416; y++) for (int x=460; x<500; x++) scene.setRGB(x,y,0xffbebebe);
+        check(HaloPixels.checkLegacyScene(scene), "complete legacy scene");
+        for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0);
+        check(!HaloPixels.checkLegacyScene(scene), "missing beam rejected");
+        for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0xff208888);
+        for (int y=300; y<330; y++) for (int x=310; x<340; x++) scene.setRGB(x,y,0);
+        check(!HaloPixels.checkLegacyScene(scene), "missing half of inner ring rejected");
         System.out.println("HaloPixels synthetic tests PASS");
     }
 }
