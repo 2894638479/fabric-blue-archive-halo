@@ -1,10 +1,18 @@
-# Blue Archive Halo · Fabric 26.x
+# Blue Archive Halo
+
+这是客户端模组，服务器无需安装。统一维护分支目前主要面向 Fabric 26.x；Forge、NeoForge 和旧版 Fabric 的历史版本仍在各自分支。
+
+**下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
+
+## 安装（Fabric 26.x）
 
 **只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。26.x 使用 Java 25，仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
 
-**需要图形配置页**：再安装 Mod Menu、KotlinMCUI 和匹配游戏版本的 KotlinMCUI 后端。26.1 系列使用 KotlinMCUI 1.0.0-alpha.32。本分支的 26.2 版本使用 Core 和 Fabric 26.2 后端 1.0.0-alpha.35.1；装齐 UI 时需要 Fabric Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。各版本依赖见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
+**需要图形配置页**：再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。26.1 系列使用 KotlinMCUI 1.0.0-alpha.32。本分支的 26.2 版本使用 Core 和 Fabric 26.2 后端 1.0.0-alpha.35.1；装齐 UI 时需要 Fabric Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。各版本依赖见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
 
 配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
+
+**信标缓存与合并**：默认开启 `clientCache`，用于在区块卸载后继续显示已缓存的信标。需要合并相邻信标时，在开启缓存的基础上打开 `combineBeacon`，并用 `combineRadius` 调节距离。只有高度相同、光柱结构一致的信标才会合并。
 
 开发时默认 `runClient` 不带 UI，`runClient -PwithHaloUi` 加载完整配置组件。编译仍需解析 KotlinMCUI 和 Mod Menu 的 API。参见[跨版本渲染检查](docs/render-check.md)。
 
@@ -46,8 +54,8 @@
 
 Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
 
-# 光影适配
-兼容大部分光影。可以调节透明度达到合适的显示效果。如果某光影无法出现渐变效果，请按照下列步骤排查后反馈。
+## 光影适配
+如果看不到环，先尝试在特殊设置中增加 `Extra Far Plane`、关闭光影的边界雾（Border Fog），或提高光环的不透明度。不同光影对信标透明度和雾效的处理不同。
 ### 光影问题自查
 请做如下步骤后再来反馈光影问题：
 - 把 **视野距离** 调到最大，看光环是否出现
