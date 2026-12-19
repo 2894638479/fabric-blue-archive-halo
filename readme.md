@@ -28,7 +28,7 @@
 
 ## 开发和源码目录
 
-26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.14` 的清单仍只包含三个 26.x 目标。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
+26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.16` 的清单仍只包含三个 26.x 目标。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
 
 | 目录 | 负责什么 |
 | --- | --- |

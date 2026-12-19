@@ -209,7 +209,7 @@ python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:
 4. 默认使用仓库内的固定测试配置。用 `--baseline` 指向旧版**相同测试场景**保存了配置和信标缓存两个 JSON 的 config 目录，可追加读取与保存兼容检查。仅复制测试文件，对比 JSON 内容，不改写基准。
 
 ```powershell
-$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.14+1.21.1+fabric.jar'
+$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.16+1.21.1+fabric.jar'
 python -B tools/legacy_production.py 1.21.1 $jar --java "$env:JAVA_HOME/bin/java.exe"
 ```
 

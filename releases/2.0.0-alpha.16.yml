@@ -1,0 +1,24 @@
+version: 2.0.0-alpha.16
+type: alpha
+targets:
+  - fabric-26.2
+  - fabric-26.1.2
+  - fabric-26.1
+platforms:
+  - modrinth
+  - curseforge
+  - github
+changelog: |
+  ## Blue Archive Halo 2.0.0-alpha.16 · Fabric
+  - 适用于 Minecraft 26.2、26.1.2、26.1，按游戏版本选择一个客户端 jar，服务器无需安装。
+  - 只看光环：安装本模组、Fabric API 和 Fabric Language Kotlin 即可。图形配置组件不再是必装项。
+  - 支持分享单环（含子环）或整组光环。粘贴后先预览目标和适配内容，确认才替换；超出容量会提示，不会截断。
+  - 调整 26.x 的玩家与信标光环渲染，改善与光影的兼容性。不同光影的雾效和透明度表现可能不同。
+
+  ### 可选图形配置页
+  额外安装 Mod Menu、KotlinMCUI Core 和对应游戏版本的 KotlinMCUI Backend。
+  - 26.2：Core 与 Backend 均为 1.0.0-alpha.35.1。完整 UI 需要 Fabric Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。
+  - 26.1.2：Core 1.0.0-alpha.32，Backend 1.0.0-alpha.19。
+  - 26.1：Core 1.0.0-alpha.32，Backend 1.0.0-alpha.18。
+
+  这是预览版，升级前建议备份 config 目录下的 blue-archive-halo-config.json 和 blue-archive-halo-beacon-cache.json。
