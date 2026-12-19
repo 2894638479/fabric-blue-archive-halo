@@ -1,0 +1,20 @@
+version: 2.0.0-alpha.17
+type: alpha
+targets:
+  - fabric-1.21.1
+  - fabric-1.20.1
+platforms:
+  - modrinth
+  - curseforge
+  - github
+changelog: |
+  ## Blue Archive Halo 2.0.0-alpha.17 · Fabric
+  - 仅适用于 Minecraft 1.21.1（Java 21）和 1.20.1（Java 17）。按游戏版本选择一个客户端 jar，服务器无需安装。26.x 请继续使用 alpha.16。
+  - 只看光环：安装本模组、Fabric API 和 Fabric Language Kotlin 即可。Mod Menu、KotlinMCUI 和后端不再是必装项。
+  - 单环及整组分享：粘贴后先查看目标与适配提示，确认才替换；容量不足时不截断。
+  - 沿用原来的配置和信标缓存。升级前请备份 config 下的 blue-archive-halo-config.json 与 blue-archive-halo-beacon-cache.json。
+
+  ### 可选图形配置页
+  额外安装 Mod Menu、KotlinMCUI Core 和对应游戏版本的 Fabric Backend。
+  - 1.21.1：Core 1.0.0-alpha.32，Backend 1.0.0-alpha.18。
+  - 1.20.1：Core 与 Backend 请一起升级到 1.0.0-alpha.35.1；完整 UI 使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。不需要配置页时可同时移除旧的 Core 和 Backend。

@@ -19,9 +19,10 @@ def configure(parser):
     parser.add_argument("--all", action="store_true", help="all registered targets")
     parser.add_argument("--mode", choices=["bare", "direct", "menu", "full"], action="append",
                         help="repeatable; direct (legacy without beacon cache) is opt-in")
-    parser.add_argument("--iris-off", action="store_true", help="add a modern Iris/Sodium control")
+    parser.add_argument("--iris-off", action="store_true", help="add an Iris/Sodium control")
     parser.add_argument("--graphics-for", action="append", default=[],
-                        help="limit extra graphics cases to these modern targets (repeatable)")
+                        help="limit extra graphics cases to these targets (repeatable)")
+    parser.add_argument("--baseline", type=Path, help="legacy only: old test config files under <root>/<target>")
     parser.add_argument("--pack", type=Path, action="append", default=[], help="shader zip; adds the Iris control")
     parser.add_argument("--deps", type=Path, default=prod.WORK / "deps", help="trusted Iris/Sodium folder per target")
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
@@ -46,9 +47,11 @@ def plan(args, targets):
         raise ValueError("duplicate mode")
     graphics = args.iris_off or bool(args.pack)
     modern = {name for name in names if targets[name]["family"] == "fabric-modern"}
-    if args.graphics_for and (not graphics or not set(args.graphics_for) <= modern):
-        raise ValueError("--graphics-for requires selected modern targets and --iris-off or --pack")
-    enabled = set(args.graphics_for) or modern
+    if args.baseline and (modern or "direct" in (args.mode or [])):
+        raise ValueError("--baseline requires legacy targets without direct mode")
+    if args.graphics_for and (not graphics or not set(args.graphics_for) <= set(names)):
+        raise ValueError("--graphics-for requires selected targets and --iris-off or --pack")
+    enabled = set(args.graphics_for) or set(names)
     if len({p.resolve() for p in args.pack}) != len(args.pack):
         raise ValueError("duplicate shader pack")
     result = {}
@@ -66,8 +69,6 @@ def plan(args, targets):
             cases.append(("iris-off", None))
             cases.extend(("shader", pack) for pack in args.pack)
         result[name] = cases
-    if graphics and not any(("iris-off", None) in cases for cases in result.values()):
-        raise ValueError("shader checks currently require at least one modern target")
     return result
 
 
@@ -107,6 +108,13 @@ def ui_runtime(cache, target, jars, mode):
     return loader, kotlin
 
 
+def graphics_dir(args, name):
+    path = args.deps / name
+    if not path.is_dir() and ((not args.all and len(args.targets) <= 1) or len(set(args.graphics_for)) == 1):
+        return args.deps
+    return path
+
+
 def modern(args, name, target, cases, binary, sha, folder):
     if not args.prepared:
         halo.gradle(halo.ROOT, name, target, "prepareHaloProduction", args.offline)
@@ -127,9 +135,7 @@ def modern(args, name, target, cases, binary, sha, folder):
         if jars[mod].name != f"{mod}-{version}.jar":
             raise ValueError(f"outdated {mod}; rerun without --prepared")
     runtimes = {}
-    deps = args.deps / name
-    if not deps.is_dir() and (not args.all and len(args.targets) <= 1 or len(set(args.graphics_for)) == 1):
-        deps = args.deps
+    deps = graphics_dir(args, name)
     folder.mkdir(parents=True)
     for i, (mode, pack) in enumerate(cases, 1):
         leaf = folder / f"{i:02d}-{mode}"
@@ -195,10 +201,11 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                 modern(args, name, target, cases, binary, sha, folder)
             else:
                 mc = target["minecraft"]
-                options = SimpleNamespace(mc=mc, jar=binary, mode=[m for m, _ in cases], baseline=None,
+                options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name),
+                    baseline=args.baseline / name if args.baseline else None,
                     cache=Path.home() / ".gradle/caches", libraries=args.libraries,
                     java=args.java17 if mc == "1.20.1" else args.java21)
-                legacy.run(options, folder, expected_sha=sha)
+                legacy.run(options, folder, cases=cases, expected_sha=sha)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
             for i, (mode, pack) in enumerate(cases, 1):
                 leaf = folder / f"{i:02d}-{mode}"

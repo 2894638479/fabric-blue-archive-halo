@@ -26,6 +26,7 @@ public final class Probe implements ClientModInitializer {
             "setblock 0 210 25 glass", "fill -1 195 -1 1 195 1 iron_block",
             "setblock 0 196 0 beacon", "setblock 0 197 0 cyan_stained_glass");
     private final String mode = System.getProperty("halo.ui");
+    private final String graphics = System.getProperty("halo.graphics", "none");
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private java.nio.file.attribute.FileTime beforeOpen;
     private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
@@ -38,6 +39,7 @@ public final class Probe implements ClientModInitializer {
     private void shot(class_310 client, String name) throws ReflectiveOperationException {
         // The named screenshot overload gained a scale argument. Use Minecraft's
         // default scale of 1 and keep the same filenames across both signatures.
+        verifyGraphics(name);
         Consumer<Object> done = result -> System.out.println("HALOPROBE SHOT " + name);
         try {
             class_318.class.getMethod("method_22690", File.class, String.class, class_276.class, int.class, Consumer.class)
@@ -48,12 +50,26 @@ public final class Probe implements ClientModInitializer {
         }
     }
 
+    // Iris is present only in the two graphics profiles. Query it at capture, not
+    // on startup: a shader can fail to compile or fall back during world reload.
+    private void verifyGraphics(String shot) throws ReflectiveOperationException {
+        if (graphics.equals("none")) return;
+        var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+        var instance = api.getMethod("getInstance").invoke(null);
+        boolean active = (boolean) api.getMethod("isShaderPackInUse").invoke(instance);
+        if (active != graphics.equals("shader")) throw new AssertionError("Unexpected shader state: " + active);
+        System.out.println("HALOPROBE GRAPHICS " + shot + " shaders=" + active);
+    }
+
     private void verifyMods() throws Exception {
         var loader = FabricLoader.getInstance();
         boolean ui = mode.equals("full");
         if (loader.isDevelopmentEnvironment() || loader.isModLoaded("modmenu") == mode.equals("bare")
                 || loader.isModLoaded("kotlinmcui") != ui || loader.isModLoaded("kotlinmcuibackend") != ui)
             throw new AssertionError("Wrong UI dependencies");
+        boolean iris = !graphics.equals("none");
+        if (loader.isModLoaded("iris") != iris || loader.isModLoaded("sodium") != iris)
+            throw new AssertionError("Wrong Iris/Sodium combination");
         var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
         if (paths.size() != 1 || !Files.isSameFile(paths.get(0), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Unexpected mod origin " + paths);
@@ -177,13 +193,20 @@ public final class Probe implements ClientModInitializer {
                     System.out.println("HALOPROBE CLOSED hudHidden=" + client.field_1690.field_1842 + " saved=true");
                 }
                 var beacon = ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile());
-                if (!HaloPixels.checkLegacyScene(beacon))
+                boolean shader = graphics.equals("shader");
+                if (!shader && !HaloPixels.checkLegacyScene(beacon))
                     throw new AssertionError("Incomplete beacon base, beam or inner ring");
-                if (!HaloPixels.check(beacon, ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), false))
-                    throw new AssertionError("Missing halos");
+                boolean visible = HaloPixels.check(beacon, ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), shader);
+                if (!visible && !shader) throw new AssertionError("Missing halos");
                 var config = Class.forName(PACKAGE + "config.Config").getField("Companion").get(null);
                 config.getClass().getMethod("save").invoke(config);
-                System.out.println("HALOPROBE PASS " + mode);
+                // A matching beacon may not dirty the cache. Exercise its serializer
+                // explicitly rather than comparing an untouched copy to itself.
+                if (Boolean.getBoolean("halo.baseline")) {
+                    var cache = Class.forName(PACKAGE + "cache.BeaconCacheMapMap").getField("Companion").get(null);
+                    cache.getClass().getMethod("save").invoke(cache);
+                }
+                System.out.println("HALOPROBE " + (visible ? "PASS " : "REVIEW ") + mode);
                 step = Step.STOP;
                 client.method_1592();
             }

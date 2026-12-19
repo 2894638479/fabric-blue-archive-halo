@@ -10,7 +10,8 @@ import struct
 import subprocess
 import zipfile
 
-from halo_production import ROOT, WORK, cached_mod, classpath, digest, quiet_client, ui_mods
+from halo_production import (ROOT, WORK, cached_mod, classpath, configure_shader, digest, graphics_mods,
+                             quiet_client, ui_mods)
 import halo
 import halo_report
 
@@ -115,11 +116,12 @@ def prepare(batch, cache, target, api, loader):
     return mapping, driver
 
 
-def launch(folder, args, mode, runtime, binary):
+def launch(folder, args, mode, runtime, binary, *, graphics="none"):
     environment = quiet_client(folder, "halo-probe.jar")
     cp, assets, index = runtime
     options = ["-Xmx2304m", "-XX:ActiveProcessorCount=4", "-Dfabric.development=false",
-               "-Dhalo.ui=" + mode, "-Dhalo.jar=" + str(binary),
+               "-Dhalo.baseline=" + str(bool(args.baseline)).lower(),
+               "-Dhalo.ui=" + mode, "-Dhalo.jar=" + str(binary), "-Dhalo.graphics=" + graphics,
                "-cp", os.pathsep.join(map(str, cp)), "net.fabricmc.loader.impl.launch.knot.KnotClient",
                "--username", "HaloTest", "--version", args.mc, "--accessToken", "0", "--gameDir", str(folder),
                "--assetsDir", str(assets), "--assetIndex", index, "--width", "960", "--height", "540",
@@ -130,10 +132,21 @@ def launch(folder, args, mode, runtime, binary):
         proc = subprocess.run([args.java, "@" + str(argfile)], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
                               creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=360)
     log = (folder / "run.log").read_text(errors="replace", encoding="utf8")
-    if proc.returncode or f"HALOPROBE PASS {mode}" not in log or "HALOPROBE FAIL" in log:
-        raise ValueError(f"Game or probe failure (exit {proc.returncode}), see run.log")
-    if "load config failed" in log or (args.baseline and "load cache failed" in log):
-        raise ValueError("Failed to load existing fixture")
+    return judge(folder, log, proc.returncode, mode, graphics, args.baseline)
+
+
+def judge(folder, log, code, mode, graphics, baseline):
+    review = graphics == "shader" and f"HALOPROBE REVIEW {mode}" in log
+    if code or "HALOPROBE FAIL" in log or (not review and f"HALOPROBE PASS {mode}" not in log):
+        raise ValueError(f"Game or probe failure (exit {code}), see run.log")
+    if graphics != "none":
+        active = str(graphics == "shader").lower()
+        for name in ("0000_beacon", "0001_player"):
+            if f"HALOPROBE GRAPHICS {name} shaders={active}" not in log:
+                raise ValueError(f"Unverified Iris state: {name}")
+    if ("load config failed" in log or (baseline and "load cache failed" in log)
+            or any(f"Cannot {action} {file}" in log for action in ("read", "save") for file in (CONFIG, BEACONS))):
+        raise ValueError("Failed to load or save Halo test data")
     shots = ["0000_beacon", "0001_player"] + (["ui"] if mode == "full" else [])
     for shot in shots:
         if not (folder / f"screenshots/{shot}.png").stat().st_size:
@@ -141,6 +154,7 @@ def launch(folder, args, mode, runtime, binary):
     if mode == "full" and ("HALOPROBE OPEN hudHidden=true configUnchanged=true" not in log
             or not any("HALOPROBE CLOSED hudHidden=" in line and "saved=true" in line for line in log.splitlines())):
         raise ValueError("No evidence of correct HUD and save lifecycle")
+    return "REVIEW" if review else "PASS"
 
 
 def main():
@@ -164,12 +178,15 @@ def main():
         p.error(str(exc))
 
 
-def run(args, batch, *, expected_sha=None):
+def run(args, batch, *, cases=None, expected_sha=None):
     mc, cache = args.mc, args.cache.resolve()
     target = halo.check(ROOT)["fabric-" + mc]
     props = halo.properties(ROOT / "gradle.properties")
     ui = target["uiAdapter"]
-    modes = args.mode or (["bare", "menu", "full"] if ui else ["bare"])
+    if cases is None:
+        modes = args.mode or (["bare", "menu", "full"] if ui else ["bare"])
+        cases = [(m, None) for m in modes]
+    modes = [m for m, _ in cases if m not in ("iris-off", "shader")]
     if args.baseline and "direct" in modes:
         raise ValueError("direct mode cannot override a baseline fixture")
     if not ui and set(modes) - {"bare", "direct"}:
@@ -186,12 +203,14 @@ def run(args, batch, *, expected_sha=None):
     mapping = driver = None
     sha = expected_sha or digest(args.jar)
     failed = False
-    for i, profile in enumerate(modes, 1):
-        mode = "bare" if profile == "direct" else profile
+    for i, (profile, pack) in enumerate(cases, 1):
+        graphics = profile if profile in ("iris-off", "shader") else "none"
+        mode = "bare" if profile == "direct" or graphics != "none" else profile
         folder = batch / f"{i:02d}-{profile}"
         (folder / "mods").mkdir(parents=True)
         (folder / "config").mkdir()
-        result = dict(profile=profile, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL")
+        result = dict(profile=profile, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL",
+                      shader=pack.name if pack else None)
         try:
             loader_version, kotlin_version = ui_runtime if mode == "full" else base_runtime
             result["loader"] = loader_version
@@ -203,6 +222,13 @@ def run(args, batch, *, expected_sha=None):
             runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
             mods = [args.jar, driver, api, kotlin]
             mods.extend(ui_mods(cache, target, props, mode))
+            if graphics != "none":
+                if (pack is not None) != (profile == "shader"):
+                    raise ValueError("Shader pack/profile mismatch")
+                configure_shader(folder, pack)
+                if pack:
+                    result["shader_sha256"] = digest(folder / "shaderpacks" / pack.name)
+                mods.extend(graphics_mods(args.deps))
             for jar in mods:
                 shutil.copyfile(jar, folder / "mods" / jar.name)
                 result["mods"].append(jar.name)
@@ -211,8 +237,11 @@ def run(args, batch, *, expected_sha=None):
                 raise ValueError("Candidate changed")
             create_world(folder, world_version(cp[-1], mc))
             fixture = args.baseline or ROOT / "src/clientTest/config"
+            copied = {}
             for file in ([CONFIG, BEACONS] if args.baseline else [CONFIG]):
-                shutil.copyfile(fixture / file, folder / "config" / file)
+                path = folder / "config" / file
+                shutil.copyfile(fixture / file, path)
+                copied[file] = path.stat().st_mtime_ns
             config = folder / "config" / CONFIG
             if profile == "direct":
                 settings = json.loads(config.read_text(encoding="utf8"))
@@ -221,17 +250,26 @@ def run(args, batch, *, expected_sha=None):
             (folder / "options.txt").write_text(
                 "renderDistance:5\nsimulationDistance:5\nmaxFps:60\npauseOnLostFocus:false\n"
                 "enableVsync:false\ntutorialStep:none\nonboardAccessibility:false\nguiScale:2\n", encoding="ascii")
-            launch(folder, args, mode, runtime, binary)
+            status = launch(folder, args, mode, runtime, binary, graphics=graphics)
             if profile == "direct" and json.loads(config.read_text(encoding="utf8"))["special"].get("clientCache") is not False:
                 raise ValueError("Direct test did not preserve clientCache=false")
             if args.baseline:
                 for name in (CONFIG, BEACONS):
-                    old = json.loads((fixture / name).read_text(encoding="utf8"))
+                    if (folder / "config" / name).stat().st_mtime_ns == copied[name]:
+                        raise ValueError(f"Fixture not saved: {name}")
+                    old = json.loads((fixture / name).read_text(encoding="utf-8-sig"))
                     saved = json.loads((folder / "config" / name).read_text(encoding="utf8"))
                     if old != saved:
                         raise ValueError(f"Changed fixture: {name}")
+                result["baseline"] = {file: digest(fixture / file) for file in (CONFIG, BEACONS)}
             reason = "关闭信标缓存后，信标及玩家光环检查通过" if profile == "direct" else "光环与入口检查通过"
-            result.update(result="PASS", reason=reason + ("，配置页开关、HUD 恢复与保存时机正常" if mode == "full" else ""))
+            if mode == "full":
+                reason += "，配置页开关、HUD 恢复与保存时机正常"
+            if args.baseline:
+                reason += "，配置与信标缓存读写一致"
+            if status == "REVIEW":
+                reason = "已确认光影启用，颜色阈值未通过，请对照截图人工判断"
+            result.update(result=status, reason=reason)
         except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
             if isinstance(exc, FileNotFoundError) and not (folder / "run.log").exists():
                 result["result"] = "BLOCKED"

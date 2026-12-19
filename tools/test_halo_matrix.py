@@ -73,10 +73,16 @@ class MatrixTests(unittest.TestCase):
                              matrix.ui_runtime(self.root, target, jars, "full"))
             self.assertEqual(["KotlinMCUI:v1.0.0-alpha.35.1", "KotlinMCUI-backend:v1.0.0-alpha.35.1-fabric-26.2"],
                              prod.ui_mods(self.root, target, props, "full")[1:])
-        self.assertEqual("1.0.0-alpha.34", matrix.halo.ui_version(targets["fabric-1.20.1"], props))
+            old = targets["fabric-1.20.1"]
+            self.assertEqual(("fabric-loader:0.19.5", "fabric-language-kotlin:1.14.1+kotlin.2.4.20"),
+                             matrix.ui_runtime(self.root, old, jars, "full"))
+            self.assertEqual(["KotlinMCUI:v1.0.0-alpha.35.1", "KotlinMCUI-backend:v1.0.0-alpha.35.1-fabric-1.20.1"],
+                             prod.ui_mods(self.root, old, props, "full")[1:])
 
     def test_invalid_selections(self):
-        for argv in [["fabric-26.2", "--all"], ["unknown"], ["fabric-1.21.1", "--iris-off"],
+        for argv in [["fabric-26.2", "--all"], ["unknown"], ["--baseline", "fixture"],
+                     ["fabric-1.21.1", "--baseline", "fixture", "--mode", "direct"],
+                     ["fabric-1.21.1", "--iris-off", "--graphics-for", "fabric-26.2"],
                      ["--mode", "bare", "--mode", "bare"], ["--pack", "a.zip", "--pack", "./a.zip"],
                      ["--graphics-for", "fabric-26.2"], ["--candidate", "missing"], ["--sha", "a" * 40]]:
             with self.subTest(argv=argv), self.assertRaises(ValueError):
@@ -107,6 +113,42 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual([(call.args[0].jar, call.args[0].java, call.kwargs["expected_sha"])
                           for call in legacy.call_args_list],
                          [(self.root / names[1], "jdk21", "b" * 64), (self.root / names[2], "jdk17", "c" * 64)])
+
+    def test_legacy_graphics_keeps_pack_identity_and_separate_fixtures(self):
+        name = "fabric-1.21.1"
+        args = options(name, "--mode", "full", "--pack", "a.zip", "--pack", "b.zip",
+                       "--deps", str(self.root), "--baseline", "old")
+        (self.root / name).mkdir()
+        jobs = matrix.plan(args, self.targets)
+        self.assertEqual(jobs[name], [("bare", None), ("full", None), ("iris-off", None),
+                                      ("shader", Path("a.zip")), ("shader", Path("b.zip"))])
+        with patch.object(matrix.legacy, "run") as legacy, patch.object(matrix.halo, "check_jar"), \
+                patch.object(prod, "digest", return_value="a" * 64), patch.object(matrix, "report"):
+            matrix.run_targets(args, self.targets, jobs, self.root / "out")
+        call = legacy.call_args
+        self.assertEqual(call.kwargs["cases"], jobs[name])
+        self.assertEqual(call.args[0].baseline, Path("old") / name)
+        self.assertEqual(call.args[0].deps, self.root / name)
+
+    def test_legacy_graphics_requires_both_iris_checks_and_clean_exit(self):
+        shots = self.root / "screenshots"
+        shots.mkdir()
+        for name in ("0000_beacon", "0001_player"):
+            (shots / (name + ".png")).write_bytes(b"image")
+        state = "HALOPROBE GRAPHICS 0000_beacon shaders=true\nHALOPROBE GRAPHICS 0001_player shaders=true\n"
+        log = state + "HALOPROBE PASS bare"
+        judge = matrix.legacy.judge
+        self.assertEqual(judge(self.root, log, 0, "bare", "shader", None), "PASS")
+        self.assertEqual(judge(self.root, log.replace("true", "false"), 0, "bare", "iris-off", None), "PASS")
+        self.assertEqual(judge(self.root, state + "HALOPROBE REVIEW bare", 0, "bare", "shader", None), "REVIEW")
+        for bad, code in [(log, 1), (log.replace("true", "false", 1), 0), (state, 0),
+                          (log.split("\n", 1)[1], 0), (log + "\nHALOPROBE FAIL", 0),
+                          (log + "\nCannot read blue-archive-halo-beacon-cache.json; using defaults", 0),
+                          (log + "\nCannot save blue-archive-halo-config.json", 0)]:
+            with self.subTest(bad=bad, code=code), self.assertRaises(ValueError):
+                judge(self.root, bad, code, "bare", "shader", None)
+        with self.assertRaises(ValueError):
+            judge(self.root, "HALOPROBE REVIEW bare", 0, "bare", "none", None)
 
     def test_failed_target_does_not_skip_following_targets(self):
         with patch.object(matrix.halo, "check_jar", side_effect=[FileNotFoundError("jar"), ValueError("corrupt")]), \

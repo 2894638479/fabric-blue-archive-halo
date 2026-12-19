@@ -47,7 +47,7 @@ python tools/halo.py verify --all --plan
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
-- 统一模组版本和 UI Core 对应关系在根 `gradle.properties`；每个游戏目标的版本、映射和依赖在 [targets.json](../gradle/targets.json)。`uiAdapter` 选择源码，`uiCore` 选择 `kotlinmcui_<键>` 版本，未填写时与 `uiAdapter` 同名。26.2 在复用 alpha34 入口的同时使用 Core alpha.35.1；1.20.1 仍用 alpha.34。`uiLoader` 和 `uiFabricKotlin` 只在装齐 UI 的环境生效，不提高本体的最低依赖。
+- 统一模组版本和 UI Core 对应关系在根 `gradle.properties`；每个游戏目标的版本、映射和依赖在 [targets.json](../gradle/targets.json)。`uiAdapter` 选择源码，`uiCore` 选择 `kotlinmcui_<键>` 版本，未填写时与 `uiAdapter` 同名。26.2 和 1.20.1 复用 alpha34 入口，同时使用 Core 和各自游戏后端 alpha.35.1。`uiLoader` 和 `uiFabricKotlin` 只在装齐 UI 的环境生效，不提高本体的最低依赖。
 
 ## 增加一个版本
 

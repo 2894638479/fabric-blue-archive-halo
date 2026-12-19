@@ -1,14 +1,24 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支目前主要面向 Fabric 26.x；Forge、NeoForge 和旧版 Fabric 的历史版本仍在各自分支。
+这是客户端模组，服务器无需安装。统一维护分支覆盖 Fabric 26.x、1.21.1 和 1.20.1。Forge、NeoForge 的历史版本仍在各自分支。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
-## 安装（Fabric 26.x）
+## 安装（Fabric）
 
-**只看光环**：在 Minecraft 26.2、26.1.2 或 26.1 的 Fabric 客户端安装本模组、Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。26.x 使用 Java 25，仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
+**只看光环**：按下表选择对应游戏版本的一个客户端 jar，另装 Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
 
-**需要图形配置页**：再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。26.1 系列使用 KotlinMCUI 1.0.0-alpha.32。本分支的 26.2 版本使用 Core 和 Fabric 26.2 后端 1.0.0-alpha.35.1；装齐 UI 时需要 Fabric Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。各版本依赖见[目标表](gradle/targets.json)。只装 Mod Menu 不会提供配置页。
+**需要图形配置页**：再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。只装 Mod Menu 不会提供配置页。
+
+| Minecraft | Java | Halo 推荐 Alpha | 可选 Core / Backend（均为 1.0.0-alpha 系列） |
+|---|---|---|---|
+| 26.2 | 25 | 2.0.0-alpha.16 | 35.1 / 35.1 |
+| 26.1.2 | 25 | 2.0.0-alpha.16 | 32 / 19 |
+| 26.1 | 25 | 2.0.0-alpha.16 | 32 / 18 |
+| 1.21.1 | 21 | 2.0.0-alpha.17 | 32 / 18 |
+| 1.20.1 | 17 | 2.0.0-alpha.17 | 35.1 / 35.1 |
+
+使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。各版本依赖见[目标表](gradle/targets.json)。
 
 配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
 
@@ -28,7 +38,7 @@
 
 ## 开发和源码目录
 
-26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.16` 的清单仍只包含三个 26.x 目标。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
+26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.16` 只发布三个 26.x 目标，`2.0.0-alpha.17` 只发布 1.21.1 和 1.20.1。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
 
 | 目录 | 负责什么 |
 | --- | --- |
