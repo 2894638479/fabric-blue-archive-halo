@@ -1,6 +1,6 @@
 package io.github.u2894638479.bahalo.mixin;
 
-import io.github.u2894638479.bahalo.Entry;
+import io.github.u2894638479.bahalo.RingLayerKt;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexFormat;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,6 +26,6 @@ public class MultiPhaseMixin {
         if(!Objects.equals(name, "beacon_beam")) return;
         if(!translucent) return;
         RenderLayer.MultiPhase multiPhase = (RenderLayer.MultiPhase)(Object)this;
-        Entry.INSTANCE.modifyMultiPhase(multiPhase,name,phases);
+        RingLayerKt.modifyMultiPhase(multiPhase, name, phases);
     }
 }

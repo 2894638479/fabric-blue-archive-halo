@@ -10,7 +10,7 @@ data class WorldKey(
     val type: String,
     val dimension: String,
     val location: String
-)  {
+) {
     companion object {
         val current: WorldKey? get() {
             val client = MinecraftClient.getInstance()

@@ -4,13 +4,17 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.class_276;
 import net.minecraft.class_310;
 import net.minecraft.class_318;
 import net.minecraft.class_437;
+import net.minecraft.class_2338;
+import net.minecraft.class_2580;
 import net.minecraft.class_5498;
 
 /** Isolated test mod using shared intermediary names; not shipped in Halo. */
@@ -24,14 +28,24 @@ public final class Probe implements ClientModInitializer {
     private final String mode = System.getProperty("halo.ui");
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private java.nio.file.attribute.FileTime beforeOpen;
-    private int ticks, delay;
+    private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
+    private int ticks, delay, readyTicks;
+    private String waitingFor;
     private boolean originalHudHidden, checkNewUi;
     private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
     private Step step = Step.WORLD;
 
-    private void shot(class_310 client, String name) {
-        class_318.method_22690(new File("."), name + ".png", client.method_1522(),
-                result -> System.out.println("HALOPROBE SHOT " + name));
+    private void shot(class_310 client, String name) throws ReflectiveOperationException {
+        // The named screenshot overload gained a scale argument. Use Minecraft's
+        // default scale of 1 and keep the same filenames across both signatures.
+        Consumer<Object> done = result -> System.out.println("HALOPROBE SHOT " + name);
+        try {
+            class_318.class.getMethod("method_22690", File.class, String.class, class_276.class, int.class, Consumer.class)
+                    .invoke(null, new File("."), name + ".png", client.method_1522(), 1, done);
+        } catch (NoSuchMethodException oldSignature) {
+            class_318.class.getMethod("method_22690", File.class, String.class, class_276.class, Consumer.class)
+                    .invoke(null, new File("."), name + ".png", client.method_1522(), done);
+        }
     }
 
     private void verifyMods() throws Exception {
@@ -73,9 +87,20 @@ public final class Probe implements ClientModInitializer {
         return screen;
     }
 
+    // Wait on vanilla scene state, never on the resulting halo pixels. Chunk uploads
+    // can still be pending after the integrated server acknowledges all setblocks.
+    private String pendingScene(class_310 client) {
+        if (client.field_1687 == null || !(client.field_1687.method_8321(BEACON_POS) instanceof class_2580 beacon))
+            return "beacon block entity";
+        if (beacon.method_10937().isEmpty()) return "active beacon beam";
+        if (!client.field_1769.method_40050(BEACON_POS)) return "beacon chunk";
+        if (!client.field_1769.method_3281()) return "terrain uploads";
+        return null;
+    }
+
     private void tick(class_310 client) throws Exception {
         if (step == Step.STOP) return;
-        if (++ticks > 2400) throw new AssertionError("Timeout waiting for " + step);
+        if (++ticks > 2400) throw new AssertionError("Timeout waiting for " + step + ": " + waitingFor);
         if (delay > 0) { delay--; return; }
         switch (step) {
             case WORLD -> {
@@ -86,6 +111,16 @@ public final class Probe implements ClientModInitializer {
                 delay = 155; step = Step.BEACON;
             }
             case BEACON -> {
+                String pending = pendingScene(client);
+                if (pending != null) {
+                    readyTicks = 0;
+                    if (!pending.equals(waitingFor)) System.out.println("HALOPROBE WAIT " + pending);
+                    waitingFor = pending;
+                    return;
+                }
+                waitingFor = null;
+                if (++readyTicks < 3) return;
+                System.out.println("HALOPROBE SCENE READY tick=" + ticks);
                 shot(client, "0000_beacon");
                 delay = 10; step = Step.TURN;
             }

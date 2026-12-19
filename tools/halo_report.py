@@ -58,7 +58,7 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
 def matrix_table(cases):
     if not any("/" in case["name"] for case in cases):
         return ""
-    columns = {"bare": "本体", "menu": "仅 Mod Menu", "full": "完整 UI",
+    columns = {"bare": "本体", "direct": "本体（关闭信标缓存）", "menu": "仅 Mod Menu", "full": "完整 UI",
                "iris-off": "Iris 关闭光影", "shader": "开启光影"}
     rows = {}
     for number, case in enumerate(cases):

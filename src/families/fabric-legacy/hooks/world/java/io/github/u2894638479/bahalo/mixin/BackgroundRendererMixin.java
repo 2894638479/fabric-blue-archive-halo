@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(BackgroundRenderer.class)
 public class BackgroundRendererMixin {
     @ModifyVariable(at = @At("HEAD"), method = "applyFog", ordinal = 0, argsOnly = true)
-    private static float bluearchivehalo$setFogDistance(float value){
+    private static float bluearchivehalo$setFogDistance(float value) {
         return value + (float) Config.Companion.getInstance().getSpecial().getExtraFarPlane();
     }
 }

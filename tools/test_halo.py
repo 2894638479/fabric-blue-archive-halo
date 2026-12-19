@@ -71,6 +71,23 @@ class TargetTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "renderHook"):
                 halo.check_sources(self.root / "src", {**self.targets[name], "renderHook": "../state"})
 
+    def test_legacy_profile_requires_one_complete_set_of_hooks(self):
+        path = self.root / "src/families/fabric-legacy/hooks.json"
+        profiles = json.loads(path.read_text(encoding="utf-8"))
+        target = self.targets["fabric-1.21.5"]
+        key = target["renderHook"]
+        parts = profiles[key]
+        for variant, reason in [
+                (parts + ["../state"], "invalid renderHook"),
+                (parts + ["unknown"], "missing renderHook"),
+                (parts + [parts[0]], "duplicate renderHook"),
+                (parts + ["world-1217"], "duplicate source"),
+                ([p for p in parts if p != "pipeline"], "missing.*RingLayer.kt"),
+                ([p for p in parts if p != "argb"], "missing.*Entry.kt")]:
+            with self.subTest(parts=variant), self.assertRaisesRegex(ValueError, reason):
+                path.write_text(json.dumps({**profiles, key: variant}), encoding="utf-8")
+                halo.check_sources(self.root / "src", target)
+
     def test_headless_has_no_gui_dependencies(self):
         target = self.targets["fabric-1.21.1"]
         target["releaseReady"] = False

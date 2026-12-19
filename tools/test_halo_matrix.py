@@ -35,6 +35,25 @@ class MatrixTests(unittest.TestCase):
         cases = matrix.plan(options("--mode", "full", "--iris-off"), self.targets)
         self.assertEqual([m for m, _ in cases["fabric-26.2"]], ["bare", "full", "iris-off"])
 
+    def test_pipeline_targets_share_adapter_and_only_plan_bare(self):
+        targets = matrix.halo.check(matrix.halo.ROOT)
+        names = ["fabric-1.21.5", "fabric-1.21.7", "fabric-1.21.8"]
+        self.assertEqual({targets[n]["adapter"] for n in names}, {"1.21.5"})
+        self.assertEqual(matrix.plan(options(*names), targets), {n: [("bare", None)] for n in names})
+        for name in names:
+            with self.subTest(name=name):
+                self.assertFalse(matrix.halo.release_enabled(targets[name]))
+                with self.assertRaisesRegex(ValueError, "no GUI"):
+                    matrix.plan(options(name, "--mode", "full"), targets)
+
+    def test_direct_beacon_probe_is_opt_in_and_legacy_only(self):
+        targets = matrix.halo.check(matrix.halo.ROOT)
+        names = ["fabric-1.21.5", "fabric-1.21.1"]
+        jobs = matrix.plan(options(*names, "--mode", "bare", "--mode", "direct"), targets)
+        self.assertEqual(jobs, {name: [("bare", None), ("direct", None)] for name in names})
+        with self.assertRaisesRegex(ValueError, "requires legacy"):
+            matrix.plan(options("fabric-26.2", "--mode", "direct"), targets)
+
     def test_spi35_pins_only_the_full_runtime(self):
         jars = {"fabric-loader": Path("base-loader"), "fabric-language-kotlin": Path("base-kotlin")}
         targets = matrix.halo.check(matrix.halo.ROOT)

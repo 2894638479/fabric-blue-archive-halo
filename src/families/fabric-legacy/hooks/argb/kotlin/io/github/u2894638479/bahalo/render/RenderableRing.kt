@@ -3,7 +3,6 @@ package io.github.u2894638479.bahalo.render
 import io.github.u2894638479.bahalo.config.ColorSampler
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.math.Vec3D
-import net.minecraft.client.render.block.entity.BeaconBlockEntityRenderer
 import kotlin.collections.forEach
 import kotlin.math.sqrt
 
@@ -22,11 +21,7 @@ class RenderableRing(
             ms.translate(-0.5, 0.0, -0.5)
             var k = 0
             segments.forEachIndexed { index, segment ->
-                BeaconBlockEntityRenderer.renderBeam(
-                    ms, vc, tickDelta.toFloat(),tick, k,
-                    if(index == segments.size - 1) 1024 else segment.height,
-                    segment.color.argbInt
-                )
+                drawBeam(k, if (index == segments.lastIndex) null else segment.height, segment.color.argbInt)
                 k += segment.height
             }
         }

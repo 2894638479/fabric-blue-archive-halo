@@ -49,17 +49,32 @@ def check_sources(src, target):
     required = [src / "core" / "kotlin" / PACKAGE / "config/RingShare.kt",
                 src / "core" / "kotlin" / PACKAGE / "render/RingGeometry.kt",
                 src / "common" / "kotlin" / PACKAGE / "config/Config.kt",
-                family / "resources/blue-archive-halo-client.mixin.json",
                 adapter / "main/resources/bahalo.accesswidener"]
     if target["family"] == "fabric-legacy":
-        if target.get("renderHook") not in ("entity", "state"):
+        profiles = json.loads((family.parent / "hooks.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
+        profile = target.get("renderHook")
+        if not isinstance(profile, str) or not re.fullmatch("[a-z0-9-]+", profile) or profile not in profiles:
             raise ValueError("missing or unknown legacy renderHook")
-        hooks = family.parent / "hooks" / target["renderHook"]
-        roots.append(hooks)
-        required += [hooks / "kotlin" / PACKAGE / "RenderHooks.kt",
-                     hooks / "java" / PACKAGE / "mixin/PlayerEntityRendererMixin.java"]
+        parts = profiles[profile]
+        if not isinstance(parts, list) or not parts or not all(
+                isinstance(part, str) and re.fullmatch("[a-z0-9-]+", part) for part in parts):
+            raise ValueError(f"invalid renderHook parts: {profile}")
+        if len(parts) != len(set(parts)):
+            raise ValueError(f"duplicate renderHook part: {profile}")
+        for part in parts:
+            hooks = family.parent / "hooks" / part
+            if not hooks.is_dir():
+                raise ValueError(f"missing renderHook part: {part}")
+            roots.append(hooks)
+        for rel in [f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
+                    f"kotlin/{PACKAGE}/ChunkPass.kt", f"java/{PACKAGE}/mixin/PlayerEntityRendererMixin.java",
+                    f"java/{PACKAGE}/mixin/BackgroundRendererMixin.java", f"kotlin/{PACKAGE}/RingLayer.kt"]:
+            if not any((root / rel).is_file() for root in roots):
+                raise ValueError(f"missing {rel} in {profile}")
     elif "renderHook" in target:
         raise ValueError("legacy renderHook on modern target")
+    if not any((root / "resources/blue-archive-halo-client.mixin.json").is_file() for root in roots):
+        raise ValueError(f"missing mixin configuration for {target['family']}")
     gui_roots = []
     if target["uiAdapter"]:
         gui = src / "gui-adapters" / target["uiAdapter"]

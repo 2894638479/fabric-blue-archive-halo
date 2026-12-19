@@ -10,7 +10,7 @@
 python tools/halo.py list
 python tools/halo.py check
 python tools/halo.py build fabric-26.2
-python tools/halo.py build fabric-1.21.4
+python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
 python tools/halo.py verify --all --plan
 ```
@@ -21,9 +21,11 @@ python tools/halo.py verify --all --plan
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
 | fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | alpha32 | 可列入候选 |
+| fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 无，仅配置文件 | 构建和本体验证，不发布 |
+| fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | alpha32 | 可列入候选 |
-| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity | alpha34 | 可列入候选 |
+| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha34 | 可列入候选 |
 
 产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
@@ -35,7 +37,8 @@ python tools/halo.py verify --all --plan
 
 ## 改动放在哪里
 
-- 旧版 Fabric 的 `adapter` 选择顶点、信标实现及访问声明；`renderHook` 独立选择 `src/families/fabric-legacy/hooks/<名称>` 下的玩家渲染入口、光束着色器和方块实体渲染方法。1.21.4 从玩家渲染状态读取名字及朝向，1.21.1 从实体读取，两者复用同一套光环绘制代码。不要为这些入口差异复制整个适配器。
+- 旧版 Fabric 的 `adapter` 选择信标渲染签名、帧进度调用和访问声明。`renderHook` 对应 [hooks.json](../src/families/fabric-legacy/hooks.json) 中的一组源码目录，Gradle 和检查工具读取同一张表。每个目录只放有差异的代码，不能有同路径的类或资源。
+- `entity` / `state` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点提交，`phase` / `pipeline` 选择旧渲染层或独立管线，`world` / `world-1217` 选择区块方块实体列表和雾效入口。1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。举例：1.21.7、1.21.8 相对 1.21.5 仅替换了 `world` 这一组，不需要复制适配器。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
@@ -51,12 +54,12 @@ python tools/halo.py verify --all --plan
 
 ## 历史 Fabric 版本的调查顺序
 
-优先维护五个已有 UI 的目标，历史版本先验证本体。下面是对本地 Yarn 客户端签名的抽查，不表示整组已支持，也不把未检查的版本自动归组。
+优先维护五个已有 UI 的目标，历史版本先验证本体。已接入版本见上表；后续条目仅基于本地 Yarn 客户端签名，不表示整组已支持。不把未检查的版本（如 1.21.6）自动归组。
 
 | 代表版本 | 核对过相同入口的版本 | 移植时先查 |
 | --- | --- | --- |
 | 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
-| 1.21.5 | 1.21.7、1.21.8 | 玩家仍走即时提交，但 `RenderLayer.MultiPhase` 构造器改接 `RenderPipeline`，帧进度改为 `getTickProgress`。先拆出旧构造器的 Mixin，再尝试复用玩家入口 |
+| 1.21.5（已接入） | 1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，不修改原版信标管线；1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
 | 1.21.9 | 1.21.10 | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，需要另查远距离信标提交时机 |
 | 1.21.11 | — | 玩家也用命令队列，映射中不再有原 `RenderLayer.MultiPhase`，不要直接套用上一组的访问声明 |
 

@@ -1,0 +1,7 @@
+{
+  "entity-120": ["entity", "phase", "world"],
+  "entity": ["entity", "phase", "world", "argb"],
+  "state": ["state", "state-1214", "phase", "world", "argb"],
+  "pipeline": ["state", "pipeline", "world", "argb"],
+  "pipeline-fog": ["state", "pipeline", "world-1217", "argb"]
+}

@@ -10,15 +10,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
 import net.fabricmc.fabric.impl.client.rendering.BlockEntityRendererRegistryImpl
 import net.minecraft.block.entity.BlockEntityType
-import net.minecraft.client.render.RenderLayer.MultiPhase
-import net.minecraft.client.render.RenderLayer.MultiPhaseParameters
-import net.minecraft.client.render.RenderPhase
-import net.minecraft.client.render.VertexFormat.DrawMode
-import net.minecraft.client.render.VertexFormats
 import net.minecraft.util.Identifier
 import net.minecraft.client.network.AbstractClientPlayerEntity
 import org.slf4j.LoggerFactory
-import java.util.*
 
 object Entry: ClientModInitializer {
     const val id = "blue-archive-halo"
@@ -41,7 +35,7 @@ object Entry: ClientModInitializer {
             try {
                 val camera = it.camera().pos
                 matrix.translate(-camera.x, -camera.y, -camera.z)
-                ClientCacheBeaconsRenderer.render(it.world().time, it.tickCounter().getTickDelta(false), matrix, consumers)
+                ClientCacheBeaconsRenderer.render(it.world().time, tickProgress(it.tickCounter()), matrix, consumers)
             } finally {
                 matrix.pop()
             }
@@ -50,23 +44,4 @@ object Entry: ClientModInitializer {
 
     val texture = Identifier.of(id, "textures/pure_white.png")
     val logger = LoggerFactory.getLogger(id)
-
-    fun MultiPhase.modifyMultiPhase(name: String?, phases: MultiPhaseParameters) {
-        if (name != "beacon_beam") return
-        if (phases.texture.id.get() != texture) return
-        affectedOutline = Optional.empty()
-        val config = Config.instance.special
-        this.phases = MultiPhaseParameters.Builder()
-            .cull(RenderPhase.ENABLE_CULLING)
-            .lightmap(RenderPhase.DISABLE_LIGHTMAP)
-            .program(beaconProgram())
-            .texture(phases.texture)
-            .transparency(if(config.transparency) RenderPhase.TRANSLUCENT_TRANSPARENCY else RenderPhase.GLINT_TRANSPARENCY)
-            .writeMaskState(if(config.depthWrite) RenderPhase.WriteMaskState.ALL_MASK else RenderPhase.WriteMaskState.COLOR_MASK)
-            .build(false)
-        this.vertexFormat = VertexFormats.POSITION_COLOR
-        this.drawMode = DrawMode.TRIANGLE_STRIP
-        beginAction = Runnable { this.phases.phases.forEach(RenderPhase::startDrawing) }
-        endAction = Runnable { this.phases.phases.forEach(RenderPhase::endDrawing) }
-    }
 }

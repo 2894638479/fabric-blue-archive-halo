@@ -17,7 +17,8 @@ import release
 def configure(parser):
     parser.add_argument("targets", nargs="*", help="registry keys, default: fabric-26.2")
     parser.add_argument("--all", action="store_true", help="all registered targets")
-    parser.add_argument("--mode", choices=["bare", "menu", "full"], action="append", help="repeatable; default: all available")
+    parser.add_argument("--mode", choices=["bare", "direct", "menu", "full"], action="append",
+                        help="repeatable; direct (legacy without beacon cache) is opt-in")
     parser.add_argument("--iris-off", action="store_true", help="add a modern Iris/Sodium control")
     parser.add_argument("--graphics-for", action="append", default=[],
                         help="limit extra graphics cases to these modern targets (repeatable)")
@@ -54,7 +55,9 @@ def plan(args, targets):
     for name in names:
         t = targets[name]
         modes = args.mode or (["bare", "menu", "full"] if t["uiAdapter"] else ["bare"])
-        if not t["uiAdapter"] and modes != ["bare"]:
+        if "direct" in modes and name in modern:
+            raise ValueError("direct mode requires legacy targets")
+        if not t["uiAdapter"] and set(modes) - {"bare", "direct"}:
             raise ValueError(f"{name} has no GUI")
         cases = [(mode, None) for mode in modes]
         if graphics and name in enabled:

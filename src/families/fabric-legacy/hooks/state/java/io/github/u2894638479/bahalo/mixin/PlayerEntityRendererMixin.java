@@ -1,6 +1,8 @@
 package io.github.u2894638479.bahalo.mixin;
 
 import io.github.u2894638479.bahalo.render.RenderParam;
+import io.github.u2894638479.bahalo.TickProgressKt;
+import io.github.u2894638479.bahalo.PlayerYawKt;
 import io.github.u2894638479.bahalo.render.RenderPlayerRingKt;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -25,8 +27,8 @@ public class PlayerEntityRendererMixin {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null) return;
         RenderPlayerRingKt.renderPlayerRing(
-                new RenderParam(consumers, matrices, client.world.getTime(), client.getRenderTickCounter().getTickDelta(false)),
-                player.name, player.bodyYaw + player.yawDegrees, player.pitch
+                new RenderParam(consumers, matrices, client.world.getTime(), TickProgressKt.tickProgress(client.getRenderTickCounter())),
+                player.name, PlayerYawKt.playerYaw(player), player.pitch
         );
     }
 }

@@ -144,7 +144,8 @@ def main():
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
     p.add_argument("--libraries", type=Path, help="fallback launcher libraries; SHA-1 checked against Mojang")
     p.add_argument("--baseline", type=Path, help="old probe config/ directory with both saved JSON files")
-    p.add_argument("--mode", choices=["bare", "menu", "full"], action="append", help="default: all available")
+    p.add_argument("--mode", choices=["bare", "direct", "menu", "full"], action="append",
+                   help="direct: bare without beacon cache (opt-in)")
     args = p.parse_args()
     if os.name != "nt":
         p.error("requires Windows x64")
@@ -161,7 +162,9 @@ def run(args, batch, *, expected_sha=None):
     props = halo.properties(ROOT / "gradle.properties")
     ui = target["uiAdapter"]
     modes = args.mode or (["bare", "menu", "full"] if ui else ["bare"])
-    if not ui and modes != ["bare"]:
+    if args.baseline and "direct" in modes:
+        raise ValueError("direct mode cannot override a baseline fixture")
+    if not ui and set(modes) - {"bare", "direct"}:
         raise ValueError("no GUI configured for this target")
     if len(set(modes)) != len(modes):
         raise ValueError("duplicate mode")
@@ -175,11 +178,12 @@ def run(args, batch, *, expected_sha=None):
     mapping = driver = None
     sha = expected_sha or digest(args.jar)
     failed = False
-    for i, mode in enumerate(modes, 1):
-        folder = batch / f"{i:02d}-{mode}"
+    for i, profile in enumerate(modes, 1):
+        mode = "bare" if profile == "direct" else profile
+        folder = batch / f"{i:02d}-{profile}"
         (folder / "mods").mkdir(parents=True)
         (folder / "config").mkdir()
-        result = dict(profile=mode, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL")
+        result = dict(profile=profile, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL")
         try:
             loader_version, kotlin_version = ui_runtime if mode == "full" else base_runtime
             result["loader"] = loader_version
@@ -201,17 +205,25 @@ def run(args, batch, *, expected_sha=None):
             fixture = args.baseline or ROOT / "src/clientTest/config"
             for file in ([CONFIG, BEACONS] if args.baseline else [CONFIG]):
                 shutil.copyfile(fixture / file, folder / "config" / file)
+            config = folder / "config" / CONFIG
+            if profile == "direct":
+                settings = json.loads(config.read_text(encoding="utf8"))
+                settings["special"]["clientCache"] = False
+                config.write_text(json.dumps(settings), encoding="utf8")
             (folder / "options.txt").write_text(
                 "renderDistance:5\nsimulationDistance:5\nmaxFps:60\npauseOnLostFocus:false\n"
                 "enableVsync:false\ntutorialStep:none\nonboardAccessibility:false\nguiScale:2\n", encoding="ascii")
             launch(folder, args, mode, runtime, binary)
+            if profile == "direct" and json.loads(config.read_text(encoding="utf8"))["special"].get("clientCache") is not False:
+                raise ValueError("Direct test did not preserve clientCache=false")
             if args.baseline:
                 for name in (CONFIG, BEACONS):
                     old = json.loads((fixture / name).read_text(encoding="utf8"))
                     saved = json.loads((folder / "config" / name).read_text(encoding="utf8"))
                     if old != saved:
                         raise ValueError(f"Changed fixture: {name}")
-            result.update(result="PASS", reason="光环与入口检查通过" + ("，配置页开关、HUD 恢复与保存时机正常" if mode == "full" else ""))
+            reason = "关闭信标缓存后，信标及玩家光环检查通过" if profile == "direct" else "光环与入口检查通过"
+            result.update(result="PASS", reason=reason + ("，配置页开关、HUD 恢复与保存时机正常" if mode == "full" else ""))
         except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
             if isinstance(exc, FileNotFoundError) and not (folder / "run.log").exists():
                 result["result"] = "BLOCKED"
@@ -219,7 +231,7 @@ def run(args, batch, *, expected_sha=None):
             result["reason"] = str(exc)
         (folder / "case.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
         (batch / "report.html").write_text(halo_report.render(batch, halo_report.collect(batch)), encoding="utf8")
-        print(mode, result["result"], result["reason"], flush=True)
+        print(profile, result["result"], result["reason"], flush=True)
     return int(failed)
 
 
