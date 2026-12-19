@@ -44,7 +44,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-Fabric 1.21.4、1.21.5、1.21.7、1.21.8 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
+Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
 
 # 光影适配
 兼容大部分光影。可以调节透明度达到合适的显示效果。如果某光影无法出现渐变效果，请按照下列步骤排查后反馈。

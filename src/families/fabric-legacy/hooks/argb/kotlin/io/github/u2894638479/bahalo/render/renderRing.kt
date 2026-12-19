@@ -1,11 +1,7 @@
 package io.github.u2894638479.bahalo.render
 
-import io.github.u2894638479.bahalo.ringLayer
 import io.github.u2894638479.bahalo.math.HaloColor
 import net.minecraft.client.render.VertexConsumer
-
-context(rp: RenderParam)
-internal fun ringVertexConsumer(): VertexConsumer = vc.getBuffer(ringLayer())
 
 context(rp: RenderParam)
 fun renderRing(
@@ -16,9 +12,6 @@ fun renderRing(
     sharedConsumer: VertexConsumer? = null,
     colorBy0to1: (Double) -> HaloColor
 ) {
-    val consumer = sharedConsumer ?: ringVertexConsumer()
-    val modelMatrix = ms.peek().positionMatrix
-
     ringGeometry(
         radius = radius,
         width = width,
@@ -26,9 +19,13 @@ fun renderRing(
         columnSides = columnSides,
         colorAt = { colorBy0to1(it).argbInt },
         submit = { writeVertices ->
-            writeVertices(RingVertexSink { x, y, z, argb ->
-                consumer.vertex(modelMatrix, x, y, z).color(argb)
-            })
+            submitRing(sharedConsumer) { entry, consumer ->
+                // The original stack can already be popped at dispatch time.
+                val matrix = entry.positionMatrix
+                writeVertices(RingVertexSink { x, y, z, argb ->
+                    consumer.vertex(matrix, x, y, z).color(argb)
+                })
+            }
         }
     )
 }

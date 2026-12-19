@@ -1,15 +1,14 @@
 package io.github.u2894638479.bahalo.render
 
-import net.minecraft.client.render.VertexConsumerProvider
 import net.minecraft.client.util.math.MatrixStack
 
 class RenderParam(
-    val vc: VertexConsumerProvider,
+    val vc: RenderOutput,
     val ms: MatrixStack,
     val tick: Long,
     val tickDelta: Double
 ) {
-    constructor(vc: VertexConsumerProvider, ms: MatrixStack, tick: Long, tickDelta: Float)
+    constructor(vc: RenderOutput, ms: MatrixStack, tick: Long, tickDelta: Float)
             :this(vc,ms,tick,tickDelta.toDouble())
 }
 

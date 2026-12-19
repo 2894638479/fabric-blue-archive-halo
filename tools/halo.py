@@ -66,6 +66,14 @@ def check_sources(src, target):
             if not hooks.is_dir():
                 raise ValueError(f"missing renderHook part: {part}")
             roots.append(hooks)
+        if "argb" in parts:
+            # A wrong or missing world hook can silently drop cached beacons.
+            if len({"buffered", "queued"}.intersection(parts)) != 1:
+                raise ValueError(f"expected one render output in {profile}")
+            if "queued" in parts:
+                required.append(family.parent / "hooks/queued/java" / PACKAGE / "mixin/QueuedWorldMixin.java")
+            else:
+                required.append(family.parent / "hooks/buffered/kotlin" / PACKAGE / "BufferedWorld.kt")
         for rel in [f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
                     f"kotlin/{PACKAGE}/ChunkPass.kt", f"java/{PACKAGE}/mixin/PlayerEntityRendererMixin.java",
                     f"java/{PACKAGE}/mixin/BackgroundRendererMixin.java", f"kotlin/{PACKAGE}/RingLayer.kt"]:

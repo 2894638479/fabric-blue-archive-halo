@@ -4,11 +4,10 @@ import io.github.u2894638479.bahalo.cache.BeaconCacheMap
 import io.github.u2894638479.bahalo.cache.WorldKey
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.math.Vec3D
-import net.minecraft.client.render.VertexConsumerProvider
 import net.minecraft.client.util.math.MatrixStack
 
 object ClientCacheBeaconsRenderer {
-    fun render(ticks: Long, tickDelta: Float, matrices: MatrixStack, vertexConsumers: VertexConsumerProvider)
+    fun render(ticks: Long, tickDelta: Float, matrices: MatrixStack, vertexConsumers: RenderOutput)
     = context(RenderParam(vertexConsumers,matrices,ticks,tickDelta)){ render() }
 
     context(rp: RenderParam)

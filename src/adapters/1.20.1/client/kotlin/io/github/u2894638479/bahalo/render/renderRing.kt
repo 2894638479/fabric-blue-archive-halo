@@ -5,6 +5,8 @@ import io.github.u2894638479.bahalo.math.HaloColor
 import net.minecraft.client.render.RenderLayer
 import net.minecraft.client.render.VertexConsumer
 
+typealias RenderOutput = net.minecraft.client.render.VertexConsumerProvider
+
 context(rp: RenderParam)
 internal fun ringVertexConsumer(): VertexConsumer = vc.getBuffer(RenderLayer.getBeaconBeam(Entry.texture, true))
 

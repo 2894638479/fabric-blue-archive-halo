@@ -21,6 +21,7 @@ python tools/halo.py verify --all --plan
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
 | fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | alpha32 | 可列入候选 |
+| fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 构建和本体验证，不发布 |
@@ -38,7 +39,8 @@ python tools/halo.py verify --all --plan
 ## 改动放在哪里
 
 - 旧版 Fabric 的 `adapter` 选择信标渲染签名、帧进度调用和访问声明。`renderHook` 对应 [hooks.json](../src/families/fabric-legacy/hooks.json) 中的一组源码目录，Gradle 和检查工具读取同一张表。每个目录只放有差异的代码，不能有同路径的类或资源。
-- `entity` / `state` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点提交，`phase` / `pipeline` 选择旧渲染层或独立管线，`world` / `world-1217` 选择区块方块实体列表和雾效入口。1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。举例：1.21.7、1.21.8 相对 1.21.5 仅替换了 `world` 这一组，不需要复制适配器。
+- `entity` / `state` / `queued` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点格式，`phase` / `pipeline` 选择旧渲染层或独立管线，`world` / `world-1217` 选择区块方块实体列表和雾效入口。1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。举例：1.21.7、1.21.8 相对 1.21.5 仅替换了 `world` 这一组，不需要复制适配器。
+- 1.21.x 的 `buffered` 和 `queued` 二选一。前者直接写顶点，在 `AFTER_ENTITIES` 画缓存信标；后者在 `updateRenderState` 读取信标，在 `renderBlockEntities` 末尾统一提交缓存信标，执行队列时使用回调提供的矩阵。`pipeline-buffered` 只提供旧管线入口的 Mixin 清单；队列版另外声明 `QueuedWorldMixin`。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
@@ -60,7 +62,7 @@ python tools/halo.py verify --all --plan
 | --- | --- | --- |
 | 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
 | 1.21.5（已接入） | 1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，不修改原版信标管线；1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
-| 1.21.9 | 1.21.10 | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，需要另查远距离信标提交时机 |
+| 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11 | — | 玩家也用命令队列，映射中不再有原 `RenderLayer.MultiPhase`，不要直接套用上一组的访问声明 |
 
 Forge / NeoForge 单独评估加载器入口和验证方式，不复制核心代码。

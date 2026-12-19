@@ -35,6 +35,30 @@
     "backend": "1.0.0-alpha.18",
     "releaseReady": true
   },
+  "fabric-1.21.10": {
+    "family": "fabric-legacy",
+    "minecraft": "1.21.10",
+    "loader": "fabric",
+    "adapter": "1.21.9",
+    "renderHook": "queued",
+    "yarn": "1.21.10+build.2",
+    "fabricApi": "0.136.0+1.21.10",
+    "uiAdapter": null,
+    "releaseReady": false,
+    "widenerSha256": "35983a20a5051942f9a48b13c410c5f57b81c985072e0c1895adc492d6f757fe"
+  },
+  "fabric-1.21.9": {
+    "family": "fabric-legacy",
+    "minecraft": "1.21.9",
+    "loader": "fabric",
+    "adapter": "1.21.9",
+    "renderHook": "queued",
+    "yarn": "1.21.9+build.1",
+    "fabricApi": "0.134.0+1.21.9",
+    "uiAdapter": null,
+    "releaseReady": false,
+    "widenerSha256": "e5806769e74ba57ccf414aa3fdad3946eecbf00375417b7ace189dc9a920d7d7"
+  },
   "fabric-1.21.8": {
     "family": "fabric-legacy",
     "minecraft": "1.21.8",

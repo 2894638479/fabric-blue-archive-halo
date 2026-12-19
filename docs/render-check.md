@@ -51,6 +51,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
 | 1.21.1、1.21.4、1.21.5、1.21.7、1.21.8、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
+| 1.21.9、1.21.10 | `OrderedRenderCommandQueue.submitCustom`，管线仍用 `POSITION_COLOR`。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
 | 26.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
@@ -61,10 +62,11 @@ foreach ($entry in $targets.PSObject.Properties) {
 
 `checkHaloPixels` 会在 `check` 和 `build` 时运行合成图回归。未开启光影保持原有阈值。开启光影时，要求两张图的左右两侧都有品红外环；只在第三人称的固定头环区域左右两侧寻找黄色，允许辉光使其变浅，但不把白云或中央光柱算进去。更换站位、视角或 FOV 时应重新校准。未通过的光影组仍为 REVIEW。
 
-使用 JDK 25 可复查一对已有截图，不改写原始报告（参数顺序：第一人称、第三人称；无光影用 `vanilla`）：
+使用 JDK 25 可复查一对已有截图，不改写原始报告（参数顺序：第一人称、第三人称；26.x 无光影用 `vanilla`，旧版固定场景用 `legacy`）：
 
 ```powershell
 java src/clientTest/java/test/HaloPixels.java shader 0000_beacon.png 0001_player.png
+java src/clientTest/java/test/HaloPixels.java legacy 0000_beacon.png 0001_player.png
 ```
 
 ## 真实客户端（按需）
@@ -168,7 +170,7 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
-## Fabric 1.21.4、1.21.5、1.21.7、1.21.8：仅验证本体
+## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10：仅验证本体
 
 使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。默认跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。这不是 UI 或光影兼容性验证。
 
@@ -180,7 +182,9 @@ python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:
 
 `bare` 用默认测试配置覆盖缓存绘制；`direct` 同样不装 UI，但只在独立测试目录里将 `special.clientCache` 设为 `false`，覆盖原版方块实体渲染入口。两者都检查玩家和信标截图。移植时建议同时跑两种，不能只凭缓存路径通过就认定原版入口也正常。不要与旧配置回归的 `--baseline` 合用。
 
-探针发出建造指令后，会先检查客户端中的信标方块实体、原版光柱分段、信标所在区块及地形上传状态，连续就绪后才截图。日志中的 `HALOPROBE WAIT` 表示场景仍在准备，`HALOPROBE SCENE READY` 之后才进入成像检查。等待有时限，不会反复截图直到像素达标。超时与缺环都按失败处理。
+探针发出建造指令后，会先检查客户端中的信标方块实体、原版光柱分段、信标所在区块及地形上传状态，首次就绪后仅在测试实例中重建一次地形（`HALOPROBE TERRAIN REBUILD`），再等连续就绪后截图。日志中的 `HALOPROBE WAIT` 表示场景仍在准备，`HALOPROBE SCENE READY` 之后才进入成像检查。等待有时限，不会反复截图直到像素达标。超时与缺环都按失败处理。
+
+旧版探针在第一人称图里还要求看到铁块底座、中央青色光柱和青色内环的左右两侧（`HALOPROBE SCENE PIXELS`）。只剩悬空的环和光柱不能通过。该检查只适用于固定测试配置与视角，不用于 26.x 或光影截图。1.21.9、1.21.10 要分别检查缓存模式和直绘模式，尤其注意是否把入队后已经弹出的矩阵误用于绘制。
 
 旧版探针按目标表的 Yarn 版本取 Loom 的 intermediary jar，从已核对 SHA-1 的客户端读取存档数据版本。Fabric 安装清单和游戏清单中同名的普通依赖只使用 Fabric 提供的版本，避免同时加载两份 ASM；带分类器的原生库仍需保留。
 

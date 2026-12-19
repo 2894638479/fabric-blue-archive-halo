@@ -1,7 +1,8 @@
 {
   "entity-120": ["entity", "phase", "world"],
-  "entity": ["entity", "phase", "world", "argb"],
-  "state": ["state", "state-1214", "phase", "world", "argb"],
-  "pipeline": ["state", "pipeline", "world", "argb"],
-  "pipeline-fog": ["state", "pipeline", "world-1217", "argb"]
+  "entity": ["entity", "phase", "world", "argb", "buffered"],
+  "state": ["state", "state-1214", "phase", "world", "argb", "buffered"],
+  "pipeline": ["state", "pipeline", "pipeline-buffered", "world", "argb", "buffered"],
+  "pipeline-fog": ["state", "pipeline", "pipeline-buffered", "world-1217", "argb", "buffered"],
+  "queued": ["queued", "pipeline", "world-1217", "argb"]
 }

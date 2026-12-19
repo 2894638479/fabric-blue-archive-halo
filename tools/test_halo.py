@@ -82,11 +82,20 @@ class TargetTests(unittest.TestCase):
                 (parts + ["unknown"], "missing renderHook"),
                 (parts + [parts[0]], "duplicate renderHook"),
                 (parts + ["world-1217"], "duplicate source"),
+                (parts + ["queued"], "one render output"),
+                ([p for p in parts if p != "buffered"], "one render output"),
                 ([p for p in parts if p != "pipeline"], "missing.*RingLayer.kt"),
                 ([p for p in parts if p != "argb"], "missing.*Entry.kt")]:
             with self.subTest(parts=variant), self.assertRaisesRegex(ValueError, reason):
                 path.write_text(json.dumps({**profiles, key: variant}), encoding="utf-8")
                 halo.check_sources(self.root / "src", target)
+
+    def test_queued_world_hook_is_required_only_for_queued_targets(self):
+        queued = self.root / "src/families/fabric-legacy/hooks/queued"
+        (queued / "java" / halo.PACKAGE / "mixin/QueuedWorldMixin.java").unlink()
+        halo.check_sources(self.root / "src", self.targets["fabric-1.21.8"])
+        with self.assertRaisesRegex(ValueError, "QueuedWorldMixin.java"):
+            halo.check_sources(self.root / "src", self.targets["fabric-1.21.9"])
 
     def test_headless_has_no_gui_dependencies(self):
         target = self.targets["fabric-1.21.1"]

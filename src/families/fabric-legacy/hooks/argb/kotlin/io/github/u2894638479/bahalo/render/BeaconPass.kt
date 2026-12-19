@@ -8,32 +8,28 @@ import io.github.u2894638479.bahalo.config.ColorSampler
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.math.Vec3L
 import net.minecraft.block.entity.BeaconBlockEntity
-import net.minecraft.client.render.VertexConsumerProvider
-import net.minecraft.client.util.math.MatrixStack
 
-// true delegates the original beam to vanilla. Cached beams are drawn in the world pass.
-internal fun renderBeaconHalo(
-    entity: BeaconBlockEntity, tickDelta: Float, matrices: MatrixStack, vertexConsumers: VertexConsumerProvider
-): Boolean {
-    if (!Config.instance.special.enableBeaconHalos) return true
-    val segments = entity.beamSegments.ifEmpty { return false }.map {
+// Capture while the entity is available. Only one of the world and direct passes
+// may submit the same beam.
+internal fun collectDirectBeacon(entity: BeaconBlockEntity): BeaconCache? {
+    val segments = entity.beamSegments.ifEmpty { return null }.map {
         ColorSampler.Segment(it.height, HaloColor.ofARGB(it.color))
     }
-    if (Config.instance.special.clientCache) {
-        val pos = Vec3L(entity.pos)
-        val map = BeaconCacheMap.current ?: return false
-        val beacon = BeaconCache(segments, entity.level)
-        if (map[pos] != beacon) {
-            map[pos] = beacon
-            BeaconCacheMapMap.save()
-        }
-        return false
+    val beacon = BeaconCache(segments, entity.level)
+    if (!Config.instance.special.clientCache) return beacon
+    val pos = Vec3L(entity.pos)
+    val map = BeaconCacheMap.current ?: return null
+    if (map[pos] != beacon) {
+        map[pos] = beacon
+        BeaconCacheMapMap.save()
     }
-    context(RenderParam(vertexConsumers, matrices, entity.world?.time ?: return false, tickDelta)) {
-        stack {
-            ms.translate(0.5, 0.0, 0.5)
-            Config.instance.levels[entity.level].forEach { renderRingInfo(it, segments) }
-        }
+    return null
+}
+
+context(rp: RenderParam)
+internal fun renderDirectBeacon(beacon: BeaconCache) {
+    stack {
+        ms.translate(0.5, 0.0, 0.5)
+        Config.instance.levels[beacon.level].forEach { renderRingInfo(it, beacon.segments) }
     }
-    return true
 }
