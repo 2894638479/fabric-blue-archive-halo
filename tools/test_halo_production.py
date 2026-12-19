@@ -1,8 +1,10 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import halo_production as prod
@@ -20,6 +22,37 @@ class ProductionTests(unittest.TestCase):
         (self.root / "screenshots").mkdir()
         for view in ("beacon", "player"):
             (self.root / f"screenshots/000_{view}.png").write_bytes(b"test")
+
+    def test_quiet_client_rejects_stale_or_optional_cursor_guard(self):
+        mods = self.root / "mods"
+        mods.mkdir()
+        cfg = "halotest.mixins.json"
+        for metadata, required, has_class in [([], True, True), ([cfg], False, True), ([cfg], True, False)]:
+            with self.subTest(mixins=metadata, required=required, has_class=has_class):
+                with zipfile.ZipFile(mods / "old.jar", "w") as z:
+                    z.writestr("fabric.mod.json", json.dumps(dict(id="halotest", mixins=metadata)))
+                    z.writestr(cfg, json.dumps(dict(required=required, package="test.mixin", client=["NoCursorMixin"])))
+                    if has_class:
+                        z.writestr("test/mixin/NoCursorMixin.class", b"test")
+                with self.assertRaisesRegex(ValueError, "cursor guard"):
+                    prod.quiet_client(self.root, "old.jar")
+                self.assertFalse((self.root / "options.txt").exists())
+
+    def test_quiet_client_is_scoped_to_child_and_disposable_options(self):
+        mods = self.root / "mods"
+        mods.mkdir()
+        options = self.root / "options.txt"
+        options.write_text("guiScale:2\nsoundCategory_master:1.0\nfullscreen:true\n", encoding="utf8")
+        with zipfile.ZipFile(mods / "driver.jar", "w") as z:
+            for name in ("fabric.mod.json", "halotest.mixins.json"):
+                z.write(prod.ROOT / "src/clientTest/resources" / name, name)
+            z.writestr("test/mixin/NoCursorMixin.class", b"test")
+        with patch.dict(os.environ, {"ALSOFT_DRIVERS": "example"}):
+            env = prod.quiet_client(self.root, "driver.jar")
+            self.assertEqual("null", env["ALSOFT_DRIVERS"])
+            self.assertEqual("example", os.environ["ALSOFT_DRIVERS"])
+        self.assertEqual(["guiScale:2", "fullscreen:false", "soundCategory_master:0.0", "soundCategory_music:0.0"],
+                         options.read_text(encoding="utf8").splitlines())
 
     def test_production_evidence(self):
         def status(text, code=0):

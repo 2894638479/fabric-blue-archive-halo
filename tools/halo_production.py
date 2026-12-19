@@ -143,7 +143,30 @@ def judge(folder, code, profile, sha):
     return "PASS", "加载来源、光影状态及第一/第三人称颜色覆盖检查通过"
 
 
+def quiet_client(folder, driver):
+    """Refuse stale test jars before starting Java. Only change the disposable instance."""
+    with zipfile.ZipFile(folder / "mods" / driver) as jar:
+        meta = json.loads(jar.read("fabric.mod.json"))
+        config = "halotest.mixins.json"
+        if (meta.get("id") != "halotest" or config not in meta.get("mixins", [])
+                or config not in jar.namelist() or "test/mixin/NoCursorMixin.class" not in jar.namelist()):
+            raise ValueError("missing cursor guard; rebuild the test mod without --prepared")
+        guard = json.loads(jar.read(config))
+        if (guard.get("required") is not True or guard.get("package") != "test.mixin"
+                or "NoCursorMixin" not in guard.get("client", [])):
+            raise ValueError("invalid cursor guard configuration")
+    options = folder / "options.txt"
+    lines = options.read_text(encoding="utf8").splitlines() if options.exists() else []
+    overrides = {"fullscreen": "false", "soundCategory_master": "0.0", "soundCategory_music": "0.0"}
+    lines = [line for line in lines if line.partition(":")[0] not in overrides]
+    lines.extend(f"{key}:{value}" for key, value in overrides.items())
+    options.write_text("\n".join(lines) + "\n", encoding="utf8")
+    # A separate Win32 desktop shares the user's audio endpoints. Use OpenAL Soft's null backend.
+    return {**os.environ, "ALSOFT_DRIVERS": "null"}
+
+
 def launch(folder, runtime, mc, profile, sha, *, ui_binary=None):
+    environment = quiet_client(folder, "halo-client-test.jar")
     cp, assets, index = runtime
     args = [
         "-Xmx3G", "-XX:ActiveProcessorCount=5", "--enable-native-access=ALL-UNNAMED",
@@ -170,7 +193,7 @@ def launch(folder, runtime, mc, profile, sha, *, ui_binary=None):
         # Sodium's Windows/NVIDIA workaround needs more command line space than "java @launch.args".
         proc = subprocess.run(["java", "@" + str(folder.resolve() / "launch.args")], cwd=folder,
                               stdout=log, stderr=subprocess.STDOUT,
-                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=600)
+                              creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=600)
     if ui_binary:
         return judge_ui(folder, proc.returncode, profile)
     return judge(folder, proc.returncode, profile, sha)

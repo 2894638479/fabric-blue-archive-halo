@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "test.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["NoCursorMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

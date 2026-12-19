@@ -10,7 +10,7 @@ import struct
 import subprocess
 import zipfile
 
-from halo_production import ROOT, WORK, cached_mod, classpath, digest, ui_mods
+from halo_production import ROOT, WORK, cached_mod, classpath, digest, quiet_client, ui_mods
 import halo
 import halo_report
 
@@ -78,7 +78,10 @@ def prepare(batch, cache, target, api, loader):
     mapping = batch / "intermediary.jar"
     with zipfile.ZipFile(mapping, "w") as z:
         z.write(tiny, "mappings/mappings.tiny")
-    cp = [loader]
+    with zipfile.ZipFile(loader) as z:
+        libs = json.loads(z.read("fabric-installer.json"))["libraries"]["common"]
+    mixin, = (dep["name"] for dep in libs if dep["name"].startswith("net.fabricmc:sponge-mixin:"))
+    cp = [loader, cached_mod(cache, *mixin.split(":"))]
     for split in ("common", "clientonly"):
         directory = loom / "minecraftMaven/net/minecraft" / f"minecraft-{split}-intermediary"
         jar = directory / mapped / f"{directory.name}-{mapped}.jar"
@@ -94,21 +97,26 @@ def prepare(batch, cache, target, api, loader):
     classes = batch / "classes"
     classes.mkdir()
     compile_log = subprocess.run(
-        ["javac", "--release", "17", "-proc:none", "-cp", os.pathsep.join(map(str, cp)),
-         "-d", classes, ROOT / "tools/legacy-test/Probe.java", ROOT / "src/clientTest/java/test/HaloPixels.java"],
-        creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        ["javac", "--release", "17", "-proc:none", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, cp)),
+         "-d", classes, ROOT / "tools/legacy-test/Probe.java", ROOT / "tools/legacy-test/NoCursorMixin.java",
+         ROOT / "src/clientTest/java/test/HaloPixels.java"],
+        # javac can use the Windows code page for diagnostics even under PYTHONUTF8=1.
+        creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="locale", errors="replace")
     if compile_log.returncode:
         raise ValueError(compile_log.stdout)
     driver = batch / "halo-probe.jar"
     with zipfile.ZipFile(driver, "w") as z:
         z.writestr("fabric.mod.json", json.dumps(dict(schemaVersion=1, id="halotest", version="1.0.0",
-                   environment="client", entrypoints={"client": ["test.Probe"]})))
+                   environment="client", mixins=["halotest.mixins.json"], entrypoints={"client": ["test.Probe"]})))
+        z.write(ROOT / "src/clientTest/resources/halotest.mixins.json", "halotest.mixins.json")
         for file in classes.rglob("*.class"):
             z.write(file, file.relative_to(classes))
     return mapping, driver
 
 
 def launch(folder, args, mode, runtime, binary):
+    environment = quiet_client(folder, "halo-probe.jar")
     cp, assets, index = runtime
     options = ["-Xmx2304m", "-XX:ActiveProcessorCount=4", "-Dfabric.development=false",
                "-Dhalo.ui=" + mode, "-Dhalo.jar=" + str(binary),
@@ -120,7 +128,7 @@ def launch(folder, args, mode, runtime, binary):
     argfile.write_text("".join('"' + s.replace("\\", "/") + '"\n' for s in options), encoding="utf8")
     with (folder / "run.log").open("wb") as log:
         proc = subprocess.run([args.java, "@" + str(argfile)], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
-                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=360)
+                              creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=360)
     log = (folder / "run.log").read_text(errors="replace", encoding="utf8")
     if proc.returncode or f"HALOPROBE PASS {mode}" not in log or "HALOPROBE FAIL" in log:
         raise ValueError(f"Game or probe failure (exit {proc.returncode}), see run.log")

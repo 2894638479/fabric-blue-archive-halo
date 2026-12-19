@@ -3,6 +3,7 @@
   "id": "halotest",
   "version": "1.0.0",
   "environment": "client",
+  "mixins": ["halotest.mixins.json"],
   "entrypoints": {
     "fabric-client-gametest": ["test.HaloTest"],
     "client": ["test.HaloUiTest"]

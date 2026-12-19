@@ -43,6 +43,7 @@ loom.runs {
         ideConfigGenerated false
         runDir testDir
         vmArgs '-Xmx3G', '-XX:ActiveProcessorCount=5'
+        environmentVariable 'ALSOFT_DRIVERS', 'null'
         property 'fabric.client.gametest', 'true'
         property 'fabric.client.gametest.modid', 'halotest'
         property 'fabric.client.gametest.testModResourcesPath', file('src/clientTest/resources').absolutePath
@@ -56,6 +57,8 @@ tasks.named('runHaloClientTest') {
         if (providers.gradleProperty('withHaloUi').isPresent()) {
             throw new GradleException('Run checkHaloClient without -PwithHaloUi: Fabric GameTest disables GLFW callbacks.')
         }
+        file(testDir).mkdirs()
+        file("${testDir}/options.txt").setText("fullscreen:false\nsoundCategory_master:0.0\nsoundCategory_music:0.0\n", 'UTF-8')
         copy {
             from testMod
             into "${testDir}/mods"
