@@ -194,7 +194,7 @@ public final class Probe implements ClientModInitializer {
                 }
                 var beacon = ImageIO.read(SHOTS.resolve("0000_beacon.png").toFile());
                 boolean shader = graphics.equals("shader");
-                if (!shader && !HaloPixels.checkLegacyScene(beacon))
+                if (!shader && !HaloPixels.checkLegacyScene(beacon, graphics.equals("iris-off")))
                     throw new AssertionError("Incomplete beacon base, beam or inner ring");
                 boolean visible = HaloPixels.check(beacon, ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), shader);
                 if (!visible && !shader) throw new AssertionError("Missing halos");

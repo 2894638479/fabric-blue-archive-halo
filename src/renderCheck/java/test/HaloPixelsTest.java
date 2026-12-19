@@ -38,6 +38,14 @@ public final class HaloPixelsTest {
         for (int y=300; y<330; y++) for (int x=310; x<340; x++) scene.setRGB(x,y,0xff50b0c0);
         for (int y=300; y<330; y++) for (int x=620; x<650; x++) scene.setRGB(x,y,0xff50b0c0);
         check(!HaloPixels.checkLegacyScene(scene), "floating beam and rings without terrain rejected");
+        check(!HaloPixels.checkLegacyScene(scene, true), "Sodium still requires terrain");
+        for (int y=400; y<416; y++) for (int x=460; x<500; x++) scene.setRGB(x,y,0xffffffff);
+        check(!HaloPixels.checkLegacyScene(scene, true), "white background is not iron");
+        for (int y=400; y<416; y++) for (int x=460; x<472; x++) scene.setRGB(x,y,0xffcecece);
+        check(!HaloPixels.checkLegacyScene(scene, true), "missing right shoulder");
+        for (int y=400; y<416; y++) for (int x=488; x<500; x++) scene.setRGB(x,y,0xffe4e4e4);
+        check(!HaloPixels.checkLegacyScene(scene), "vanilla iron check stays strict");
+        check(HaloPixels.checkLegacyScene(scene, true), "Sodium mixed brightness iron");
         for (int y=400; y<416; y++) for (int x=460; x<500; x++) scene.setRGB(x,y,0xffbebebe);
         check(HaloPixels.checkLegacyScene(scene), "complete legacy scene");
         for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0);

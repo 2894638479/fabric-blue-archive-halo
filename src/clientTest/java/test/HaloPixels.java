@@ -47,7 +47,12 @@ public final class HaloPixels {
     /** Fixed first-person legacy probe only. The magenta outer ring can survive even
      * when the iron platform is missing, or when the vanilla beam was suppressed. */
     public static boolean checkLegacyScene(BufferedImage image) {
+        return checkLegacyScene(image, false);
+    }
+
+    public static boolean checkLegacyScene(BufferedImage image, boolean sodium) {
         int base = 0, beam = 0, left = 0, right = 0;
+        int ironLeft = 0, ironRight = 0;
         for (int y = 20; y < 416; y++) {
             for (int x = 290; x < 670; x++) {
                 int rgb = image.getRGB(x * image.getWidth() / 960, y * image.getHeight() / 540);
@@ -55,6 +60,14 @@ public final class HaloPixels {
                 // Top surface, above the part sometimes occluded by the outer ring.
                 if (y >= 400 && x >= 460 && x < 500 && r >= 160 && r <= 220
                         && Math.abs(r - g) < 25 && Math.abs(r - b) < 25) base++;
+                // Sodium brightens the iron texture (up to RGB 231 in the 1.21.1 control).
+                // Look for dense neutral coverage on BOTH exposed 12x16 shoulders.
+                // Do not count a white sky or the beacon in the center as a platform.
+                if (sodium && y >= 400 && r >= 160 && r <= 235
+                        && Math.abs(r - g) <= 4 && Math.abs(r - b) <= 4) {
+                    if (x >= 460 && x < 472) ironLeft++;
+                    if (x >= 488 && x < 500) ironRight++;
+                }
                 if (Math.min(g, b) - r < 45 || r >= 120 || Math.min(g, b) < 95) continue;
                 if (y < 175 && x >= 476 && x < 484) beam++;
                 if (y >= 250 && y < 385) {
@@ -64,7 +77,9 @@ public final class HaloPixels {
             }
         }
         System.out.printf("HALOPROBE SCENE PIXELS base=%d beam=%d inner=%d/%d%n", base, beam, left, right);
-        return base >= 350 && beam >= 300 && left >= 500 && right >= 500;
+        if (sodium) System.out.printf("HALOPROBE IRON shoulders=%d/%d%n", ironLeft, ironRight);
+        boolean platform = base >= 350 || (sodium && base >= 150 && ironLeft >= 150 && ironRight >= 150);
+        return platform && beam >= 300 && left >= 500 && right >= 500;
     }
 
     public static boolean check(BufferedImage beacon, BufferedImage player, boolean shader) {
@@ -77,11 +92,11 @@ public final class HaloPixels {
 
     /** Replay two ordered PNGs (beacon/first-person, then player/third-person). */
     public static void main(String[] args) throws IOException {
-        if (args.length != 3 || !(args[0].equals("shader") || args[0].equals("vanilla") || args[0].equals("legacy")))
-            throw new IllegalArgumentException("usage: HaloPixels shader|vanilla|legacy beacon.png player.png");
+        if (args.length != 3 || !java.util.Set.of("shader", "vanilla", "legacy", "legacy-iris").contains(args[0]))
+            throw new IllegalArgumentException("usage: HaloPixels shader|vanilla|legacy|legacy-iris beacon.png player.png");
         var beacon = ImageIO.read(Path.of(args[1]).toFile());
         boolean ok = check(beacon, ImageIO.read(Path.of(args[2]).toFile()), args[0].equals("shader"));
-        if (args[0].equals("legacy")) ok &= checkLegacyScene(beacon);
+        if (args[0].startsWith("legacy")) ok &= checkLegacyScene(beacon, args[0].equals("legacy-iris"));
         System.out.println(ok ? "HALOTEST PASS" : "HALOTEST REVIEW");
         if (!ok) System.exit(1);
     }

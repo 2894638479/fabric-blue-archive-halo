@@ -67,6 +67,8 @@ foreach ($entry in $targets.PSObject.Properties) {
 ```powershell
 java src/clientTest/java/test/HaloPixels.java shader 0000_beacon.png 0001_player.png
 java src/clientTest/java/test/HaloPixels.java legacy 0000_beacon.png 0001_player.png
+# 仅用于旧版 Iris + Sodium 关闭光影对照
+java src/clientTest/java/test/HaloPixels.java legacy-iris 0000_beacon.png 0001_player.png
 ```
 
 ## 测试客户端的鼠标和声音
@@ -114,7 +116,7 @@ python tools/halo.py verify fabric-26.2 fabric-26.1.2 --mode bare --graphics-for
 - **准备**：先为对应目标准备 Loom 缓存、游戏资源和 UI 依赖。26.x 自动调用 `prepareHaloProduction` 创建独立测试模组；`--offline` 限制 Gradle 离线解析，`--prepared` 复用刚准备的驱动，修改测试代码后不要用此选项。旧版使用本地 intermediary 映射和 `javac` 构建探针。缺少原版依赖时，可用 `--libraries '<启动器的 libraries 目录>'` 补充，仍校验 Mojang SHA-1。旧版游戏 JVM 分别用 `--java17`、`--java21` 指定，不影响 PATH 上的 JDK 25 编译器。
 - **UI 依赖**：需要与目标表匹配的 Mod Menu、KotlinMCUI 和后端。26.2 使用 Core 和后端 1.0.0-alpha.35.1。先用 `./gradlew -PhaloTarget=fabric-26.2 -PwithHaloUi prepareHaloProduction downloadAssets` 缓存完整依赖，再不带 `-PwithHaloUi` 运行 `prepareHaloProduction` 生成本体基线（`halo.py verify` 未加 `--prepared` 时会自动执行）。仅 `full` 使用 Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20，并检查 Core 注册表中恰有一个光环配置页。旧版用 `./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.21.1 -PwithHaloUi build downloadAssets`；另需准备下文列出的生产运行时。缺失或损坏的依赖不算测试通过。
 - **范围**：默认只选 26.2；多个目标以空格分隔，或用 `--all`。可重复指定 `--mode bare`、`--mode menu`、`--mode full`；未指定时运行默认组合，无 UI 目标只跑本体。旧版可另选 `--mode direct` 关闭信标缓存；不适用于 26.x。
-- **光影**：`--iris-off` 增加关闭光影的 Iris 对照，`--pack` 自动包含本体和关闭光影两组对照，可传多个 zip。默认对所有选中目标生效；可重复用 `--graphics-for` 限定。将自己信任的 Iris 和 Sodium jar 放在 `<deps>/fabric-26.2/` 等对应目录。单目标也接受直接放在 `<deps>`。旧版探针分别在第一、第三人称截图时查询 Iris API，光影回退算失败。旧版开启光影时使用共享的光影颜色检查，调色使阈值未通过时标作 REVIEW；原版和关闭光影的 Iris 对照仍须满足底座、光柱和内环检查。Iris 只在测试实例中由探针反射查询。
+- **光影**：`--iris-off` 增加关闭光影的 Iris 对照，`--pack` 自动包含本体和关闭光影两组对照，可传多个 zip。默认对所有选中目标生效；可重复用 `--graphics-for` 限定。将自己信任的 Iris 和 Sodium jar 放在 `<deps>/fabric-26.2/` 等对应目录。单目标也接受直接放在 `<deps>`。旧版探针分别在第一、第三人称截图时查询 Iris API，光影回退算失败。旧版开启光影时使用共享的光影颜色检查，调色使阈值未通过时标作 REVIEW；原版和关闭光影的 Iris 对照仍须满足底座、光柱和内环检查。Sodium 会提亮铁块，只有关闭光影的 Iris 对照允许额外按底座两侧的中性灰覆盖和原有暗纹识别；白色背景、缺半侧不算。Iris 只在测试实例中由探针反射查询。
 - **旧配置回归**：统一命令的 `--baseline <目录>` 下按目标建子目录，如 `fabric-1.20.1/`。各放入对应游戏旧版在同一测试场景生成的 `blue-archive-halo-config.json` 和 `blue-archive-halo-beacon-cache.json`；不要使用玩家实例。按目标复制到临时实例，检查载入、保存及两个 JSON 的内容，记录原件哈希。不能和 26.x 或 `--mode direct` 混用。
 - **证据**：`build/production-test/matrix/<时间戳>/report.html` 汇总每个目标、配置、截图和日志，点击表格跳转；`results.json` 记录机器可读结果和被测文件 SHA-256。退出码 0 = 全通过，1 = 有失败、阻塞或缺项，2 = 仅有待复核项及通过项。矩阵中“—”表示没有该项证据。保留原始实例，勿将测试模组、光影或其他第三方资源打包发布。
 
