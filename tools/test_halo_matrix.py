@@ -35,13 +35,15 @@ class MatrixTests(unittest.TestCase):
         cases = matrix.plan(options("--mode", "full", "--iris-off"), self.targets)
         self.assertEqual([m for m, _ in cases["fabric-26.2"]], ["bare", "full", "iris-off"])
 
-    def test_pipeline_targets_share_adapter_and_only_plan_bare(self):
+    def test_pipeline_target_adapters_and_bare_only_defaults(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
         buffered = ["fabric-1.21.5", "fabric-1.21.7", "fabric-1.21.8"]
         queued = ["fabric-1.21.9", "fabric-1.21.10"]
         self.assertEqual({targets[n]["adapter"] for n in buffered}, {"1.21.5"})
         self.assertEqual({(targets[n]["adapter"], targets[n]["renderHook"]) for n in queued}, {("1.21.9", "queued")})
-        names = buffered + queued
+        setup = targets["fabric-1.21.11"]
+        self.assertEqual((setup["adapter"], setup["renderHook"]), ("1.21.11", "queued-setup"))
+        names = buffered + queued + ["fabric-1.21.11"]
         self.assertEqual(matrix.plan(options(*names), targets), {n: [("bare", None)] for n in names})
         for name in names:
             with self.subTest(name=name):
@@ -51,7 +53,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_direct_beacon_probe_is_opt_in_and_legacy_only(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
-        names = ["fabric-1.21.5", "fabric-1.21.1", "fabric-1.21.9", "fabric-1.21.10"]
+        names = ["fabric-1.21.5", "fabric-1.21.1", "fabric-1.21.9", "fabric-1.21.10", "fabric-1.21.11"]
         jobs = matrix.plan(options(*names, "--mode", "bare", "--mode", "direct"), targets)
         self.assertEqual(jobs, {name: [("bare", None), ("direct", None)] for name in names})
         with self.assertRaisesRegex(ValueError, "requires legacy"):

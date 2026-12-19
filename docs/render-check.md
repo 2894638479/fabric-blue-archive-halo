@@ -51,7 +51,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
 | 1.21.1、1.21.4、1.21.5、1.21.7、1.21.8、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
-| 1.21.9、1.21.10 | `OrderedRenderCommandQueue.submitCustom`，管线仍用 `POSITION_COLOR`。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
+| 1.21.9、1.21.10、1.21.11 | `OrderedRenderCommandQueue.submitCustom`，管线仍用 `POSITION_COLOR`。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
 | 26.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
@@ -68,6 +68,13 @@ foreach ($entry in $targets.PSObject.Properties) {
 java src/clientTest/java/test/HaloPixels.java shader 0000_beacon.png 0001_player.png
 java src/clientTest/java/test/HaloPixels.java legacy 0000_beacon.png 0001_player.png
 ```
+
+## 测试客户端的鼠标和声音
+
+- 隐藏控制台和使用独立 Windows 桌面都不能单独保证鼠标、音频隔离。后台验收仍应使用非输入桌面，不能切换到用户桌面、操作全局光标或修改系统音量。以下保护只用于自动化测试，不适用于手动 `runClient`。
+- 测试模组的必需 Mixin 在原版设置光标位置和捕获模式之前取消调用（旧版 `method_15984`，26.x `grabOrReleaseMouse`）。遇到该调用时，日志中有 `HALOTEST CURSOR suppressed`。GameTest 有时本来就不请求捕获。不要把此 Mixin 放入正式模组。
+- 测试子进程使用 `ALSOFT_DRIVERS=null`，临时实例的主音量和音乐音量为零。实测时核对 `run.log` 中 OpenAL 设备为 `No Output`，并检查 Windows 鼠标限制范围不缩小。若任一项异常，不要继续批量启动。
+- 生产验证会在启动 Java 前检查测试 jar 的保护配置。旧版 `--prepared` 缓存如缺少保护，请去掉该参数重新准备，不能绕过检查。
 
 ## 真实客户端（按需）
 
@@ -170,7 +177,7 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
-## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10：仅验证本体
+## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅验证本体
 
 使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。默认跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。这不是 UI 或光影兼容性验证。
 
@@ -184,7 +191,11 @@ python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:
 
 探针发出建造指令后，会先检查客户端中的信标方块实体、原版光柱分段、信标所在区块及地形上传状态，首次就绪后仅在测试实例中重建一次地形（`HALOPROBE TERRAIN REBUILD`），再等连续就绪后截图。日志中的 `HALOPROBE WAIT` 表示场景仍在准备，`HALOPROBE SCENE READY` 之后才进入成像检查。等待有时限，不会反复截图直到像素达标。超时与缺环都按失败处理。
 
-旧版探针在第一人称图里还要求看到铁块底座、中央青色光柱和青色内环的左右两侧（`HALOPROBE SCENE PIXELS`）。只剩悬空的环和光柱不能通过。该检查只适用于固定测试配置与视角，不用于 26.x 或光影截图。1.21.9、1.21.10 要分别检查缓存模式和直绘模式，尤其注意是否把入队后已经弹出的矩阵误用于绘制。
+旧版探针在第一人称图里还要求看到铁块底座、中央青色光柱和青色内环的左右两侧（`HALOPROBE SCENE PIXELS`）。只剩悬空的环和光柱不能通过。该检查只适用于固定测试配置与视角，不用于 26.x 或光影截图。1.21.9、1.21.10、1.21.11 要分别检查缓存模式和直绘模式，尤其注意是否把入队后已经弹出的矩阵误用于绘制。
+
+1.21.11 的 `RenderSetup` 和雾效入口与 1.21.10 不同。修改共享队列时，至少对这两个版本做一次相同场景的对照。上述固定近景不验证视距末端的雾效，也不验证区块卸载后的缓存显示。
+
+远景补测（不是默认通过条件）：用 `bare` 的场景和 5 区块视距，先在近处确认信标已缓存。切到旁观模式，执行 `tp @s 0.5 241 160.5 180 12`，确认客户端区块管理器已卸载 (0, 0)，且 (0, 10) 已载入。在同一机位对比 `extraFarPlane` 为 0 和 256 的画面，分别记录远处的双环和中央光柱。不要只用环的可见性判断雾效；还要看光柱是否从雾中显现。
 
 旧版探针按目标表的 Yarn 版本取 Loom 的 intermediary jar，从已核对 SHA-1 的客户端读取存档数据版本。Fabric 安装清单和游戏清单中同名的普通依赖只使用 Fabric 提供的版本，避免同时加载两份 ASM；带分类器的原生库仍需保留。
 

@@ -25,8 +25,5 @@ internal fun ringLayer(): RenderLayer {
             .withDepthWrite(options.depthWrite)
             .build()
     )
-    return RenderLayer.of(
-        "blue_archive_halo_$key", 1536, false, true, pipeline,
-        RenderLayer.MultiPhaseParameters.builder().build(false)
-    ).also { layers[key] = it }
+    return createRingLayer("blue_archive_halo_$key", pipeline).also { layers[key] = it }
 }

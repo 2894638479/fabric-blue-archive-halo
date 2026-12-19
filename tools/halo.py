@@ -74,9 +74,16 @@ def check_sources(src, target):
                 required.append(family.parent / "hooks/queued/java" / PACKAGE / "mixin/QueuedWorldMixin.java")
             else:
                 required.append(family.parent / "hooks/buffered/kotlin" / PACKAGE / "BufferedWorld.kt")
-        for rel in [f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
-                    f"kotlin/{PACKAGE}/ChunkPass.kt", f"java/{PACKAGE}/mixin/PlayerEntityRendererMixin.java",
-                    f"java/{PACKAGE}/mixin/BackgroundRendererMixin.java", f"kotlin/{PACKAGE}/RingLayer.kt"]:
+        legacy_sources = [
+            f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
+            f"kotlin/{PACKAGE}/ChunkPass.kt", f"kotlin/{PACKAGE}/RingLayer.kt",
+            f"kotlin/{PACKAGE}/render/BeaconHaloRenderer.kt",
+            f"java/{PACKAGE}/mixin/PlayerEntityRendererMixin.java",
+            f"java/{PACKAGE}/mixin/BackgroundRendererMixin.java",
+        ]
+        if "pipeline" in parts:
+            legacy_sources.append(f"kotlin/{PACKAGE}/LayerFactory.kt")
+        for rel in legacy_sources:
             if not any((root / rel).is_file() for root in roots):
                 raise ValueError(f"missing {rel} in {profile}")
     elif "renderHook" in target:

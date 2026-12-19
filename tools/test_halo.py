@@ -85,6 +85,7 @@ class TargetTests(unittest.TestCase):
                 (parts + ["queued"], "one render output"),
                 ([p for p in parts if p != "buffered"], "one render output"),
                 ([p for p in parts if p != "pipeline"], "missing.*RingLayer.kt"),
+                ([p for p in parts if p != "layer-multiphase"], "missing.*LayerFactory.kt"),
                 ([p for p in parts if p != "argb"], "missing.*Entry.kt")]:
             with self.subTest(parts=variant), self.assertRaisesRegex(ValueError, reason):
                 path.write_text(json.dumps({**profiles, key: variant}), encoding="utf-8")
@@ -96,6 +97,21 @@ class TargetTests(unittest.TestCase):
         halo.check_sources(self.root / "src", self.targets["fabric-1.21.8"])
         with self.assertRaisesRegex(ValueError, "QueuedWorldMixin.java"):
             halo.check_sources(self.root / "src", self.targets["fabric-1.21.9"])
+
+    def test_queued_targets_share_beacon_renderer_but_not_layer_or_fog(self):
+        src = self.root / "src"
+        old = self.targets["fabric-1.21.10"]
+        new = self.targets["fabric-1.21.11"]
+        for target, other in [(old, new), (new, old)]:
+            with self.subTest(version=target["minecraft"]), self.assertRaisesRegex(ValueError, "duplicate source|missing"):
+                halo.check_sources(src, {**target, "renderHook": other["renderHook"]})
+
+        shared = src / "families/fabric-legacy/hooks/queued/kotlin" / halo.PACKAGE
+        (shared / "render/BeaconHaloRenderer.kt").unlink()
+        for target in [self.targets["fabric-1.21.9"], old, new]:
+            with self.subTest(version=target["minecraft"]), self.assertRaisesRegex(ValueError, "BeaconHaloRenderer.kt"):
+                halo.check_sources(src, target)
+        halo.check_sources(src, self.targets["fabric-1.21.8"])
 
     def test_headless_has_no_gui_dependencies(self):
         target = self.targets["fabric-1.21.1"]

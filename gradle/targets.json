@@ -35,6 +35,18 @@
     "backend": "1.0.0-alpha.18",
     "releaseReady": true
   },
+  "fabric-1.21.11": {
+    "family": "fabric-legacy",
+    "minecraft": "1.21.11",
+    "loader": "fabric",
+    "adapter": "1.21.11",
+    "renderHook": "queued-setup",
+    "yarn": "1.21.11+build.4",
+    "fabricApi": "0.141.1+1.21.11",
+    "uiAdapter": null,
+    "releaseReady": false,
+    "widenerSha256": "0a7214c3a9138b9d72c26376022adbc7370bd7b5605a140a0db8681b0e58750f"
+  },
   "fabric-1.21.10": {
     "family": "fabric-legacy",
     "minecraft": "1.21.10",
