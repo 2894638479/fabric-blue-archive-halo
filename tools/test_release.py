@@ -36,7 +36,7 @@ class ReleaseTests(unittest.TestCase):
         self.patch_root.stop()
         self.temp.cleanup()
 
-    def jar(self, path, *, target="fabric-26.2", aw=None, namespace=None, **extra_dependencies):
+    def jar(self, path, *, target="fabric-26.2", aw=None, namespace=None, with_ui=None, **extra_dependencies):
         path.parent.mkdir(parents=True, exist_ok=True)
         spec = self.targets[target]
         mc = spec["minecraft"]
@@ -52,19 +52,25 @@ class ReleaseTests(unittest.TestCase):
             "breaks": {"kotlinmcui": "<1.0.0-alpha.32"},
             "suggests": dict.fromkeys(["kotlinmcui", "modmenu", "kotlinmcuibackend"], "*"),
         }
+        if with_ui is None:
+            with_ui = spec["uiAdapter"] is not None
+        if not with_ui:
+            meta.update(entrypoints={}, suggests={}, breaks={})
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("fabric.mod.json", json.dumps(meta))
             zf.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\r\nFabric-Minecraft-Version: {mc}\r\n"
                         f"Fabric-Mapping-Namespace: {namespace}\r\n\r\n")
             zf.writestr("bahalo.accesswidener", self.official if aw is None else aw)
             zf.writestr("blue-archive-halo-client.mixin.json", '{"package":"mix","client":["M"]}')
-            zf.writestr(halo.UI_MARKERS[spec["uiAdapter"]], "io.github.u2894638479.bahalo.GuiEntry\n")
+            if with_ui:
+                zf.writestr(halo.UI_MARKERS[spec["uiAdapter"] or "alpha32"], "io.github.u2894638479.bahalo.GuiEntry\n")
+                for entry in ("GuiEntry", "ModMenuEntry"):
+                    zf.writestr(f"{halo.PACKAGE}/{entry}.class", b"test")
             for entry in ["assets/blue-archive-halo/lang/zh_cn.json",
-                          "mix/M.class", f"{halo.PACKAGE}/Entry.class", f"{halo.PACKAGE}/config/RingShare.class",
-                          f"{halo.PACKAGE}/GuiEntry.class", f"{halo.PACKAGE}/ModMenuEntry.class"]:
+                          "mix/M.class", f"{halo.PACKAGE}/Entry.class", f"{halo.PACKAGE}/config/RingShare.class"]:
                 zf.writestr(entry, b"test")
 
-    def test_legacy_alone_or_with_modern(self):
+    def legacy(self):
         key = "fabric-1.20.1"
         spec = self.targets[key] = {
             "minecraft": "1.20.1", "loader": "fabric", "adapter": "1.20.1", "uiAdapter": "alpha32",
@@ -75,6 +81,10 @@ class ReleaseTests(unittest.TestCase):
         src = widener.source_path(self.root, spec)
         src.parent.mkdir(parents=True)
         src.write_bytes(named)
+        return key, spec, named, mapped, src
+
+    def test_legacy_alone_or_with_modern(self):
+        key, spec, named, mapped, src = self.legacy()
         version, sha = self.manifest["version"], "e" * 40
         registry = self.root / "gradle/targets.json"
         manifest = self.root / "releases" / f"{version}.yml"
@@ -112,6 +122,62 @@ class ReleaseTests(unittest.TestCase):
         src.write_bytes(named.replace(b"renderBeam", b"render"))
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             release.verify(version, sha, output)
+
+    def test_render_only_alpha_bundle_and_mixed_targets(self):
+        key, spec, named, mapped, _ = self.legacy()
+        spec["uiAdapter"] = None
+        spec["widenerSha256"] = widener.fingerprint(spec, widener.rows(named, "named"), widener.rows(mapped, "intermediary"))
+        (self.root / "gradle/targets.json").write_text(json.dumps(self.targets), encoding="utf-8")
+        version, sha = self.manifest["version"], "f" * 40
+        manifest = self.root / "releases" / f"{version}.yml"
+        source = self.root / "input"
+        jar = source / key / "libs" / release.artifact_name(version, spec)
+        self.jar(jar, target=key, aw=mapped)
+        self.jar(source / "fabric-26.2/libs" / release.artifact_name(version, self.targets["fabric-26.2"]))
+        for keys in [[key], list(self.targets)]:
+            data = {**self.manifest, "targets": keys, "renderOnly": [key]}
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            out = self.root / f"bundle-{len(keys)}"
+            release.bundle(version, sha, source, out)
+            release.verify(version, sha, out)
+            self.assertIn(f"{key}：仅支持 JSON", (out / "changelog.md").read_text(encoding="utf-8"))
+            receipt = out / "release.json"
+            payload = json.loads(receipt.read_bytes())
+            self.assertEqual(payload.pop("renderOnly"), [key])
+            receipt.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                release.verify(version, sha, out)
+        self.jar(jar, target=key, aw=mapped, with_ui=True)
+        with self.assertRaisesRegex(ValueError, "GUI adapter"):
+            release.inspect_jar(jar, version, spec)
+
+    def test_render_only_must_be_explicit_pinned_and_alpha(self):
+        key, spec, named, mapped, _ = self.legacy()
+        spec["uiAdapter"] = None
+        spec["widenerSha256"] = widener.fingerprint(spec, widener.rows(named, "named"), widener.rows(mapped, "intermediary"))
+        registry = self.root / "gradle/targets.json"
+        registry.write_text(json.dumps(self.targets), encoding="utf-8")
+        version = self.manifest["version"]
+        manifest = self.root / "releases" / f"{version}.yml"
+        base = {**self.manifest, "targets": [key]}
+        for override in [{}, {"renderOnly": []}, {"renderOnly": key}, {"renderOnly": None},
+                         {"renderOnly": [key, key]}, {"renderOnly": ["fabric-26.2"]},
+                         {"renderOnly": [key], "type": "beta"}, {"renderOnly": [key], "type": "release"},
+                         {"targets": ["fabric-26.2"], "renderOnly": ["fabric-26.2"]}]:
+            manifest.write_text(json.dumps({**base, **override}), encoding="utf-8")
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                release.manifest(version)
+        self.assertFalse(halo.release_enabled(spec))
+        self.assertTrue(halo.release_enabled(spec, render_only=True))
+        self.assertFalse(halo.release_enabled({**self.targets["fabric-26.2"], "uiAdapter": None}, render_only=True))
+        for change in [{"releaseReady": False}, {"yarn": None}, {"backend": "stale"}, {"widenerSha256": None}]:
+            with self.subTest(change=change):
+                self.assertFalse(halo.release_enabled({**spec, **change}, render_only=True))
+        (self.root / "gradle.properties").write_text("mod_version=1.2.3\n", encoding="utf-8")
+        (self.root / "releases/1.2.3.yml").write_text(
+            json.dumps({**base, "version": "1.2.3", "renderOnly": [key]}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "alpha"):
+            release.manifest("1.2.3")
 
     def test_plan_bundle_verify(self):
         source = self.root / "input"

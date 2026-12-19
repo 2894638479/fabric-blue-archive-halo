@@ -185,11 +185,15 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
-## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅验证本体
+## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅文件配置
 
-使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。默认跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。这不是 UI 或光影兼容性验证。
+使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。默认跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。发布 `renderOnly` Alpha 前对候选包执行下方包含光影的命令。
 
 ```powershell
+# $dir 和 $sha 对应同一次候选运行；实际测试前须准备资源和光影依赖
+python tools/halo.py verify fabric-1.21.4 --candidate $dir --sha $sha --mode bare --mode direct `
+  --java21 'D:\jdk21\bin\java.exe' --deps 'D:\halo-graphics' --pack 'D:\shaderpacks\pack.zip'
+
 python tools/halo.py build fabric-1.21.5
 .\gradlew.bat -p builds/fabric-legacy -PhaloTarget=fabric-1.21.5 downloadAssets
 python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:\jdk21\bin\java.exe'
@@ -217,7 +221,7 @@ python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:
 4. 默认使用仓库内的固定测试配置。用 `--baseline` 指向旧版**相同测试场景**保存了配置和信标缓存两个 JSON 的 config 目录，可追加读取与保存兼容检查。仅复制测试文件，对比 JSON 内容，不改写基准。
 
 ```powershell
-$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.17+1.21.1+fabric.jar'
+$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.18+1.21.1+fabric.jar'
 python -B tools/legacy_production.py 1.21.1 $jar --java "$env:JAVA_HOME/bin/java.exe"
 ```
 

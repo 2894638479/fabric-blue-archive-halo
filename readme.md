@@ -1,6 +1,6 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖 Fabric 26.x、1.21.1 和 1.20.1。Forge、NeoForge 的历史版本仍在各自分支。
+这是客户端模组，服务器无需安装。统一维护分支覆盖 Fabric 26.x、1.21.4、1.21.1 和 1.20.1。Forge、NeoForge 的历史版本仍在各自分支。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
@@ -8,25 +8,45 @@
 
 **只看光环**：按下表选择对应游戏版本的一个客户端 jar，另装 Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
 
-**需要图形配置页**：再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。只装 Mod Menu 不会提供配置页。
+**需要图形配置页**：先确认下表中对应版本支持 UI，再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。只装 Mod Menu 不会提供配置页。
 
 | Minecraft | Java | Halo 推荐 Alpha | 可选 Core / Backend（均为 1.0.0-alpha 系列） |
 |---|---|---|---|
 | 26.2 | 25 | 2.0.0-alpha.16 | 35.1 / 35.1 |
 | 26.1.2 | 25 | 2.0.0-alpha.16 | 32 / 19 |
 | 26.1 | 25 | 2.0.0-alpha.16 | 32 / 18 |
-| 1.21.1 | 21 | 2.0.0-alpha.17 | 32 / 18 |
-| 1.20.1 | 17 | 2.0.0-alpha.17 | 35.1 / 35.1 |
+| 1.21.4 | 21 | 2.0.0-alpha.18 | **仅 JSON，无配置页** |
+| 1.21.1 | 21 | 2.0.0-alpha.18 | 32 / 18 |
+| 1.20.1 | 17 | 2.0.0-alpha.18 | 35.1 / 35.1 |
 
 使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。各版本依赖见[目标表](gradle/targets.json)。
 
 配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
 
+### 文件配置与回退
+
+**1.21.4 的 2.0 Alpha 只读写 JSON**，安装 UI 组件也不会出现配置页、预览或分享按钮。仍需要旧版界面可以继续使用 1.2.2。
+
+从 1.x 升级到 alpha.18 时，首次读取可识别的旧配置会先把原件保存为同目录下的 `blue-archive-halo-config.json.v1-<编号>.bak`，确认备份与原件一致后，再把 **2.0 默认配置** 写到原文件名。旧环不会自动转换，备份失败不覆盖原件。已有 2.0 配置不走此重置流程。请先自行备份；回退时退出游戏、另存 2.0 配置、把所需的 1.x 备份复制为原文件名，再换回旧版。此保护不追溯已被早期版本覆盖的文件。
+
+没有配置文件时可自行创建。以下示例开启信标光环，关闭玩家头环；已有配置请只修改 `special` 中的相应字段，不要用整段覆盖：
+
+```json
+{
+  "special": {
+    "enableBeaconHalos": true,
+    "enablePlayerHalos": false
+  }
+}
+```
+
+要自定义光环样式，参考[包含信标与玩家光环的完整示例](src/clientTest/config/blue-archive-halo-config.json)。将 `players` 中的 `HaloTest` 替换为自己的游戏名；`levels` 中的 `"1"` 代表一级信标。退出游戏后修改，保存为 UTF-8，再启动。
+
 **信标缓存与合并**：默认开启 `clientCache`，用于在区块卸载后继续显示已缓存的信标。需要合并相邻信标时，在开启缓存的基础上打开 `combineBeacon`，并用 `combineRadius` 调节距离。只有高度相同、光柱结构一致的信标才会合并。
 
-开发时默认 `runClient` 不带 UI，`runClient -PwithHaloUi` 加载完整配置组件。编译仍需解析 KotlinMCUI 和 Mod Menu 的 API。参见[跨版本渲染检查](docs/render-check.md)。
+开发时默认 `runClient` 不带 UI。有 UI 的目标编译时会解析 KotlinMCUI 和 Mod Menu 的 API，可用 `runClient -PwithHaloUi` 加载完整组件。仅 JSON 目标不解析这些依赖。参见[跨版本渲染检查](docs/render-check.md)。
 
-## 用分享码复制光环
+## 用分享码复制光环（仅图形配置页）
 
 在配置页展开一名玩家或一个信标等级，选 **分享整组**；只想复制其中一条，就展开该环，选 **分享单环**。两种分享都包含子环，不包含玩家名、其他组、信标坐标或全局设置。单环入口可以读取旧版分享码。
 
@@ -38,7 +58,7 @@
 
 ## 开发和源码目录
 
-26.x 和旧版 Fabric 1.21.1、1.20.1 已在同一分支构建、验证，可按版本选择候选包。`2.0.0-alpha.16` 只发布三个 26.x 目标，`2.0.0-alpha.17` 只发布 1.21.1 和 1.20.1。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
+可以按游戏版本选择候选包。`2.0.0-alpha.16` 只发布三个 26.x 目标，`2.0.0-alpha.18` 选择 1.21.4、1.21.1、1.20.1，分别声明各自的 UI 支持。用 `python tools/halo.py list` 查看目标，`python tools/halo.py build fabric-1.21.1` 构建指定版本。详见[多版本维护](docs/versions.md)。下列目录是同一客户端的源码根，不是玩家需要另装的模块。
 
 | 目录 | 负责什么 |
 | --- | --- |
@@ -62,7 +82,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
+Fabric 1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11 目前只用于构建和光环实机验证，支持文件配置，无图形配置页，不参与发布。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。部分旧分支使用 [Architectury Loom](https://github.com/architectury/architectury-loom)，这里使用 Fabric Loom。
 
 ## 光影适配
 如果看不到环，先尝试在特殊设置中增加 `Extra Far Plane`、关闭光影的边界雾（Border Fog），或提高光环的不透明度。不同光影对信标透明度和雾效的处理不同。

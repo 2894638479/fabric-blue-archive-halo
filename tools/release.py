@@ -50,8 +50,9 @@ def manifest(version):
     if not path.is_file():
         fail("release manifest not found")
     data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
-    if not isinstance(data, dict) or set(data) != {"version", "type", "targets", "platforms", "changelog"}:
-        fail("manifest must contain exactly version, type, targets, platforms, changelog")
+    fields = {"version", "type", "targets", "platforms", "changelog"}
+    if not isinstance(data, dict) or set(data) - {"renderOnly"} != fields:
+        fail("expected version, type, targets, platforms, changelog and optional renderOnly")
     if data["version"] != version or data["type"] not in {"alpha", "beta", "release"}:
         fail("invalid manifest version or type")
     targets_data = json.loads((ROOT / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=halo.unique)
@@ -65,11 +66,21 @@ def manifest(version):
         fail("platforms must be a non-empty unique list of supported platforms")
     if not isinstance(data["changelog"], str) or not data["changelog"].strip():
         fail("changelog must be non-empty text")
+    render_only = data.get("renderOnly", [])
+    if (not isinstance(render_only, list) or any(not isinstance(k, str) for k in render_only)
+            or len(set(render_only)) != len(render_only) or not set(render_only) <= set(targets)):
+        fail("renderOnly must be a unique subset of targets")
+    if render_only:
+        if data["type"] != "alpha" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-alpha(?:\.[0-9]+)*", version):
+            fail("renderOnly requires an alpha version and type")
+        versions = "、".join(render_only)
+        notice = f"**{versions}：仅支持 JSON 文件配置，不含图形配置页。安装 KotlinMCUI 也不会增加配置入口。**"
+        data["changelog"] = notice + "\n\n" + data["changelog"]
     for target in targets:
         config = targets_data[target]
         if not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", target) or target != f"{config['loader']}-{config['minecraft']}":
             fail(f"inconsistent or unsupported target: {target}")
-        if not halo.release_enabled(config):
+        if not halo.release_enabled(config, render_only=target in render_only):
             fail(f"target not enabled for release: {target}")
     return data, targets_data
 
@@ -87,9 +98,13 @@ def inspect_jar(path, version, config):
         fail(f"invalid mod jar {path.name}: {exc}")
 
 
+def release_fields(data):
+    return {k: data[k] for k in ("version", "type", "targets", "platforms", "renderOnly") if k in data}
+
+
 def plan(version):
     data, _ = manifest(version)
-    print(json.dumps({k: data[k] for k in ("version", "type", "targets", "platforms")}, ensure_ascii=False, separators=(",", ":")))
+    print(json.dumps(release_fields(data), ensure_ascii=False, separators=(",", ":")))
 
 
 def receipt(version, sha, data, configs, source, *, build_tree=False):
@@ -102,8 +117,7 @@ def receipt(version, sha, data, configs, source, *, build_tree=False):
         directory = source / target / "libs" if build_tree else source
         digest = inspect_jar(directory / name, version, config)
         records[name] = {"target": target, "sha256": digest}
-    return {**{k: data[k] for k in ("version", "type", "targets", "platforms")},
-            "sha": sha, "files": records}
+    return {**release_fields(data), "sha": sha, "files": records}
 
 
 def bundle(version, sha, source, output):

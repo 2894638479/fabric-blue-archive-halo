@@ -14,6 +14,7 @@ import widener
 ROOT = Path(__file__).resolve().parents[1]
 BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy"}
 PACKAGE = "io/github/u2894638479/bahalo"
+GUI_FIELDS = {"modMenu", "backend", "uiCore", "uiLoader", "uiFabricKotlin"}
 UI_MARKERS = {
     "alpha32": "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui",
     "alpha34": "META-INF/kotlinmcui/entries",
@@ -119,9 +120,16 @@ def check_sources(src, target):
                 raise ValueError(f"optional GUI dependency outside GUI: {path}")
 
 
-def release_enabled(target):
+def release_enabled(target, *, render_only=False):
+    # No UI is an explicit legacy Alpha opt-in, never an implicit fallback.
+    if render_only:
+        if (target.get("family") != "fabric-legacy" or "uiAdapter" not in target
+                or target["uiAdapter"] is not None or GUI_FIELDS.intersection(target)):
+            return False
+    elif target.get("uiAdapter") not in UI_MARKERS:
+        return False
     if (target.get("releaseReady") is not True or target.get("family") not in BUILDS
-            or target.get("loader") != "fabric" or target.get("uiAdapter") not in UI_MARKERS
+            or target.get("loader") != "fabric"
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))):
         return False
     if target["family"] == "fabric-legacy":
@@ -160,11 +168,11 @@ def check(root):
                 raise ValueError(f"{name}: unknown GUI adapter")
             ui_version(target, props)
             required += ["backend", "modMenu"]
-        elif any(k in target for k in ("modMenu", "backend", "uiCore", "uiLoader", "uiFabricKotlin")):
+        elif GUI_FIELDS.intersection(target):
             raise ValueError(f"{name}: GUI dependencies without GUI adapter")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
             raise ValueError(f"{name}: missing dependency")
-        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target)):
+        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target, render_only=ui is None)):
             raise ValueError(f"{name}: invalid release status")
         check_sources(root / "src", target)
     return targets
@@ -221,6 +229,10 @@ def inspect_binary(root, path, version, target):
                 raise ValueError(f"wrong GUI entry declaration in {path}")
         gui_classes = {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"}
         gui_keys = {"modmenu", "kotlinmcui", "kotlinmcuibackend"}
+        if not ui and (any(gui_keys.intersection(meta.get(key, {}))
+                           for key in ("breaks", "conflicts", "recommends"))
+                       or any(name.startswith(f"{PACKAGE}/ui/") and name.endswith(".class") for name in files)):
+            raise ValueError(f"wrong GUI adapter in {path}")
         if (markers != ({UI_MARKERS[ui]} if ui else set())
                 or ("modmenu" in meta["entrypoints"]) != bool(ui)
                 or files.intersection(gui_classes) != (gui_classes if ui else set())
@@ -270,7 +282,9 @@ def main():
         sys.exit(halo_matrix.verify(args, targets))
     if args.command == "list":
         for name, t in targets.items():
-            status = "release" if t["releaseReady"] else "build-only"
+            status = "build-only"
+            if t["releaseReady"]:
+                status = "release" if t["uiAdapter"] else "alpha-render-only"
             print(name, t["family"], t["adapter"], t.get("uiCore", t["uiAdapter"]) or "headless", status, sep="\t")
     elif args.command == "check":
         print(f"Checked {len(targets)} targets")

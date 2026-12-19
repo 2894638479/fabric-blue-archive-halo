@@ -116,7 +116,7 @@
     "yarn": "1.21.4+build.8",
     "fabricApi": "0.119.3+1.21.4",
     "uiAdapter": null,
-    "releaseReady": false,
+    "releaseReady": true,
     "widenerSha256": "f145b25decf1bb7bf30ae84bafe74e5bad50100275625181f563a963c30c471c"
   },
   "fabric-1.21.1": {

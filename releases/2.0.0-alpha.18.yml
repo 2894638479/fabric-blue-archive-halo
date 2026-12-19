@@ -1,0 +1,20 @@
+version: 2.0.0-alpha.18
+type: alpha
+targets: [fabric-1.21.4, fabric-1.21.1, fabric-1.20.1]
+renderOnly: [fabric-1.21.4]
+platforms: [modrinth, curseforge, github]
+changelog: |
+  ## Blue Archive Halo 2.0.0-alpha.18 · Fabric
+  按游戏版本选择一个客户端 jar，配合 Fabric API 和 Fabric Language Kotlin 使用。服务器无需安装。
+
+  - 1.21.4（Java 21）：首个 2.0 Alpha。支持信标和玩家光环，在退出游戏后编辑 config/blue-archive-halo-config.json。需要 1.x 的图形配置页请留在旧版。
+  - 1.21.1（Java 21）和 1.20.1（Java 17）：保留可选图形配置页，修复从 1.x 升级时的配置保护。
+
+  ### 从 1.x 升级
+  识别到 1.x 旧格式时会先把原文件备份为 `config/blue-archive-halo-config.json.v1-<编号>.bak`，成功后才在原文件名写入 2.0 默认配置。不会自动转换旧光环；已有 2.0 配置不重置。
+  回退请先退出游戏，另存当前 2.0 配置，再将备份复制回原文件名。升级前仍建议自行备份 config 目录。
+  [JSON 配置示例和安装说明](https://github.com/2894638479/fabric-blue-archive-halo/blob/v2.0.0-alpha.18/readme.md)
+
+  ### 可选 UI（仅以下两个版本）
+  - 1.21.1：Mod Menu + KotlinMCUI Core 1.0.0-alpha.32 + Fabric Backend 1.0.0-alpha.18。
+  - 1.20.1：Mod Menu + Core 与对应 Fabric Backend 1.0.0-alpha.35.1。完整 UI 使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。

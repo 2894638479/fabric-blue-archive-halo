@@ -25,7 +25,7 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 无，仅配置文件 | 构建和本体验证，不发布 |
 | fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 无，仅配置文件 | 构建和本体验证，不发布 |
-| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 构建和本体验证，不发布 |
+| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 仅可列入 renderOnly Alpha |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | alpha32 | 可列入候选 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha34 | 可列入候选 |
 
@@ -55,7 +55,7 @@ python tools/halo.py verify --all --plan
 2. 没有兼容的 UI 时设 `uiAdapter: null`，不要填 `uiCore`、`modMenu`、`backend`、`uiLoader` 或 `uiFabricKotlin`。这会完全排除 GUI 源码、依赖和元数据，只保留文件配置。它与已有五个目标的“包内支持 UI，但玩家可不安装 UI”不同。
 3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。接通 UI 后补齐匹配的 `uiAdapter`、`modMenu` 和 `backend`，必要时另设完整 UI 开发运行时的 Loader 和 Fabric Language Kotlin。
 4. 用 `python tools/halo.py verify <目标>`，按[渲染验证](render-check.md)检查本体、可选 UI 和适用的光影组合。26.x 用客户端测试模组；旧版用 remap 后的 jar 和独立探针。缺少资源、未运行或仅编译都不算实机通过。
-5. 旧版按下节校对 remap。确认可选 UI、产物和实机验证都通过后，才将目标设为 `releaseReady: true`。push / PR 构建所有登记目标；[发布](release.md)只选本次清单里的目标，仍需审核候选包和人工确认。
+5. 旧版按下节校对 remap。确认产物与实机验证通过后才将目标设为 `releaseReady: true`。已接入 UI 的目标还须验证可选 UI；未接入 UI 的旧版目标只能在 Alpha 清单中显式列入 `renderOnly`，列表显示 `alpha-render-only`。push / PR 构建所有登记目标；[发布](release.md)只选本次清单里的目标，仍需审核候选包和人工确认。
 
 ## 历史 Fabric 版本的调查顺序
 
