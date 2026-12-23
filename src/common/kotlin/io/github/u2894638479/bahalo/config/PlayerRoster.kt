@@ -16,7 +16,7 @@ internal class PlayerRoster(private val saved: PlayerRings) {
 
     fun rings(name: String): MutableList<RingInfo> {
         encounter(name)
-        return saved.map[name] ?: temporary.getOrPut(name) { saved.defaultRings(false) }
+        return saved.map[name] ?: temporary.getOrPut(name) { saved.defaultRings() }
     }
 
     fun names(self: String): MutableSet<String> {
@@ -55,9 +55,6 @@ internal class PlayerRoster(private val saved: PlayerRings) {
             if (Json.encodeToString(list) != before) keep(name)
         }
     }
-
-    fun exceedsLimit(limit: Int) = saved.values.any { it.size > limit } ||
-        original.keys.any { (temporary[it]?.size ?: 0) > limit }
 
     fun staysListed(name: String, self: String) = name == self || name in encountered
 

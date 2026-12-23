@@ -102,7 +102,8 @@ public final class HaloTest implements FabricClientGameTest {
             String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
             if (!actual.equalsIgnoreCase(expectedHash)) throw new AssertionError("Halo SHA-256 mismatch: " + actual);
             boolean iris = loader.isModLoaded("iris"), sodium = loader.isModLoaded("sodium");
-            if (loader.isModLoaded("kotlinmcui") || loader.isModLoaded("kotlinmcuibackend") || loader.isModLoaded("modmenu")) throw new AssertionError("Disallowed helper mod present");
+            if (!loader.isModLoaded("kotlinmcui") || !loader.isModLoaded("kotlinmcuibackend") || loader.isModLoaded("modmenu"))
+                throw new AssertionError("Expected KotlinMCUI + Headless without Mod Menu");
             boolean graphics = !profile.equals("vanilla");
             if (iris != graphics || sodium != graphics) throw new AssertionError("Wrong Iris/Sodium set for " + profile);
             return actual;

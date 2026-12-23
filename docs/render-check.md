@@ -73,18 +73,18 @@ java src/clientTest/java/test/HaloPixels.java legacy-iris 0000_beacon.png 0001_p
 
 ## 测试客户端的鼠标和声音
 
-- 隐藏控制台和使用独立 Windows 桌面都不能单独保证鼠标、音频隔离。后台验收仍应使用非输入桌面，不能切换到用户桌面、操作全局光标或修改系统音量。以下保护只用于自动化测试，不适用于手动 `runClient`。
+- 隐藏控制台和使用独立 Windows 桌面都不能单独保证鼠标、音频隔离。同会话的非输入桌面也可能影响用户鼠标，即使日志有光标拦截记录。无人值守的游戏验证请使用独立 Windows 会话或虚拟机；不能切换到用户桌面、操作全局光标或修改系统音量。以下保护只用于自动化测试，不适用于手动 `runClient`。
 - 测试模组的必需 Mixin 在原版设置光标位置和捕获模式之前取消调用（旧版 `method_15984`，26.x `grabOrReleaseMouse`）。遇到该调用时，日志中有 `HALOTEST CURSOR suppressed`。GameTest 有时本来就不请求捕获。不要把此 Mixin 放入正式模组。
 - 测试子进程使用 `ALSOFT_DRIVERS=null`，临时实例的主音量和音乐音量为零。实测时核对 `run.log` 中 OpenAL 设备为 `No Output`，并检查 Windows 鼠标限制范围不缩小。若任一项异常，不要继续批量启动。
-- 生产验证会在启动 Java 前检查测试 jar 的保护配置。旧版 `--prepared` 缓存如缺少保护，请去掉该参数重新准备，不能绕过检查。
+- 生产验证会在启动 Java 前检查测试 jar 的保护配置。旧的 `--prepared` 缓存如缺少保护，请去掉该参数重新准备，不能绕过检查。
 
 ## 真实客户端（按需）
 
-在有可用图形驱动的本地环境运行 `./gradlew checkHaloClient`（Windows：`.\gradlew.bat checkHaloClient`）。此任务不随 `build` 启动，也不使用开发存档。首次准备 Minecraft 资源可能比较慢。
+在有可用图形驱动的本地环境运行 `./gradlew -PhaloHeadless=<绝对路径> checkHaloClient`（Windows：`.\gradlew.bat -PhaloHeadless=<绝对路径> checkHaloClient`）。此任务不随 `build` 启动，也不使用开发存档。首次准备 Minecraft 资源可能比较慢。
 
 测试 mod 由 `src/clientTest` 和版本适配器的 `clientTest` 独立构建。直接读取已经渲染的主帧缓冲，避免 26.1.x 配合 Sodium 时 GameTest 额外重绘引起地形 uniform 未更新。Loom 在 `build/targets/<目标>/halo-client-test/runs/<随机目录>/` 创建测试实例，使用固定配置建世界、搭一层信标并放置青色玻璃，然后拍摄第一和第三人称截图。检查外环品红区域和头顶黄色光环，而非要求不同 GPU 输出逐像素相同。每次运行的日志和截图位于该实例的 `logs/`、`screenshots/`，需要留档请在 clean 之前复制出去。
 
-不要把 `-PwithHaloUi` 与该任务一起用。Fabric Client GameTest 会取消原版 GLFW 回调注册，而当前 KotlinMCUI 后端需要接管已有回调。GUI 验证改用正常客户端 `runClient -PwithHaloUi`，修改后关闭页面，退出，再通过不带该参数的 `runClient` 检查设置是否生效。
+GameTest 使用匹配的 Headless，不要同时传 `-PwithHaloUi`：该测试会取消游戏内后端需要的 GLFW 回调。手动检查配置页用正常客户端 `runClient -PwithHaloUi`，退出后可换用 `runClient -PhaloHeadless=<绝对路径>` 检查同一配置。
 
 ## 统一生产验证（Windows x64）
 
@@ -93,39 +93,40 @@ java src/clientTest/java/test/HaloPixels.java legacy-iris 0000_beacon.png 0001_p
 ```powershell
 # 只看计划，不启动 Gradle 或游戏
 python tools/halo.py verify --all --plan
+$headless = 'D:\halo-deps\matching-headless-fabric.jar' # 取得匹配的 Headless 后再跑非 full 用例
 
 # 检查本地 build/targets/<目标>/libs/ 下的正式包，不会重建或替换待测 jar
-python tools/halo.py verify fabric-26.2
-python tools/halo.py verify --all --java17 'D:\jdk17\bin\java.exe' --java21 'D:\jdk21\bin\java.exe'
+python tools/halo.py verify fabric-26.2 --mode full
+python tools/halo.py verify --headless $headless --all --java17 'D:\jdk17\bin\java.exe' --java21 'D:\jdk21\bin\java.exe'
 
 # 已解包候选：必须同时指定预期完整提交 SHA；不会回退到本地 jar
-python tools/halo.py verify fabric-26.2 --candidate $dir --sha $sha
+python tools/halo.py verify --headless $headless fabric-26.2 --candidate $dir --sha $sha
 # 仅用于实际包含这两个旧版的候选包；--all 表示整个目标表，不是候选子集
-python tools/halo.py verify fabric-1.21.1 fabric-1.20.1 --candidate $dir --sha $sha --java17 'D:\jdk17\bin\java.exe' --java21 'D:\jdk21\bin\java.exe'
+python tools/halo.py verify --headless $headless fabric-1.21.1 fabric-1.20.1 --candidate $dir --sha $sha --java17 'D:\jdk17\bin\java.exe' --java21 'D:\jdk21\bin\java.exe'
 
 # 旧版：按目标读取旧配置，并增加 Iris 关闭、开启两种检查
-python tools/halo.py verify fabric-1.21.1 fabric-1.20.1 --candidate $dir --sha $sha `
+python tools/halo.py verify --headless $headless fabric-1.21.1 fabric-1.20.1 --candidate $dir --sha $sha `
   --java17 'D:\jdk17\bin\java.exe' --java21 'D:\jdk21\bin\java.exe' --baseline 'D:\halo-baseline' `
   --deps 'D:\halo-graphics' --pack 'D:\shaderpacks\pack.zip'
 
 # 只给指定现代目标加光影对照，各目标使用独立的 Iris / Sodium 目录
-python tools/halo.py verify fabric-26.2 fabric-26.1.2 --mode bare --graphics-for fabric-26.2 `
+python tools/halo.py verify --headless $headless fabric-26.2 fabric-26.1.2 --mode bare --graphics-for fabric-26.2 `
   --deps 'D:\halo-graphics' --pack 'D:\shaderpacks\pack.zip'
 ```
 
 - **准备**：先为对应目标准备 Loom 缓存、游戏资源和 UI 依赖。26.x 自动调用 `prepareHaloProduction` 创建独立测试模组；`--offline` 限制 Gradle 离线解析，`--prepared` 复用刚准备的驱动，修改测试代码后不要用此选项。旧版使用本地 intermediary 映射和 `javac` 构建探针。缺少原版依赖时，可用 `--libraries '<启动器的 libraries 目录>'` 补充，仍校验 Mojang SHA-1。旧版游戏 JVM 分别用 `--java17`、`--java21` 指定，不影响 PATH 上的 JDK 25 编译器。
-- **UI 依赖**：需要与目标表匹配的 Mod Menu、KotlinMCUI 和后端。26.2 使用 Core 和后端 1.0.0-alpha.35.1。先用 `./gradlew -PhaloTarget=fabric-26.2 -PwithHaloUi prepareHaloProduction downloadAssets` 缓存完整依赖，再不带 `-PwithHaloUi` 运行 `prepareHaloProduction` 生成本体基线（`halo.py verify` 未加 `--prepared` 时会自动执行）。仅 `full` 使用 Loader 0.19.5 和 Fabric Language Kotlin 1.14.1+kotlin.2.4.20，并检查 Core 注册表中恰有一个光环配置页。旧版用 `./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.21.1 -PwithHaloUi build downloadAssets`；另需准备下文列出的生产运行时。缺失或损坏的依赖不算测试通过。
-- **范围**：默认只选 26.2；多个目标以空格分隔，或用 `--all`。可重复指定 `--mode bare`、`--mode menu`、`--mode full`；未指定时运行默认组合，无 UI 目标只跑本体。旧版可另选 `--mode direct` 关闭信标缓存；不适用于 26.x。
+- **依赖**：全部目标都需要根 `gradle.properties` 锁定的 KotlinMCUI Core、Loader 和 Fabric Language Kotlin。图形用例用目标表里的游戏后端与 Mod Menu；用 `./gradlew -PhaloTarget=fabric-26.2 -PwithHaloUi prepareHaloProduction downloadAssets` 缓存依赖。旧版用 `./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi build downloadAssets`。其余用例用 `--headless <绝对路径>` 指定可信的 Fabric Headless 后端（非组合包）。缺少该包时报 BLOCKED，不以旧版后端、空壳或缺失依赖的启动结果替代。
+- **范围**：默认选 26.2，可列多个目标或 `--all`。默认跑 `bare`、`menu`，有已登记游戏内后端时加跑 `full`。Headless 未发布时可以单独指定 `--mode full`。旧版还可用 `--mode direct` 关闭信标缓存。不同用例不会同时安装两种后端。
 - **光影**：`--iris-off` 增加关闭光影的 Iris 对照，`--pack` 自动包含本体和关闭光影两组对照，可传多个 zip。默认对所有选中目标生效；可重复用 `--graphics-for` 限定。将自己信任的 Iris 和 Sodium jar 放在 `<deps>/fabric-26.2/` 等对应目录。单目标也接受直接放在 `<deps>`。旧版探针分别在第一、第三人称截图时查询 Iris API，光影回退算失败。旧版开启光影时使用共享的光影颜色检查，调色使阈值未通过时标作 REVIEW；原版和关闭光影的 Iris 对照仍须满足底座、光柱和内环检查。Sodium 会提亮铁块，只有关闭光影的 Iris 对照允许额外按底座两侧的中性灰覆盖和原有暗纹识别；白色背景、缺半侧不算。Iris 只在测试实例中由探针反射查询。
 - **旧配置回归**：统一命令的 `--baseline <目录>` 下按目标建子目录，如 `fabric-1.20.1/`。各放入对应游戏旧版在同一测试场景生成的 `blue-archive-halo-config.json` 和 `blue-archive-halo-beacon-cache.json`；不要使用玩家实例。按目标复制到临时实例，检查载入、保存及两个 JSON 的内容，记录原件哈希。不能和 26.x 或 `--mode direct` 混用。
 - **证据**：`build/production-test/matrix/<时间戳>/report.html` 汇总每个目标、配置、截图和日志，点击表格跳转；`results.json` 记录机器可读结果和被测文件 SHA-256。退出码 0 = 全通过，1 = 有失败、阻塞或缺项，2 = 仅有待复核项及通过项。矩阵中“—”表示没有该项证据。保留原始实例，勿将测试模组、光影或其他第三方资源打包发布。
 
 | 组合 | 26.x | 1.21.1、1.20.1 |
 | --- | --- | --- |
-| 本体（bare / vanilla） | GameTest 进入世界，校验渲染管线、信标与玩家截图 | 客户端探针进入世界，校验信标与玩家截图 |
-| 仅 Mod Menu（menu） | 正常客户端在标题界面确认配置工厂不返回页面 | 在游戏内验证入口不可用，同时检查光环 |
+| Headless（bare / vanilla） | GameTest 进入世界，校验渲染管线、信标与玩家截图 | 客户端探针进入世界，校验信标与玩家截图 |
+| Headless + Mod Menu（menu） | 正常客户端在标题界面确认配置工厂不返回页面 | 在游戏内验证入口不可用，同时检查光环 |
 | 完整 UI（full） | 正常客户端在标题界面打开配置页、检查 HUD 隐藏、截图、关闭并验证 HUD 恢复 | 游戏内打开、截图、关闭，验证 HUD 恢复和光环 |
-| 光影 | 另起不带 UI 的 GameTest，验证实际光影开关与颜色覆盖 | 暂未接入 |
+| 光影 | 用 Headless 和 GameTest 验证实际光影开关与颜色覆盖 | 用 Headless 和旧版探针验证 |
 
 完整 UI 用例在配置页打开一段时间后检查 HUD 是否保持隐藏，并对比测试配置文件的修改时间：打开时不应提前写盘，关闭后必须保存并恢复先前的 HUD 状态。26.x 在自己的临时 `options.txt` 里跳过首次无障碍引导，不修改玩家的设置。探针在原版关闭方法返回后再判定结果；即使客户端退出码是 0，若缺少完成标记也不通过。
 
@@ -133,7 +134,7 @@ python tools/halo.py verify fabric-26.2 fabric-26.1.2 --mode bare --graphics-for
 
 ## 候选包渲染检查（Windows x64，Fabric 26.x）
 
-这是针对 **实际发布 jar** 的自动测试，独立于 Loom 的开发客户端。用 Fabric 安装器清单、Mojang 原版客户端和依赖库启动 KnotClient，`fabric.development=false`。候选 jar、Fabric API 和 Fabric Language Kotlin 从新实例的 `mods` 加载。另有两个专用于自动化的 jar（Fabric Client GameTest API 和本项目的测试驱动），不随产品发布。它并非玩家启动器登录测试；不读取账号、令牌、旧实例或存档。离线测试中用户属性和 Realms 请求可能报认证错误，不作为渲染结论。
+这是针对 **实际发布 jar** 的自动测试，独立于 Loom 的开发客户端。用 Fabric 安装器清单、Mojang 原版客户端和依赖库启动 KnotClient，`fabric.development=false`。候选 jar、Fabric API、Fabric Language Kotlin、Core 和 Headless 从新实例的 `mods` 加载。另有两个专用于自动化的 jar（Fabric Client GameTest API 和本项目的测试驱动），不随产品发布。它并非玩家启动器登录测试；不读取账号、令牌、旧实例或存档。离线测试中用户属性和 Realms 请求可能报认证错误，不作为渲染结论。
 
 **准备**：需要 JDK 25、Python 3.12、`tools/requirements-release.txt`、可用的 GPU 和本机已经准备好的 Gradle/Loom 缓存。按[发布说明](release.md)取得候选目录、对应提交 SHA 和同版本源码。每个目标先执行 `prepareHaloProduction`；若缺少游戏资源，另跑同目标的 `downloadAssets`。工具仅使用本地依赖，不会自动下载安装光影或修改现有实例。
 
@@ -144,21 +145,21 @@ $sha = git rev-parse HEAD  # 如测试之前的候选，明确传入当时审核
 $dir = "build/candidate-$sha"
 .\gradlew.bat "-PhaloTarget=$target" prepareHaloProduction
 if ($LASTEXITCODE) { throw '准备失败' }
-python -B tools/halo_production.py $dir --sha $sha --target $target
+python -B tools/halo_production.py --headless $headless $dir --sha $sha --target $target
 ```
 
 **光影矩阵**：把来自可信来源、与游戏版本对应的 Iris、Sodium 两个 Fabric jar 放在专用文件夹（默认 `build/production-test/deps`，也可传 `--deps`）。按模组 ID 识别，重复或缺失不运行光影检查。以下示例只读已有 zip，按实际路径调整：
 
 ```powershell
 $packs = 'D:\path\to\shaderpacks'
-python -B tools/halo_production.py $dir --sha $sha --target $target `
+python -B tools/halo_production.py --headless $headless $dir --sha $sha --target $target `
   --pack "$packs\ComplementaryReimagined_r5.5.1.zip" `
   --pack "$packs\BSL_v10.0.zip" `
   --pack "$packs\photon_v1.2a.zip"
 ```
 
 - 不传光影参数只跑纯 Fabric。只传 `--iris-off` 增加有 Iris 但关闭光影的对照组。传入任意 `--pack` 会先运行两个对照组，再为每个 zip 启动独立实例。只复制 zip，使用默认预设，不继承玩家的同名配置。请在可用图形桌面上依次运行；客户端可能显示窗口，测试不向用户桌面注入键鼠。
-- 每个实例限定一个待测光影包；在游戏内校验开发模式已关、候选 jar 来源和 SHA-256、可选 UI 未加载、Iris 和 Sodium 装载组合、Iris 实际光影开关。光影回退、缺少完成标记、截图不齐或异常退出不能通过。若确认已开光影但调色导致阈值未通过，标作 REVIEW 而非直接定性为渲染错误。
+- 每个实例限定一个待测光影包；在游戏内校验开发模式已关、候选 jar 来源和 SHA-256、已加载 Core 和 Headless，未加载 Mod Menu、Iris 和 Sodium 装载组合、Iris 实际光影开关。光影回退、缺少完成标记、截图不齐或异常退出不能通过。若确认已开光影但调色导致阈值未通过，标作 REVIEW 而非直接定性为渲染错误。
 - 输出在 `build/production-test/<目标>/<时间戳>/`。打开 `report.html` 并排查看每组两张截图，原始计数见各实例 `run.log` 的 `HALOTEST PIXELS`。退出码 0 表示自动检查通过，1 表示失败或缺少前提（BLOCKED），2 表示需复核。可用 `python -B tools/halo_report.py <时间戳目录>` 重新生成页面。不要把整个实例或第三方 jar、光影包上传到 Release。
 - 将首轮人工认可的截图连同 `case.json` 保留作基准，后续只对比同版本、同光影及预设，不直接对比不同光影的 RGB。当前阈值只验证品红外环和第三人称黄色玩家环，不保证渐变、遮挡、运动和远距离正确。
 
@@ -187,19 +188,19 @@ python -B tools/halo_production.py $dir --sha $sha --target $target `
 
 ## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅文件配置
 
-使用 Java 21 和本地 Loom 缓存，不加 `-PwithHaloUi`。默认跑 `bare`：探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。发布 `renderOnly` Alpha 前对候选包执行下方包含光影的命令。
+使用 Java 21 和本地 Loom 缓存。准备兼容的 Headless 后端后，探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。
 
 ```powershell
 # $dir 和 $sha 对应同一次候选运行；实际测试前须准备资源和光影依赖
-python tools/halo.py verify fabric-1.21.4 --candidate $dir --sha $sha --mode bare --mode direct `
+python tools/halo.py verify --headless $headless fabric-1.21.4 --candidate $dir --sha $sha --mode bare --mode direct `
   --java21 'D:\jdk21\bin\java.exe' --deps 'D:\halo-graphics' --pack 'D:\shaderpacks\pack.zip'
 
 python tools/halo.py build fabric-1.21.5
 .\gradlew.bat -p builds/fabric-legacy -PhaloTarget=fabric-1.21.5 downloadAssets
-python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:\jdk21\bin\java.exe'
+python tools/halo.py verify --headless $headless fabric-1.21.5 --mode bare --mode direct --java21 'D:\jdk21\bin\java.exe'
 ```
 
-`bare` 用默认测试配置覆盖缓存绘制；`direct` 同样不装 UI，但只在独立测试目录里将 `special.clientCache` 设为 `false`，覆盖原版方块实体渲染入口。两者都检查玩家和信标截图。移植时建议同时跑两种，不能只凭缓存路径通过就认定原版入口也正常。不要与旧配置回归的 `--baseline` 合用。
+`bare` 用默认测试配置覆盖缓存绘制；`direct` 同样用 Headless，但只在独立测试目录里将 `special.clientCache` 设为 `false`，覆盖原版方块实体渲染入口。两者都检查玩家和信标截图。移植时建议同时跑两种，不能只凭缓存路径通过就认定原版入口也正常。不要与旧配置回归的 `--baseline` 合用。
 
 探针发出建造指令后，会先检查客户端中的信标方块实体、原版光柱分段、信标所在区块及地形上传状态，首次就绪后仅在测试实例中重建一次地形（`HALOPROBE TERRAIN REBUILD`），再等连续就绪后截图。日志中的 `HALOPROBE WAIT` 表示场景仍在准备，`HALOPROBE SCENE READY` 之后才进入成像检查。等待有时限，不会反复截图直到像素达标。超时与缺环都按失败处理。
 
@@ -211,18 +212,18 @@ python tools/halo.py verify fabric-1.21.5 --mode bare --mode direct --java21 'D:
 
 旧版探针按目标表的 Yarn 版本取 Loom 的 intermediary jar，从已核对 SHA-1 的客户端读取存档数据版本。Fabric 安装清单和游戏清单中同名的普通依赖只使用 Fabric 提供的版本，避免同时加载两份 ASM；带分类器的原生库仍需保留。
 
-## Fabric 1.20.1 / 1.21.1：可选 UI 生产环境验证
+## Fabric 1.20.1 / 1.21.1：生产环境验证
 
 在仓库根目录运行验证器，传入目标对应的 remap jar（非 sources/dev）。它只从本机缓存加载，使用独立世界与测试配置，**不需要用户存档或账号**。不要把生成的实例、测试模组或第三方库用于发布。
 
-1. 需要 Windows x64、Python 3.11+、PATH 中的 JDK 21+ 编译器和本地 Loom 缓存（先在 `builds/fabric-legacy` 对应目标构建并用 `-PwithHaloUi` 准备运行时，准备游戏资源）。`--java` 指定游戏 JVM，例如 1.20.1 用 Java 17，1.21.1 用 Java 21。
-2. 默认验证 `bare`（本体与通用前置）、`menu`（另装 Mod Menu，无配置页）、`full`（装齐 UI，创建并打开页面）。可重复传 `--mode` 只跑指定组合。`bare` 和 `menu` 使用 Fabric Loader 0.19.3 和 Fabric Language Kotlin 1.13.12+kotlin.2.4.0。1.21.1 的 `full` 保留相同运行环境及 Core alpha.32 / 后端 alpha.18。1.20.1 的 `full` 使用 Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 和 Core 与后端 alpha.35.1，另检查新注册表中恰有一个光环入口。版本取自 `gradle/targets.json` 和根 `gradle.properties`，与构建共用。
+1. 使用 Windows x64、Python 3.12、PATH 中的 JDK 25 和本地 Loom 缓存。按上文准备游戏资源和对应后端。`--java` 指定游戏 JVM，例如 1.20.1 用 Java 17，1.21.1 用 Java 21。
+2. 默认用例规则同上。检查 Core 注册表中恰有一个 Halo 入口、Mod Menu 工厂返回值与宿主能力一致。只有游戏内后端才应创建游戏屏幕。
 3. 在缓存缺少原版库时可指定 `--libraries` 指向启动器的 libraries 目录，按 Mojang SHA-1 校验。非默认 Gradle 缓存用 `--cache` 指向 caches 目录。
-4. 默认使用仓库内的固定测试配置。用 `--baseline` 指向旧版**相同测试场景**保存了配置和信标缓存两个 JSON 的 config 目录，可追加读取与保存兼容检查。仅复制测试文件，对比 JSON 内容，不改写基准。
+4. 默认使用仓库内的固定测试配置。用 `--baseline` 指向旧版**相同测试场景**保存了配置和信标缓存两个 JSON 的 config 目录，可追加读取与保存兼容检查。仅复制测试文件，对比 JSON 内容（忽略旧配置的 special.bonus，保存后不得再出现），不改写基准。
 
 ```powershell
-$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.18+1.21.1+fabric.jar'
-python -B tools/legacy_production.py 1.21.1 $jar --java "$env:JAVA_HOME/bin/java.exe"
+$jar = 'build/targets/fabric-1.21.1/libs/blue-archive-halo-2.0.0-alpha.19+1.21.1+fabric.jar'
+python -B tools/legacy_production.py --headless $headless 1.21.1 $jar --java "$env:JAVA_HOME/bin/java.exe"
 ```
 
 报告位于 `build/production-test/legacy-<版本>/<时间戳>/report.html`。测试驱动使用 Fabric 的 intermediary 名称、客户端 tick 和原版截图 API，不向桌面发送键鼠。它校验加载来源、光环颜色覆盖和 Mod Menu 工厂开关；`full` 还会核对 HUD 隐藏、关闭恢复和配置保存时机。此检查不等于验证过每个控件，仍需看配置页截图。旧版光影通过上面的统一命令验证；不包含非 Fabric 加载器。
@@ -230,4 +231,4 @@ python -B tools/legacy_production.py 1.21.1 $jar --java "$env:JAVA_HOME/bin/java
 ## 编译和几何检查之外
 
 - 每个加载器仍需构建并在游戏里验证 Mixin、渲染管线和深度。用同一份配置和存档，固定时间、视角、视距，分别检查玩家光环、染色信标及子环、缓存开关和远近切换。先看原版，再看光影下的渐变和遮挡。
-- 每个目标的安装组合：只装必需依赖时确认渲染和配置读取；只加 Mod Menu 时不应出现无效的配置按钮；装齐 UI 后从两处进入配置页，编辑、保存、重启，再移除 UI 验证配置仍能读取。
+- 各目标验证 Headless 渲染、文件配置和 Headless + Mod Menu 下不创建游戏页面。图形后端从两处进入同一配置页，编辑、保存、重启；再切换为 Headless 检查旧配置。缺少任一后端必须说明未测范围。

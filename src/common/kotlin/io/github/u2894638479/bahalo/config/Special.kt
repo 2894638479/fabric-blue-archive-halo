@@ -9,7 +9,6 @@ class Special {
     var clientCache = true
     var combineBeacon = false
     var combineRadius = 1.0
-    var bonus = false
     var extraFarPlane = 0.0
     var lodPrecision = 100.0
     var columnSides = 3

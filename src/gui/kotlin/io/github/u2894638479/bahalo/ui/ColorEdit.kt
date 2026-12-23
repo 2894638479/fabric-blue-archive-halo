@@ -1,5 +1,7 @@
 package io.github.u2894638479.bahalo.ui
 
+import io.github.u2894638479.kotlinmcui.widget.Editors
+import io.github.u2894638479.kotlinmcui.scroll.Scroller
 import io.github.u2894638479.kotlinmcui.context.DslContext
 import io.github.u2894638479.kotlinmcui.context.scaled
 import io.github.u2894638479.kotlinmcui.dsl.decorator.clickable
@@ -58,7 +60,7 @@ fun ColorEdit(
     }.editBoxBackground().clickable {  }
     Row {
         Spacer(Modifier.weight(Double.MAX_VALUE)) {}
-        ColorModeButton(mode)
+        Editors.EnumButton(mode, "mode", id = "colorMode")
     }
     when(mode.value) {
         Mode.RGBAHSV_SLIDER -> {

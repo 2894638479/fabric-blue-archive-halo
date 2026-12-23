@@ -3,7 +3,7 @@
 	"id": "blue-archive-halo",
 	"version": "${version}",
 	"name": "Blue Archive Halo",
-	"description": "仿碧蓝档案光环。支持多数光影，图形配置需另装 Mod Menu、KotlinMCUI 和对应后端",
+	"description": "仿碧蓝档案光环。需要 KotlinMCUI；游戏内配置请使用对应的图形后端与 Mod Menu。",
 	"authors": [
 		"2894638479"
 	],
@@ -38,15 +38,11 @@
 		"minecraft": "${minecraft_version}",
 		"java": ">=${min_java}",
 		"fabric-api": "*",
-		"fabric-language-kotlin": ">=${fabric_kotlin_version}"
-	},
-	"breaks": {
-		"kotlinmcui": "<${kotlinmcui_version}"
+		"fabric-language-kotlin": ">=${fabric_kotlin_version}",
+		"kotlinmcui": "${kotlinmcui_version}"
 	},
 	"suggests": {
 		"modmenu": "*",
-		"kotlinmcui": "^${kotlinmcui_version}",
-		"kotlinmcuibackend": "*",
 		"bigbeacons": "*",
 		"better_beacons": "*"
 	}

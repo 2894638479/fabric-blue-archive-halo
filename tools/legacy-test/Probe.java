@@ -32,7 +32,7 @@ public final class Probe implements ClientModInitializer {
     private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
     private int ticks, delay, readyTicks;
     private String waitingFor;
-    private boolean originalHudHidden, checkNewUi, terrainRebuilt;
+    private boolean originalHudHidden, terrainRebuilt;
     private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
     private Step step = Step.WORLD;
 
@@ -63,9 +63,8 @@ public final class Probe implements ClientModInitializer {
 
     private void verifyMods() throws Exception {
         var loader = FabricLoader.getInstance();
-        boolean ui = mode.equals("full");
         if (loader.isDevelopmentEnvironment() || loader.isModLoaded("modmenu") == mode.equals("bare")
-                || loader.isModLoaded("kotlinmcui") != ui || loader.isModLoaded("kotlinmcuibackend") != ui)
+                || !loader.isModLoaded("kotlinmcui") || !loader.isModLoaded("kotlinmcuibackend"))
             throw new AssertionError("Wrong UI dependencies");
         boolean iris = !graphics.equals("none");
         if (loader.isModLoaded("iris") != iris || loader.isModLoaded("sodium") != iris)
@@ -73,9 +72,7 @@ public final class Probe implements ClientModInitializer {
         var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
         if (paths.size() != 1 || !Files.isSameFile(paths.get(0), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Unexpected mod origin " + paths);
-        checkNewUi = ui && loader.getModContainer("minecraft").orElseThrow().getMetadata()
-                .getVersion().getFriendlyString().equals("1.20.1");
-        if (checkNewUi) verifyRegistry();
+        verifyRegistry();
     }
 
     // Opening a screen from Mod Menu alone cannot prove Core discovered the new client registry.

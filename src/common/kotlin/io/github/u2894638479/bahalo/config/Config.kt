@@ -54,8 +54,8 @@ class Config {
     }
 
     fun check() = apply {
-        levels.check(special.bonus)
-        players.check(special.bonus)
+        levels.check()
+        players.check()
     }
 
     val special = Special()

@@ -14,11 +14,11 @@ if (providers.gradleProperty('publishTag').isPresent()) {
 
 def common = new Properties()
 new File(root, 'gradle.properties').withInputStream { common.load(it) }
-def hasGui = target.uiAdapter != null
+// All targets compile the same UI. Only a game launch needs a concrete host.
 def withGui = providers.gradleProperty('withHaloUi').isPresent()
-def uiVersion = hasGui ? common["kotlinmcui_${target.uiCore ?: target.uiAdapter}".toString()] : ''
-if ((hasGui && !uiVersion) || (!hasGui && withGui)) {
-    throw new GradleException("No compatible GUI configured for ${nameKey}")
+def headless = providers.gradleProperty('haloHeadless').orNull
+if (withGui && (!target.backend || headless)) {
+    throw new GradleException("Select one host: -PwithHaloUi requires a pinned game backend for ${nameKey} and no Headless jar")
 }
 
 ext.haloAdapter = target.adapter
@@ -46,15 +46,13 @@ loom {
     accessWidenerPath = new File(adapter, 'main/resources/bahalo.accesswidener')
 }
 
-if (hasGui) {
-    repositories {
-        maven { url "https://maven.terraformersmc.com" }
-        exclusiveContent {
-            forRepository { maven { url "https://jitpack.io" } }
-            filter {
-                includeModule("com.github.2894638479", "KotlinMCUI")
-                includeModule("com.github.2894638479", "KotlinMCUI-backend")
-            }
+repositories {
+    maven { url "https://maven.terraformersmc.com" }
+    exclusiveContent {
+        forRepository { maven { url "https://jitpack.io" } }
+        filter {
+            includeModule("com.github.2894638479", "KotlinMCUI")
+            includeModule("com.github.2894638479", "KotlinMCUI-backend")
         }
     }
 }
@@ -62,25 +60,21 @@ if (hasGui) {
 def modDep = modern ? 'implementation' : 'modImplementation'
 def apiDep = modern ? 'compileOnly' : 'modCompileOnly'
 def runtimeDep = modern ? 'runtimeOnly' : 'modLocalRuntime'
-def loaderVersion = withGui && target.uiLoader ? target.uiLoader : project.loader_version
-def kotlinVersion = withGui && target.uiFabricKotlin ? target.uiFabricKotlin : common.fabric_kotlin_version
 dependencies {
     minecraft "com.mojang:minecraft:${target.minecraft}"
     if (!modern) mappings "net.fabricmc:yarn:${target.yarn}:v2"
-    add(modDep, "net.fabricmc:fabric-loader:${loaderVersion}")
+    add(modDep, "net.fabricmc:fabric-loader:${common.loader_version}")
     add(modDep, "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}")
-    add(modDep, "net.fabricmc:fabric-language-kotlin:${kotlinVersion}")
+    add(modDep, "net.fabricmc:fabric-language-kotlin:${common.fabric_kotlin_version}")
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
-    if (hasGui) {
-        def menu = "com.terraformersmc:modmenu:${target.modMenu}"
-        def ui = "com.github.2894638479:KotlinMCUI:v${uiVersion}"
-        add(apiDep, menu)
-        add(apiDep, ui)
-        if (withGui) {
-            add(runtimeDep, menu)
-            add(runtimeDep, ui)
-            add(runtimeDep, "com.github.2894638479:KotlinMCUI-backend:v${target.backend}-${target.loader}-${target.minecraft}")
-        }
+    def menu = "com.terraformersmc:modmenu:${target.modMenu}"
+    add(apiDep, menu)
+    add(modDep, "com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}")
+    if (withGui) {
+        add(runtimeDep, menu)
+        add(runtimeDep, "com.github.2894638479:KotlinMCUI-backend:v${target.backend}-${target.loader}-${target.minecraft}")
+    } else if (headless) {
+        add(runtimeDep, files(file(headless)))
     }
 }
 
@@ -89,10 +83,10 @@ sourceSets {
     client.java.setSrcDirs([new File(family, 'java'), new File(adapter, 'client/java')])
     client.kotlin.setSrcDirs([new File(src, 'core/kotlin'), new File(src, 'common/kotlin'),
                               new File(family, 'kotlin'), new File(adapter, 'client/kotlin')])
-    // Copy tasks can retain a previous adapter's registry when a target changes UI.
-    // Give each registry format its own output, including the no-UI variant.
-    client.output.resourcesDir = layout.buildDirectory.dir("resources/client-${target.uiAdapter ?: 'headless'}").get().asFile
-    client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources')])
+    client.kotlin.srcDir new File(src, 'gui/kotlin')
+    client.output.resourcesDir = layout.buildDirectory.dir('resources/client-ui').get().asFile
+    client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources'),
+                                 new File(src, 'gui/resources')])
     if (!modern) {
         def profiles = new groovy.json.JsonSlurper().parse(new File(family.parentFile, 'hooks.json'))
         def parts = profiles[target.renderHook]
@@ -105,11 +99,6 @@ sourceSets {
             client.kotlin.srcDir new File(hooks, 'kotlin')
             client.resources.srcDir new File(hooks, 'resources')
         }
-    }
-    if (hasGui) {
-        def gui = new File(src, "gui-adapters/${target.uiAdapter}")
-        client.kotlin.srcDirs new File(src, 'gui/kotlin'), new File(gui, 'kotlin')
-        client.resources.srcDir new File(gui, 'resources')
     }
     renderCheck {
         kotlin.setSrcDirs([new File(src, 'renderCheck/kotlin'), new File(src, 'core/kotlin/io/github/u2894638479/bahalo/render')])
@@ -125,19 +114,16 @@ sourceSets {
 
 def metadata = [version: project.version.toString(), minecraft_version: target.minecraft,
                 min_loader: project.haloMinLoader, min_java: project.haloJava,
-                fabric_kotlin_version: common.fabric_kotlin_version, kotlinmcui_version: uiVersion]
+                fabric_kotlin_version: common.fabric_kotlin_version, kotlinmcui_version: common.kotlinmcui_version]
 processResources {
     inputs.properties(metadata)
     filesMatching('fabric.mod.json') { expand(metadata) }
-    if (!hasGui) {
-        doLast {
-            def file = new File(destinationDir, 'fabric.mod.json')
-            def mod = new groovy.json.JsonSlurper().parse(file)
-            mod.description = '仿碧蓝档案光环。此版本仅支持配置文件。'
-            mod.entrypoints.remove('modmenu')
-            mod.remove('breaks')
-            ['modmenu', 'kotlinmcui', 'kotlinmcuibackend'].each { mod.suggests.remove(it) }
-            file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod)), 'UTF-8')
+}
+
+tasks.matching { it.name in ['runClient', 'runHaloClientTest'] }.configureEach {
+    doFirst {
+        if (!withGui && (!headless || !file(headless).isFile())) {
+            throw new GradleException('Supply -PhaloHeadless=<absolute jar path> or use -PwithHaloUi for a supported game host')
         }
     }
 }

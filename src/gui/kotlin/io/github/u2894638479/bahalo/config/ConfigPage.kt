@@ -1,6 +1,6 @@
 package io.github.u2894638479.bahalo.config
 
-import io.github.u2894638479.bahalo.ui.inWorld
+import io.github.u2894638479.kotlinmcui.backend.dslUtils
 import io.github.u2894638479.bahalo.ui.myBackground
 import io.github.u2894638479.kotlinmcui.context.DslContext
 import io.github.u2894638479.kotlinmcui.context.scaled
@@ -9,28 +9,28 @@ import io.github.u2894638479.kotlinmcui.dsl.decorator.clickable
 import io.github.u2894638479.kotlinmcui.dsl.decorator.onHovered
 import io.github.u2894638479.kotlinmcui.dsl.ui.*
 import io.github.u2894638479.kotlinmcui.math.Color
-import io.github.u2894638479.bahalo.ui.Scroller
+import io.github.u2894638479.kotlinmcui.scroll.Scroller
 import io.github.u2894638479.kotlinmcui.math.align.Aligner
 import io.github.u2894638479.kotlinmcui.modifier.*
 import io.github.u2894638479.kotlinmcui.prop.getValue
 import io.github.u2894638479.kotlinmcui.prop.setValue
 import io.github.u2894638479.kotlinmcui.text.DslCharStyle
 
-private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
+private fun pages() = mapOf<String, DslFunction>(
     "beaconRings" to {
-        Config.instance.levels.editor(Modifier, Config.instance.special.bonus)
+        Config.instance.levels.editor(Modifier)
         TextAutoFold(Modifier.padding(10.scaled)) {
             translate("bahalo.ui.actbeacon").emit()
         }
     },
     "playerRings" to {
-        Config.instance.players.editor(Modifier, Config.instance.special.bonus)
+        Config.instance.players.editor(Modifier)
         TextAutoFold(Modifier.padding(10.scaled)) {
             translate("bahalo.ui.actplayer").emit()
         }
     },
     "special" to {
-        Config.instance.special.editor(Modifier, hasBonus)
+        Config.instance.special.editor(Modifier)
     },
     "preview" to {
         Row {
@@ -47,9 +47,9 @@ private fun pages(hasBonus: Boolean) = mapOf<String, DslFunction>(
 )
 
 context(ctx: DslContext)
-fun ConfigPage(hasBonus: Boolean) {
+fun ConfigPage() {
     configPageLifecycle()
-    val pages by local { pages(hasBonus).mapKeys { translate("bahalo.page.${it.key}") } }
+    val pages by local { pages().mapKeys { translate("bahalo.page.${it.key}") } }
     val previewPage = pages.entries.last()
     var selected by local { pages.entries.first() }
     Row {
@@ -62,7 +62,7 @@ fun ConfigPage(hasBonus: Boolean) {
                 Row(alignerHorizontal = Aligner.weightedExtend) {
                     Button(Modifier.height(30.scaled).padding(3.scaled).padding(v = padding.scaled)) {
                         TextFlatten { it.key.emit() }
-                    }.clickable(selected != it && !(it == previewPage && !inWorld)) {
+                    }.clickable(selected != it && !(it == previewPage && !dslUtils.isInWorld)) {
                         selected = it }.onHovered { hovered = it }
                     Spacer(Modifier.weight(0.5 - 0.5*size)) {}
                 }

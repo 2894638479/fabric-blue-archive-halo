@@ -18,7 +18,7 @@ if (tag != "v${common.mod_version}" || !releaseDir || event != 'workflow_dispatc
 def targets = new groovy.json.JsonSlurper().parse(new File(repo, 'gradle/targets.json'))
 def spec = targets[target]
 if (!spec || spec.releaseReady != true || !(spec.family in ['fabric-modern', 'fabric-legacy']) ||
-        spec.loader != 'fabric' || target != "fabric-${spec.minecraft}" || !spec.containsKey('uiAdapter') ||
+        spec.loader != 'fabric' || target != "fabric-${spec.minecraft}" || !spec.modMenu || !spec.backend ||
         (spec.family == 'fabric-legacy' && (!(spec.widenerSha256 ==~ /[0-9a-f]{64}/) ||
                 !spec.yarn?.startsWith(spec.minecraft + '+')))) {
     throw new GradleException("Target not enabled for publication: ${target}")
@@ -35,14 +35,8 @@ if (!(store in ['modrinth', 'curseforge']) || !(store in manifest.platforms) ||
         !(manifest.type in ['alpha', 'beta', 'release'])) {
     throw new GradleException('Platform or release type not approved by candidate')
 }
-def renderOnly = spec.uiAdapter == null
-def approved = manifest.containsKey('renderOnly') ? manifest.renderOnly : []
-if (!(approved instanceof List) || approved.contains(target) != renderOnly ||
-        (renderOnly && (spec.family != 'fabric-legacy' || manifest.type != 'alpha' ||
-                !(common.mod_version ==~ /[0-9]+\.[0-9]+\.[0-9]+-alpha(?:\.[0-9]+)*/) ||
-                ['modMenu', 'backend', 'uiCore', 'uiLoader', 'uiFabricKotlin'].any { spec.containsKey(it) })) ||
-        (!renderOnly && !spec.uiAdapter)) {
-    throw new GradleException("Candidate UI mode not approved for ${target}")
+if (manifest.containsKey('renderOnly')) {
+    throw new GradleException('Obsolete JSON-only candidate')
 }
 def binaryName = "${common.archives_base_name}-${project.version}.jar".toString()
 def binary = new File(candidate, binaryName)
@@ -56,7 +50,7 @@ if (!gradle.startParameter.dryRun && (System.getenv('GITHUB_ACTIONS') != 'true' 
         !providers.environmentVariable('STORE_TOKEN').orNull)) {
     throw new GradleException('Store publication requires the authorized Actions job and its token')
 }
-logger.lifecycle("Reviewed file: ${binaryName} (sha256=${record.sha256}, target=${target}, store=${store}, renderOnly=${renderOnly})")
+logger.lifecycle("Reviewed file: ${binaryName} (sha256=${record.sha256}, target=${target}, store=${store})")
 apply plugin: 'me.modmuss50.mod-publish-plugin'
 
 publishMods {
@@ -64,20 +58,15 @@ publishMods {
     version = project.version.toString()
     changelog = new File(candidate, 'changelog.md').getText('UTF-8')
     type = manifest.type == 'alpha' ? ALPHA : manifest.type == 'beta' ? BETA : STABLE
-    displayName = "Blue Archive Halo ${spec.loader}-${manifest.version} (${spec.minecraft})" +
-            (renderOnly ? ' [JSON only]' : '')
+    displayName = "Blue Archive Halo ${spec.loader}-${manifest.version} (${spec.minecraft})"
     modLoaders.add(spec.loader)
 
     if (store == 'modrinth') {
         modrinth {
             accessToken = providers.environmentVariable('STORE_TOKEN')
             projectId = 'rtLQjYeH'
-            if (!renderOnly) {
-                optional('modmenu')
-                optional('kotlinmcui')
-                optional('kotlinmcui-backend')
-            }
-            requires('fabric-api', 'fabric-language-kotlin')
+            optional('modmenu')
+            requires('fabric-api', 'fabric-language-kotlin', 'kotlinmcui')
             minecraftVersions.add(spec.minecraft)
         }
     }
@@ -85,12 +74,8 @@ publishMods {
         curseforge {
             accessToken = providers.environmentVariable('STORE_TOKEN')
             projectId = '1368384'
-            if (!renderOnly) {
-                optional('modmenu')
-                optional('kotlinmcui')
-                optional('kotlinmcui-backend')
-            }
-            requires('fabric-api', 'fabric-language-kotlin')
+            optional('modmenu')
+            requires('fabric-api', 'fabric-language-kotlin', 'kotlinmcui')
             clientRequired = true
             serverRequired = false
             minecraftVersions.add(spec.minecraft)

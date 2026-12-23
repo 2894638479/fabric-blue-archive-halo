@@ -26,6 +26,7 @@ def configure(parser):
     parser.add_argument("--pack", type=Path, action="append", default=[], help="shader zip; adds the Iris control")
     parser.add_argument("--deps", type=Path, default=prod.WORK / "deps", help="trusted Iris/Sodium folder per target")
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
+    parser.add_argument("--headless", type=Path, help="Fabric Headless backend jar for all profiles except full")
     parser.add_argument("--java17", default="java", help="1.20.1 game JVM")
     parser.add_argument("--java21", default="java", help="1.21.x game JVM")
     parser.add_argument("--candidate", type=Path, help="use verified release binaries instead of local builds")
@@ -57,11 +58,11 @@ def plan(args, targets):
     result = {}
     for name in names:
         t = targets[name]
-        modes = args.mode or (["bare", "menu", "full"] if t["uiAdapter"] else ["bare"])
+        modes = args.mode or prod.default_modes(t)
         if "direct" in modes and name in modern:
             raise ValueError("direct mode requires legacy targets")
-        if not t["uiAdapter"] and set(modes) - {"bare", "direct"}:
-            raise ValueError(f"{name} has no GUI")
+        if "full" in modes and not t.get("backend"):
+            raise ValueError(f"{name} has no game backend")
         cases = [(mode, None) for mode in modes]
         if graphics and name in enabled:
             if "bare" not in modes:
@@ -97,17 +98,6 @@ def exit_code(results, expected):
     return 2 if any(r["result"] == "REVIEW" for r in results) else 0
 
 
-def ui_runtime(cache, target, jars, mode):
-    # Only the installed GUI backend requires its newer Loader and Kotlin runtime.
-    loader, kotlin = jars["fabric-loader"], jars["fabric-language-kotlin"]
-    if mode == "full":
-        if target.get("uiLoader"):
-            loader = prod.cached_mod(cache, "net.fabricmc", "fabric-loader", target["uiLoader"])
-        if target.get("uiFabricKotlin"):
-            kotlin = prod.cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", target["uiFabricKotlin"])
-    return loader, kotlin
-
-
 def graphics_dir(args, name):
     path = args.deps / name
     if not path.is_dir() and ((not args.all and len(args.targets) <= 1) or len(set(args.graphics_for)) == 1):
@@ -134,23 +124,21 @@ def modern(args, name, target, cases, binary, sha, folder):
                          ("fabric-language-kotlin", props["fabric_kotlin_version"])]:
         if jars[mod].name != f"{mod}-{version}.jar":
             raise ValueError(f"outdated {mod}; rerun without --prepared")
-    runtimes = {}
+    runtime = None
     deps = graphics_dir(args, name)
     folder.mkdir(parents=True)
     for i, (mode, pack) in enumerate(cases, 1):
         leaf = folder / f"{i:02d}-{mode}"
         try:
-            loader, kotlin = ui_runtime(cache, target, jars, mode)
-            if loader not in runtimes:
-                runtimes[loader] = prod.classpath(cache, loader, mc, args.libraries)
-            base = [jars["fabric-api"], kotlin, test_jar]
-            if mode in ("menu", "full"):
-                mods = base + prod.ui_mods(cache, target, props, mode)
-            else:
-                mods = base + [jars["fabric-client-gametest-api-v1"]]
+            mods = [jars["fabric-api"], jars["fabric-language-kotlin"], test_jar]
+            mods.extend(prod.ui_mods(cache, target, props, mode, args.headless))
+            if runtime is None:
+                runtime = prod.classpath(cache, jars["fabric-loader"], mc, args.libraries)
+            if mode not in ("menu", "full"):
+                mods.append(jars["fabric-client-gametest-api-v1"])
             # Keep the existing GameTest profile contract.
             profile = "vanilla" if mode == "bare" else mode
-            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtimes[loader], deps)
+            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtime, deps)
         except (ValueError, OSError, KeyError, zipfile.BadZipFile) as exc:
             evidence(leaf, target, mode, pack, binary, sha, exc)
         report(folder.parent)
@@ -201,7 +189,7 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                 modern(args, name, target, cases, binary, sha, folder)
             else:
                 mc = target["minecraft"]
-                options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name),
+                options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name), headless=args.headless,
                     baseline=args.baseline / name if args.baseline else None,
                     cache=Path.home() / ".gradle/caches", libraries=args.libraries,
                     java=args.java17 if mc == "1.20.1" else args.java21)

@@ -9,14 +9,12 @@ value class BeaconLevelRings(
     val map: MutableMap<Int, MutableList<RingInfo>> = mutableMapOf(),
 ) : Map<Int, MutableList<RingInfo>> by map {
 
-    fun ringNum(level: Int,bonus: Boolean): Int {
-        if(bonus) return max(0,level + 3)
-        return max(0,level + 1)
-    }
+    fun limit(level: Int) = max(0, level + 3)
 
-    fun ringConstraint(level: Int,bonus: Boolean) = object : RingInfo.Constraint {
-        override val radiusRange: ClosedFloatingPointRange<Double>
-            get() = 10.0..(ringNum(level,bonus) * 50 + 100.0)
+    private fun radiusRange(count: Int) = 10.0..(count * 50.0 + 100.0)
+
+    fun ringConstraint(level: Int) = object : RingInfo.Constraint {
+        override val radiusRange = radiusRange(limit(level))
         override val heightRange: ClosedFloatingPointRange<Double>
             get() = 0.0..radiusRange.endInclusive
         override val widthRange: ClosedFloatingPointRange<Double>
@@ -27,26 +25,30 @@ value class BeaconLevelRings(
             get() = 2
     }
 
-    fun check(bonus: Boolean) = apply {
+    fun check() = apply {
         map.keys.removeIf { it <= 0 }
         entries.forEach { (level,list) ->
-            val max = ringNum(level,bonus)
+            val max = limit(level)
             if(list.size > max) list.subList(max,list.size).clear()
         }
     }
 
-    fun defaultRings(level: Int,bonus: Boolean) = MutableList(ringNum(level,bonus)) { index ->
-        val constraint = ringConstraint(level,bonus)
-        val range = constraint.radiusRange
-        val radius = range.start + index * (range.endInclusive - range.start) / ringNum(level,bonus)
-        RingInfo().also {
-            it.radius = radius
-            it.height = constraint.heightRange.endInclusive*0.8
-            it.sampler = ColorSampler.Sample().also { it.height = index + 1 }
-        }
+    // Preserve the original generated beacon, even when more rings can be added.
+    fun defaultRings(level: Int): MutableList<RingInfo> {
+        val count = max(0, level + 1)
+        return MutableList(count) { ring(it, count) }
     }
 
-    override fun get(key: Int) = map[key] ?: defaultRings(key,false).also{
+    fun newRing(level: Int) = ring(limit(level) - 1, limit(level))
+
+    private fun ring(index: Int, count: Int) = RingInfo().apply {
+        val range = radiusRange(count)
+        radius = range.start + index * (range.endInclusive - range.start) / count
+        height = range.endInclusive * 0.8
+        sampler = ColorSampler.Sample().also { it.height = index + 1 }
+    }
+
+    override fun get(key: Int) = map[key] ?: defaultRings(key).also{
         map[key] = it
         Config.save()
     }

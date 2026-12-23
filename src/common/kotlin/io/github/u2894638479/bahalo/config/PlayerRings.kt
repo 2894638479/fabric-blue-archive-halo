@@ -8,7 +8,7 @@ value class PlayerRings(
     val map: MutableMap<String, MutableList<RingInfo>> = mutableMapOf()
 ): Map<String, MutableList<RingInfo>> by map {
 
-    fun ringNum(bonus: Boolean) = if(bonus) 3 else 2
+    val limit get() = 3
 
     fun ringConstraint() = object : RingInfo.Constraint {
         override val radiusRange get() = 0.1..1.0
@@ -18,21 +18,21 @@ value class PlayerRings(
         override val maxSubRingNum get() = 2
     }
 
-    fun check(bonus: Boolean) = apply {
+    fun check() = apply {
         values.forEach { list ->
-            val max = ringNum(bonus)
-            if(list.size > max) list.subList(max,list.size).clear()
+            if (list.size > limit) list.subList(limit, list.size).clear()
         }
     }
 
-    fun defaultRings(bonus: Boolean) = MutableList(ringNum(bonus)) { index ->
+    // Initial appearance is independent of the editor's capacity.
+    fun defaultRings() = MutableList(2) { ring(it, 2) }
+
+    fun newRing() = ring(limit - 1, limit)
+
+    private fun ring(index: Int, count: Int) = RingInfo().apply {
         val range = ringConstraint().radiusRange
-        val radius = range.start + index * (range.endInclusive - range.start) / ringNum(bonus)
-        RingInfo().also {
-            it.radius = radius
-            it.height = 0.68 + 0.02*index
-            it.width = 0.05
-        }
+        radius = range.start + index * (range.endInclusive - range.start) / count
+        height = 0.68 + 0.02 * index
+        width = 0.05
     }
-
 }

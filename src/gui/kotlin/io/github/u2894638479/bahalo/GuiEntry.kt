@@ -1,8 +1,8 @@
 package io.github.u2894638479.bahalo
 
 import io.github.u2894638479.bahalo.config.ConfigPage
+import io.github.u2894638479.kotlinmcui.backend.dslUtils
 import io.github.u2894638479.kotlinmcui.context.DslContext
-import io.github.u2894638479.kotlinmcui.dsl.createScreen
 import io.github.u2894638479.kotlinmcui.entry.DslEntryGui
 import io.github.u2894638479.kotlinmcui.image.ImageHolder
 import io.github.u2894638479.kotlinmcui.image.ImageSource
@@ -13,8 +13,10 @@ object GuiEntry : DslEntryGui {
     override val id = Entry.id
     override val icon = ImageHolder(ImageSource.Resource("$id:icon.png"), 16.px, 16.px)
 
-    fun createScreen(): HaloScreen = createScreen(name) { ConfigPage(false) }.screen as HaloScreen
+    // Mod Menu can register before the game screen factory exists. Ask Core only on open.
+    fun createScreen(): HaloScreen? =
+        dslUtils.screenFactory?.create(name) { ConfigPage() }?.screen as? HaloScreen
 
     context(ctx: DslContext)
-    override fun gui() { ConfigPage(true) }
+    override fun gui() { ConfigPage() }
 }

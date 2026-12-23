@@ -11,7 +11,7 @@ import subprocess
 import zipfile
 
 from halo_production import (ROOT, WORK, cached_mod, classpath, configure_shader, digest, graphics_mods,
-                             quiet_client, ui_mods)
+                             quiet_client, ui_mods, default_modes)
 import halo
 import halo_report
 
@@ -162,6 +162,7 @@ def main():
     p.add_argument("mc", choices=[t["minecraft"] for t in halo.check(ROOT).values()
                                   if t["family"] == "fabric-legacy"])
     p.add_argument("jar", type=Path, help="the remapped release jar")
+    p.add_argument("--headless", type=Path, help="matching Fabric Headless backend jar")
     p.add_argument("--java", default="java", help="absolute path to the game JVM")
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
     p.add_argument("--libraries", type=Path, help="fallback launcher libraries; SHA-1 checked against Mojang")
@@ -182,22 +183,20 @@ def run(args, batch, *, cases=None, expected_sha=None):
     mc, cache = args.mc, args.cache.resolve()
     target = halo.check(ROOT)["fabric-" + mc]
     props = halo.properties(ROOT / "gradle.properties")
-    ui = target["uiAdapter"]
     if cases is None:
-        modes = args.mode or (["bare", "menu", "full"] if ui else ["bare"])
+        modes = args.mode or default_modes(target)
         cases = [(m, None) for m in modes]
     modes = [m for m, _ in cases if m not in ("iris-off", "shader")]
     if args.baseline and "direct" in modes:
         raise ValueError("direct mode cannot override a baseline fixture")
-    if not ui and set(modes) - {"bare", "direct"}:
-        raise ValueError("no GUI configured for this target")
+    if "full" in modes and not target.get("backend"):
+        raise ValueError("no game backend configured for this target")
     if len(set(modes)) != len(modes):
         raise ValueError("duplicate mode")
     batch.mkdir(parents=True)
     print(batch, flush=True)
 
-    base_runtime = (props["loader_version"], props["fabric_kotlin_version"])
-    ui_runtime = (target.get("uiLoader", base_runtime[0]), target.get("uiFabricKotlin", base_runtime[1]))
+    loader_version, kotlin_version = props["loader_version"], props["fabric_kotlin_version"]
     api = cached_mod(cache, "net.fabricmc.fabric-api", "fabric-api", target["fabricApi"])
     libraries = args.libraries.resolve() if args.libraries else None
     mapping = driver = None
@@ -212,7 +211,7 @@ def run(args, batch, *, cases=None, expected_sha=None):
         result = dict(profile=profile, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL",
                       shader=pack.name if pack else None)
         try:
-            loader_version, kotlin_version = ui_runtime if mode == "full" else base_runtime
+            ui = ui_mods(cache, target, props, mode, args.headless)
             result["loader"] = loader_version
             loader = cached_mod(cache, "net.fabricmc", "fabric-loader", loader_version)
             kotlin = cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", kotlin_version)
@@ -220,8 +219,7 @@ def run(args, batch, *, cases=None, expected_sha=None):
             if driver is None:
                 mapping, driver = prepare(batch, cache, target, api, loader)
             runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
-            mods = [args.jar, driver, api, kotlin]
-            mods.extend(ui_mods(cache, target, props, mode))
+            mods = [args.jar, driver, api, kotlin, *ui]
             if graphics != "none":
                 if (pack is not None) != (profile == "shader"):
                     raise ValueError("Shader pack/profile mismatch")
@@ -259,6 +257,8 @@ def run(args, batch, *, cases=None, expected_sha=None):
                         raise ValueError(f"Fixture not saved: {name}")
                     old = json.loads((fixture / name).read_text(encoding="utf-8-sig"))
                     saved = json.loads((folder / "config" / name).read_text(encoding="utf8"))
+                    if name == CONFIG:
+                        old.get("special", {}).pop("bonus", None)
                     if old != saved:
                         raise ValueError(f"Changed fixture: {name}")
                 result["baseline"] = {file: digest(fixture / file) for file in (CONFIG, BEACONS)}

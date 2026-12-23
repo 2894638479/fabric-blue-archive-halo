@@ -5,12 +5,8 @@
     "loader": "fabric",
     "adapter": "26.2",
     "fabricApi": "0.154.2+26.2",
-    "uiAdapter": "alpha34",
-    "uiCore": "alpha35",
     "modMenu": "20.0.1",
     "backend": "1.0.0-alpha.35.1",
-    "uiLoader": "0.19.5",
-    "uiFabricKotlin": "1.14.1+kotlin.2.4.20",
     "releaseReady": true
   },
   "fabric-26.1.2": {
@@ -19,10 +15,8 @@
     "loader": "fabric",
     "adapter": "26.1",
     "fabricApi": "0.155.2+26.1.2",
-    "uiAdapter": "alpha32",
     "modMenu": "18.0.0",
-    "backend": "1.0.0-alpha.19",
-    "releaseReady": true
+    "releaseReady": false
   },
   "fabric-26.1": {
     "family": "fabric-modern",
@@ -30,10 +24,8 @@
     "loader": "fabric",
     "adapter": "26.1",
     "fabricApi": "0.145.1+26.1",
-    "uiAdapter": "alpha32",
     "modMenu": "18.0.0",
-    "backend": "1.0.0-alpha.18",
-    "releaseReady": true
+    "releaseReady": false
   },
   "fabric-1.21.11": {
     "family": "fabric-legacy",
@@ -43,7 +35,7 @@
     "renderHook": "queued-setup",
     "yarn": "1.21.11+build.4",
     "fabricApi": "0.141.1+1.21.11",
-    "uiAdapter": null,
+    "modMenu": "17.0.1",
     "releaseReady": false,
     "widenerSha256": "0a7214c3a9138b9d72c26376022adbc7370bd7b5605a140a0db8681b0e58750f"
   },
@@ -55,7 +47,7 @@
     "renderHook": "queued",
     "yarn": "1.21.10+build.2",
     "fabricApi": "0.136.0+1.21.10",
-    "uiAdapter": null,
+    "modMenu": "16.0.1",
     "releaseReady": false,
     "widenerSha256": "35983a20a5051942f9a48b13c410c5f57b81c985072e0c1895adc492d6f757fe"
   },
@@ -67,7 +59,7 @@
     "renderHook": "queued",
     "yarn": "1.21.9+build.1",
     "fabricApi": "0.134.0+1.21.9",
-    "uiAdapter": null,
+    "modMenu": "16.0.1",
     "releaseReady": false,
     "widenerSha256": "e5806769e74ba57ccf414aa3fdad3946eecbf00375417b7ace189dc9a920d7d7"
   },
@@ -79,7 +71,7 @@
     "renderHook": "pipeline-fog",
     "yarn": "1.21.8+build.1",
     "fabricApi": "0.130.0+1.21.8",
-    "uiAdapter": null,
+    "modMenu": "15.0.2",
     "releaseReady": false,
     "widenerSha256": "3d91640a7ab020ea1ce98b87fa6d633d16eb42c1e749b329c102e2d47ef3d5fb"
   },
@@ -91,7 +83,7 @@
     "renderHook": "pipeline-fog",
     "yarn": "1.21.7+build.8",
     "fabricApi": "0.129.0+1.21.7",
-    "uiAdapter": null,
+    "modMenu": "15.0.2",
     "releaseReady": false,
     "widenerSha256": "fd8cc5462ec41c1e35696c0da82f020fedb891f89fd87fd4cb656206d2702e71"
   },
@@ -103,7 +95,7 @@
     "renderHook": "pipeline",
     "yarn": "1.21.5+build.1",
     "fabricApi": "0.128.1+1.21.5",
-    "uiAdapter": null,
+    "modMenu": "14.0.2",
     "releaseReady": false,
     "widenerSha256": "29d120c55c2974eaec9c10b1242ddc081d8151786deccf8f1557f8f4a7f9582f"
   },
@@ -115,8 +107,8 @@
     "renderHook": "state",
     "yarn": "1.21.4+build.8",
     "fabricApi": "0.119.3+1.21.4",
-    "uiAdapter": null,
-    "releaseReady": true,
+    "modMenu": "13.0.4",
+    "releaseReady": false,
     "widenerSha256": "f145b25decf1bb7bf30ae84bafe74e5bad50100275625181f563a963c30c471c"
   },
   "fabric-1.21.1": {
@@ -127,10 +119,8 @@
     "renderHook": "entity",
     "yarn": "1.21.1+build.3",
     "fabricApi": "0.116.4+1.21.1",
-    "uiAdapter": "alpha32",
     "modMenu": "11.0.0",
-    "backend": "1.0.0-alpha.18",
-    "releaseReady": true,
+    "releaseReady": false,
     "widenerSha256": "1bca3ad62da97c5b59624e8263204648944970b7bbef052f103ba422e0e78686"
   },
   "fabric-1.20.1": {
@@ -141,12 +131,8 @@
     "renderHook": "entity-120",
     "yarn": "1.20.1+build.10",
     "fabricApi": "0.92.6+1.20.1",
-    "uiAdapter": "alpha34",
-    "uiCore": "alpha35",
     "modMenu": "7.2.2",
     "backend": "1.0.0-alpha.35.1",
-    "uiLoader": "0.19.5",
-    "uiFabricKotlin": "1.14.1+kotlin.2.4.20",
     "releaseReady": true,
     "widenerSha256": "a01fc04d421f5ee6a12883bf79dd2bdd7b16b00a54870ed93accc28cf84f6ab7"
   }

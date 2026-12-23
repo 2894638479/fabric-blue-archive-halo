@@ -43,10 +43,10 @@ class TargetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate source.*RingShare.kt"):
             halo.check(self.root)
 
-    def test_reject_optional_import_in_common(self):
+    def test_reject_gui_import_in_common(self):
         path = self.root / "src/common/kotlin" / halo.PACKAGE / "Leak.kt"
         path.write_text("import io.github.u2894638479.kotlinmcui.dsl.root", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "optional GUI dependency"):
+        with self.assertRaisesRegex(ValueError, "GUI dependency"):
             halo.check(self.root)
 
     def test_wrong_adapter_or_family(self):
@@ -65,7 +65,7 @@ class TargetTests(unittest.TestCase):
         state.write_text("import io.github.u2894638479.kotlinmcui.dsl.root", encoding="utf-8")
         # Only entity targets are allowed to ignore the state hook.
         halo.check_sources(self.root / "src", self.targets["fabric-1.21.1"])
-        with self.assertRaisesRegex(ValueError, "optional GUI dependency"):
+        with self.assertRaisesRegex(ValueError, "GUI dependency"):
             halo.check_sources(self.root / "src", self.targets["fabric-1.21.4"])
         for name in ("fabric-1.21.1", "fabric-26.2"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "renderHook"):
@@ -113,16 +113,20 @@ class TargetTests(unittest.TestCase):
                 halo.check_sources(src, target)
         halo.check_sources(src, self.targets["fabric-1.21.8"])
 
-    def test_headless_has_no_gui_dependencies(self):
-        target = self.targets["fabric-1.21.1"]
-        target["releaseReady"] = False
-        target["uiAdapter"] = None
-        self.write()
-        with self.assertRaisesRegex(ValueError, "without GUI adapter"):
-            halo.check(self.root)
-        del target["backend"], target["modMenu"]
-        self.write()
+    def test_ui_is_always_compiled_but_host_is_only_needed_for_release(self):
+        target = self.targets["fabric-1.21.4"]
+        self.assertFalse(target["releaseReady"])
+        self.assertNotIn("backend", target)
         halo.check(self.root)
+        target["releaseReady"] = True
+        self.write()
+        with self.assertRaisesRegex(ValueError, "release status"):
+            halo.check(self.root)
+        target["releaseReady"] = False
+        del target["modMenu"]
+        self.write()
+        with self.assertRaisesRegex(ValueError, "missing dependency"):
+            halo.check(self.root)
 
     def make_jar(self, declaration=None):
         name = "fabric-26.2"
@@ -134,9 +138,11 @@ class TargetTests(unittest.TestCase):
         depends = dict.fromkeys(["java", "fabricloader", "fabric-api", "fabric-language-kotlin"], "*")
         meta = {"id": "blue-archive-halo", "version": version, "depends": {**depends, "minecraft": "26.2"},
                 "environment": "client", "accessWidener": "bahalo.accesswidener", "mixins": ["blue-archive-halo-client.mixin.json"],
-                "entrypoints": {"modmenu": []}, "breaks": {"kotlinmcui": "<" + halo.ui_version(target, props)},
-                "suggests": dict.fromkeys(["kotlinmcui", "modmenu", "kotlinmcuibackend"], "*")}
-        marker = halo.UI_MARKERS[target["uiAdapter"]]
+                "entrypoints": {key: [{"value": "io.github.u2894638479.bahalo." + cls, "adapter": "kotlin"}]
+                                for key, cls in [("client", "Entry"), ("modmenu", "ModMenuEntry")]},
+                "suggests": {"modmenu": "*"}}
+        meta["depends"]["kotlinmcui"] = props["kotlinmcui_version"]
+        marker = halo.UI_MARKER
         with zipfile.ZipFile(path, "w") as jar:
             jar.writestr("fabric.mod.json", json.dumps(meta))
             jar.writestr("blue-archive-halo-client.mixin.json", '{"package":"mix","client":["Render"]}')
@@ -147,7 +153,7 @@ class TargetTests(unittest.TestCase):
                          "Fabric-Mapping-Namespace: official\r\n\r\n")
             jar.writestr("assets/blue-archive-halo/lang/zh_cn.json", b"")
             if declaration is None:
-                jar.write(self.root / "src/gui-adapters" / target["uiAdapter"] / "resources" / marker, marker)
+                jar.write(self.root / "src/gui/resources" / marker, marker)
             else:
                 jar.writestr(marker, declaration)
         return name, target, path
@@ -159,8 +165,10 @@ class TargetTests(unittest.TestCase):
         with zipfile.ZipFile(path, "a") as jar:
             jar.writestr("mix/Render.class", b"")
         halo.check_jar(self.root, name, target)
-        with self.assertRaisesRegex(ValueError, "wrong GUI adapter"):
-            halo.check_jar(self.root, name, {**target, "uiAdapter": None})
+        with zipfile.ZipFile(path, "a") as jar:
+            jar.writestr(halo.LEGACY_MARKER, "obsolete")
+        with self.assertRaisesRegex(ValueError, "wrong GUI entry"):
+            halo.check_jar(self.root, name, target)
         with zipfile.ZipFile(path, "a") as jar:
             jar.writestr("test/HaloTest.class", b"")
         with self.assertRaisesRegex(ValueError, "contaminated"):

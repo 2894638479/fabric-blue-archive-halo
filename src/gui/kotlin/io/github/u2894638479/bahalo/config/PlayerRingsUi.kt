@@ -13,7 +13,7 @@ import io.github.u2894638479.kotlinmcui.modifier.Modifier
 import io.github.u2894638479.kotlinmcui.modifier.padding
 
 context(ctx: DslContext)
-fun PlayerRings.editor(modifier: Modifier,hasBonus: Boolean) = Column(modifier,id = map.refId) {
+fun PlayerRings.editor(modifier: Modifier) = Column(modifier,id = map.refId) {
     if(!Config.instance.special.enablePlayerHalos) {
         TextFlatten { translate("bahalo.ui.playerHalosDisabled").emit() }
         return@Column
@@ -28,13 +28,12 @@ fun PlayerRings.editor(modifier: Modifier,hasBonus: Boolean) = Column(modifier,i
         val list = roster.edit(name)
         val color = Color(200,100,200,60)
         val title = translate("bahalo.ui.ringsForPlayer", name)
-        val limit = ringNum(hasBonus)
         val bounds = ringConstraint()
         shareButton(title, list, null, limit, bounds, onApplied = { roster.keep(name) }) {
             Config.instance.roster.current(name)
         }
         list.editor(Modifier, { translate("bahalo.ui.playerRing", list.indexOf(it) + 1) },
-            limit, { defaultRings(hasBonus).last() }, color) {
+            limit, { newRing() }, color) {
             val label = translate("bahalo.ui.playerRing", list.indexOf(it) + 1)
             shareButton("$title · $label", list, it, limit, bounds, onApplied = { roster.keep(name) }) {
                 Config.instance.roster.current(name)

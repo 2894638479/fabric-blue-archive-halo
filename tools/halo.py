@@ -14,24 +14,13 @@ import widener
 ROOT = Path(__file__).resolve().parents[1]
 BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy"}
 PACKAGE = "io/github/u2894638479/bahalo"
-GUI_FIELDS = {"modMenu", "backend", "uiCore", "uiLoader", "uiFabricKotlin"}
-UI_MARKERS = {
-    "alpha32": "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui",
-    "alpha34": "META-INF/kotlinmcui/entries",
-}
+UI_MARKER = "META-INF/kotlinmcui/entries"
+LEGACY_MARKER = "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui"
 
 
 def properties(path):
     return dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
                 if "=" in line and not line.startswith("#"))
-
-
-def ui_version(target, props):
-    # Several Core releases may use the same source adapter and registry format.
-    key = target.get("uiCore", target["uiAdapter"])
-    if not isinstance(key, str) or not props.get("kotlinmcui_" + key):
-        raise ValueError(f"unknown GUI Core: {key}")
-    return props["kotlinmcui_" + key]
 
 
 def unique(pairs):
@@ -91,19 +80,16 @@ def check_sources(src, target):
         raise ValueError("legacy renderHook on modern target")
     if not any((root / "resources/blue-archive-halo-client.mixin.json").is_file() for root in roots):
         raise ValueError(f"missing mixin configuration for {target['family']}")
-    gui_roots = []
-    if target["uiAdapter"]:
-        gui = src / "gui-adapters" / target["uiAdapter"]
-        gui_roots = [src / "gui", gui]
-        required += [gui / "kotlin" / PACKAGE / "GuiEntry.kt",
-                     gui / "resources" / UI_MARKERS[target["uiAdapter"]]]
+    gui = src / "gui"
+    required += [gui / "kotlin" / PACKAGE / name for name in ("GuiEntry.kt", "ModMenuEntry.kt")]
+    required.append(gui / "resources" / UI_MARKER)
     for path in required:
         if not path.is_file():
             raise ValueError(f"missing {path}")
     # Check only roots compiled together. Two different MC adapters may intentionally
     # define the same class; neither may shadow a shared source or resource.
     owners = {}
-    for root in roots + gui_roots:
+    for root in roots + [gui]:
         for path in root.rglob("*"):
             if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
                 continue
@@ -116,17 +102,13 @@ def check_sources(src, target):
             body = path.read_text(encoding="utf-8")
             if root == src / "core" and re.search(r"(?m)^\s*import (net\.|com\.mojang\.)", body):
                 raise ValueError(f"game dependency in core: {path}")
-            if root not in gui_roots and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
-                raise ValueError(f"optional GUI dependency outside GUI: {path}")
+            if root != gui and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
+                raise ValueError(f"GUI dependency outside GUI: {path}")
 
 
-def release_enabled(target, *, render_only=False):
-    # No UI is an explicit legacy Alpha opt-in, never an implicit fallback.
-    if render_only:
-        if (target.get("family") != "fabric-legacy" or "uiAdapter" not in target
-                or target["uiAdapter"] is not None or GUI_FIELDS.intersection(target)):
-            return False
-    elif target.get("uiAdapter") not in UI_MARKERS:
+def release_enabled(target):
+    # Never publish a target without a reviewed runtime, even though it compiles.
+    if not target.get("backend") or not target.get("modMenu"):
         return False
     if (target.get("releaseReady") is not True or target.get("family") not in BUILDS
             or target.get("loader") != "fabric"
@@ -142,6 +124,8 @@ def release_enabled(target, *, render_only=False):
 def check(root):
     targets = json.loads((root / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
     props = properties(root / "gradle.properties")
+    if not props.get("kotlinmcui_version"):
+        raise ValueError("missing KotlinMCUI Core pin")
     if not isinstance(targets, dict) or not targets:
         raise ValueError("empty target registry")
     if any(p.is_file() for p in (root / "src/client").rglob("*")):
@@ -161,18 +145,14 @@ def check(root):
         yarn = target.get("yarn")
         if legacy != bool(yarn) or (legacy and not str(yarn).startswith(target["minecraft"] + "+")):
             raise ValueError(f"{name}: wrong mappings for {family}")
-        ui = target["uiAdapter"]
-        required = ["fabricApi"]
-        if ui is not None:
-            if ui not in UI_MARKERS:
-                raise ValueError(f"{name}: unknown GUI adapter")
-            ui_version(target, props)
-            required += ["backend", "modMenu"]
-        elif GUI_FIELDS.intersection(target):
-            raise ValueError(f"{name}: GUI dependencies without GUI adapter")
+        if {"uiAdapter", "uiCore", "uiLoader", "uiFabricKotlin"}.intersection(target):
+            raise ValueError(f"{name}: per-target UI overrides are obsolete")
+        required = ["fabricApi", "modMenu"]
+        if "backend" in target:
+            required.append("backend")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
             raise ValueError(f"{name}: missing dependency")
-        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target, render_only=ui is None)):
+        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target)):
             raise ValueError(f"{name}: invalid release status")
         check_sources(root / "src", target)
     return targets
@@ -202,7 +182,8 @@ def inspect_binary(root, path, version, target):
             raise ValueError(f"wrong mod id/version in {path}")
         if meta["depends"].get("minecraft") != target["minecraft"]:
             raise ValueError(f"wrong Minecraft target in {path}")
-        if set(meta["depends"]) != {"fabricloader", "java", "minecraft", "fabric-api", "fabric-language-kotlin"}:
+        if (set(meta["depends"]) != {"fabricloader", "java", "minecraft", "fabric-api", "fabric-language-kotlin", "kotlinmcui"}
+                or meta["depends"]["kotlinmcui"] != props["kotlinmcui_version"]):
             raise ValueError(f"unexpected required dependencies in {path}")
         if (meta.get("environment") != "client" or meta.get("accessWidener") != "bahalo.accesswidener"
                 or meta.get("mixins") != ["blue-archive-halo-client.mixin.json"]):
@@ -218,27 +199,19 @@ def inspect_binary(root, path, version, target):
                  and "$" not in f}
         if stale:
             raise ValueError(f"undeclared mixin classes in {path}: {sorted(stale)}")
-        ui = target["uiAdapter"]
-        markers = files.intersection(UI_MARKERS.values())
-        if ui and UI_MARKERS[ui] in files:
-            # A correct path alone does not prove Core can discover exactly one client page.
-            entry = PACKAGE.replace("/", ".") + ".GuiEntry"
-            expected = [entry] if ui == "alpha32" else [entry, "client"]
-            lines = jar.read(UI_MARKERS[ui]).decode("utf-8").splitlines()
-            if [line.split() for line in lines if line.strip()] != [expected]:
-                raise ValueError(f"wrong GUI entry declaration in {path}")
-        gui_classes = {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"}
+        package = PACKAGE.replace("/", ".")
+        expected = [[package + ".GuiEntry", "client"]]
+        if (UI_MARKER not in files or LEGACY_MARKER in files or
+                [line.split() for line in jar.read(UI_MARKER).decode("utf-8").splitlines() if line.strip()] != expected):
+            raise ValueError(f"wrong GUI entry declaration in {path}")
         gui_keys = {"modmenu", "kotlinmcui", "kotlinmcuibackend"}
-        if not ui and (any(gui_keys.intersection(meta.get(key, {}))
-                           for key in ("breaks", "conflicts", "recommends"))
-                       or any(name.startswith(f"{PACKAGE}/ui/") and name.endswith(".class") for name in files)):
-            raise ValueError(f"wrong GUI adapter in {path}")
-        if (markers != ({UI_MARKERS[ui]} if ui else set())
-                or ("modmenu" in meta["entrypoints"]) != bool(ui)
-                or files.intersection(gui_classes) != (gui_classes if ui else set())
-                or gui_keys.intersection(meta.get("suggests", {})) != (gui_keys if ui else set())
-                or meta.get("breaks", {}).get("kotlinmcui") != ("<" + ui_version(target, props) if ui else None)):
-            raise ValueError(f"wrong GUI adapter in {path}")
+        for key, name in (("client", "Entry"), ("modmenu", "ModMenuEntry")):
+            if meta.get("entrypoints", {}).get(key) != [{"value": f"{package}.{name}", "adapter": "kotlin"}]:
+                raise ValueError(f"wrong {key} entry in {path}")
+        if (not {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"} <= files
+                or gui_keys.intersection(meta.get("suggests", {})) != {"modmenu"}
+                or any(gui_keys.intersection(meta.get(key, {})) for key in ("breaks", "conflicts", "recommends"))):
+            raise ValueError(f"wrong GUI metadata in {path}")
 
 
 def gradle(root, name, target, task, offline=False):
@@ -282,10 +255,8 @@ def main():
         sys.exit(halo_matrix.verify(args, targets))
     if args.command == "list":
         for name, t in targets.items():
-            status = "build-only"
-            if t["releaseReady"]:
-                status = "release" if t["uiAdapter"] else "alpha-render-only"
-            print(name, t["family"], t["adapter"], t.get("uiCore", t["uiAdapter"]) or "headless", status, sep="\t")
+            status = "release" if t["releaseReady"] else "build-only"
+            print(name, t["family"], t["adapter"], t.get("backend", "pending"), status, sep="\t")
     elif args.command == "check":
         print(f"Checked {len(targets)} targets")
     else:

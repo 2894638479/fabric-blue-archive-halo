@@ -11,13 +11,13 @@ import io.github.u2894638479.kotlinmcui.dsl.translate
 import io.github.u2894638479.kotlinmcui.dsl.ui.*
 import io.github.u2894638479.kotlinmcui.math.Color
 import io.github.u2894638479.kotlinmcui.math.Measure
-import io.github.u2894638479.bahalo.ui.Scroller
+import io.github.u2894638479.kotlinmcui.scroll.Scroller
 import io.github.u2894638479.kotlinmcui.modifier.Modifier
 import io.github.u2894638479.kotlinmcui.modifier.height
 import io.github.u2894638479.kotlinmcui.modifier.width
 import io.github.u2894638479.kotlinmcui.modifier.padding
-import io.github.u2894638479.bahalo.ui.Buttons
-import io.github.u2894638479.bahalo.ui.shareClipboard
+import io.github.u2894638479.kotlinmcui.widget.Presets
+import io.github.u2894638479.kotlinmcui.dsl.root
 import java.math.MathContext
 
 context(ctx: DslContext)
@@ -29,7 +29,7 @@ internal fun shareButton(
     constraint: RingInfo.Constraint,
     onApplied: () -> Unit = {},
     current: () -> List<RingInfo>?
-) = Buttons.Button(translate(if (selected == null) "bahalo.share.group" else "bahalo.share.single")) {
+) = Presets.Button(translate(if (selected == null) "bahalo.share.group" else "bahalo.share.single")) {
     val session = RingShare(list, selected, limit, constraint, current)
     showScreen(title) {
         SharePage(title, session, onApplied)
@@ -42,28 +42,28 @@ private fun Double.display() = toBigDecimal().round(MathContext(6)).stripTrailin
 context(ctx: DslContext)
 private fun SharePage(title: String, session: RingShare, onApplied: () -> Unit) = Column(Modifier.padding(12.scaled)) {
     // Capture the screen context, not clipboard contents. Read only on an explicit paste.
-    val readClipboard = { shareClipboard }
-    val writeClipboard = { code: String -> shareClipboard = code }
+    val readClipboard = { root.rootUtils.clipboard }
+    val writeClipboard = { code: String -> root.rootUtils.clipboard = code }
     val pending = session.preview
     TextAutoFold(Modifier.height(Measure.AUTO_MIN).padding(4.scaled)) { title.emit() }
     // Keep paste in the middle: a double click must never land on the newly shown confirm action.
     Row(Modifier.height(24.scaled)) {
         if (pending == null) {
-            Buttons.Button(translate("bahalo.share.copy"), active = session.count > 0) {
+            Presets.Button(translate("bahalo.share.copy"), active = session.count > 0) {
                 session.copy(writeClipboard)
             }
         } else {
-            Buttons.Button(translate("bahalo.share.confirm")) {
+            Presets.Button(translate("bahalo.share.confirm")) {
                 if (session.confirm()) {
                     onApplied()
                     closeScreen()
                 }
             }
         }
-        Buttons.Button(translate("bahalo.share.paste")) {
+        Presets.Button(translate("bahalo.share.paste")) {
             session.paste(readClipboard)
         }
-        Buttons.Button(translate("bahalo.share.cancel")) { closeScreen() }
+        Presets.Button(translate("bahalo.share.cancel")) { closeScreen() }
     }
     Row {
         val scroller = local { Scroller.empty }

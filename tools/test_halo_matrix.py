@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import halo_matrix as matrix
@@ -22,20 +23,20 @@ class MatrixTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.modern = {"family": "fabric-modern", "uiAdapter": "alpha32", "minecraft": "26.2", "loader": "fabric"}
+        self.modern = {"family": "fabric-modern", "backend": "1.0.0-alpha.35.1", "minecraft": "26.2", "loader": "fabric"}
         self.targets = {"fabric-26.2": self.modern,
                         "fabric-1.21.1": {**self.modern, "family": "fabric-legacy", "minecraft": "1.21.1"}}
 
     def test_plan_is_per_target_and_ensures_control(self):
-        targets = {**self.targets, "fabric-26.1": {**self.modern, "uiAdapter": None}}
+        targets = {**self.targets, "fabric-26.1": {**self.modern, "backend": None}}
         jobs = matrix.plan(options("--all", "--pack", "test.zip", "--graphics-for", "fabric-26.2"), targets)
         self.assertEqual([m for m, _ in jobs["fabric-26.2"]], ["bare", "menu", "full", "iris-off", "shader"])
         self.assertEqual([m for m, _ in jobs["fabric-1.21.1"]], ["bare", "menu", "full"])
-        self.assertEqual(jobs["fabric-26.1"], [("bare", None)])
+        self.assertEqual(jobs["fabric-26.1"], [("bare", None), ("menu", None)])
         cases = matrix.plan(options("--mode", "full", "--iris-off"), self.targets)
         self.assertEqual([m for m, _ in cases["fabric-26.2"]], ["bare", "full", "iris-off"])
 
-    def test_pipeline_target_adapters_and_bare_only_defaults(self):
+    def test_pipeline_target_adapters_and_headless_defaults(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
         buffered = ["fabric-1.21.5", "fabric-1.21.7", "fabric-1.21.8"]
         queued = ["fabric-1.21.9", "fabric-1.21.10"]
@@ -44,11 +45,11 @@ class MatrixTests(unittest.TestCase):
         setup = targets["fabric-1.21.11"]
         self.assertEqual((setup["adapter"], setup["renderHook"]), ("1.21.11", "queued-setup"))
         names = buffered + queued + ["fabric-1.21.11"]
-        self.assertEqual(matrix.plan(options(*names), targets), {n: [("bare", None)] for n in names})
+        self.assertEqual(matrix.plan(options(*names), targets), {n: [("bare", None), ("menu", None)] for n in names})
         for name in names:
             with self.subTest(name=name):
                 self.assertFalse(matrix.halo.release_enabled(targets[name]))
-                with self.assertRaisesRegex(ValueError, "no GUI"):
+                with self.assertRaisesRegex(ValueError, "no game backend"):
                     matrix.plan(options(name, "--mode", "full"), targets)
 
     def test_direct_beacon_probe_is_opt_in_and_legacy_only(self):
@@ -59,25 +60,34 @@ class MatrixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires legacy"):
             matrix.plan(options("fabric-26.2", "--mode", "direct"), targets)
 
-    def test_spi35_pins_only_the_full_runtime(self):
-        jars = {"fabric-loader": Path("base-loader"), "fabric-language-kotlin": Path("base-kotlin")}
+    def test_single_core_and_one_host_per_profile(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
         props = matrix.halo.properties(matrix.halo.ROOT / "gradle.properties")
-        target = targets["fabric-26.2"]
-        with patch.object(prod, "cached_mod", side_effect=lambda _, group, name, version: name + ":" + version) as cache:
-            for mode in ["bare", "menu", "iris-off", "shader"]:
-                self.assertEqual(tuple(jars.values()), matrix.ui_runtime(self.root, target, jars, mode))
-            self.assertEqual(tuple(jars.values()), matrix.ui_runtime(self.root, targets["fabric-26.1"], jars, "full"))
-            cache.assert_not_called()
-            self.assertEqual(("fabric-loader:0.19.5", "fabric-language-kotlin:1.14.1+kotlin.2.4.20"),
-                             matrix.ui_runtime(self.root, target, jars, "full"))
-            self.assertEqual(["KotlinMCUI:v1.0.0-alpha.35.1", "KotlinMCUI-backend:v1.0.0-alpha.35.1-fabric-26.2"],
-                             prod.ui_mods(self.root, target, props, "full")[1:])
-            old = targets["fabric-1.20.1"]
-            self.assertEqual(("fabric-loader:0.19.5", "fabric-language-kotlin:1.14.1+kotlin.2.4.20"),
-                             matrix.ui_runtime(self.root, old, jars, "full"))
-            self.assertEqual(["KotlinMCUI:v1.0.0-alpha.35.1", "KotlinMCUI-backend:v1.0.0-alpha.35.1-fabric-1.20.1"],
-                             prod.ui_mods(self.root, old, props, "full")[1:])
+        core = "KotlinMCUI:v" + props["kotlinmcui_version"]
+        headless = self.root / "headless.jar"
+        with zipfile.ZipFile(headless, "w") as jar:
+            jar.writestr("fabric.mod.json", '{"id":"kotlinmcuibackend"}')
+        with patch.object(prod, "cached_mod", side_effect=lambda _, group, name, version: name + ":" + version):
+            for target in targets.values():
+                for mode in ("bare", "direct", "iris-off", "shader"):
+                    self.assertEqual([core, headless], prod.ui_mods(self.root, target, props, mode, headless))
+                menu = "modmenu:" + target["modMenu"]
+                self.assertEqual([core, headless, menu], prod.ui_mods(self.root, target, props, "menu", headless))
+                if target.get("backend"):
+                    host = "KotlinMCUI-backend:v" + target["backend"] + "-fabric-" + target["minecraft"]
+                    self.assertEqual([core, host, menu], prod.ui_mods(self.root, target, props, "full", headless))
+                else:
+                    with self.assertRaisesRegex(ValueError, "game backend"):
+                        prod.ui_mods(self.root, target, props, "full", headless)
+
+    def test_no_headless_does_not_silently_use_a_different_host(self):
+        with self.assertRaisesRegex(FileNotFoundError, "Headless"):
+            prod.ui_mods(self.root, self.modern, {}, "bare")
+        wrong = self.root / "game.jar"
+        with zipfile.ZipFile(wrong, "w") as jar:
+            jar.writestr("fabric.mod.json", '{"id":"kotlinmcuibackend","entrypoints":{"modmenu":["Menu"]}}')
+        with self.assertRaisesRegex(ValueError, "Headless"):
+            prod.ui_mods(self.root, self.modern, {}, "menu", wrong)
 
     def test_invalid_selections(self):
         for argv in [["fabric-26.2", "--all"], ["unknown"], ["--baseline", "fixture"],

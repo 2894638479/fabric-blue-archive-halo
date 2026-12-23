@@ -3,11 +3,11 @@
 ## 决定这一版发什么
 
 - 统一版本号取自 `gradle.properties` 的 `mod_version`。发新包时先选一个未发布的版本，再新增 `releases/<版本>.yml`，不要改写旧清单或复用已分发的版本号。
-- 参考 [2.0.0-alpha.18.yml](../releases/2.0.0-alpha.18.yml)。`version` 必须与文件名和工程版本一致；`type` 为 `alpha`、`beta` 或 `release`；`targets` 选自[目标表](../gradle/targets.json)；`platforms` 选自 `modrinth`、`curseforge`、`github`；`changelog` 是面向玩家的更新说明。
-- 例如只修 26.1.2 时，递增版本，只列 `targets: [fabric-26.1.2]`，不重发其他目标。平台也可只选 GitHub。当前登记十二个 Fabric 目标，五个可发布带可选 UI 的版本，1.21.4 仅可发布文件配置 Alpha；1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11 仅参与构建与本体验证，不可列入候选。可以只发 `targets: [fabric-1.20.1]`，也可以跨系列，例如 `targets: [fabric-26.2, fabric-1.21.1]`。alpha.16 只选三个 26.x 目标，alpha.17 只选 1.21.1 和 1.20.1。
-- 目标必须显式标为 `releaseReady: true`，默认还要求已接入可选 UI；旧版还必须锁定 Yarn 和[访问声明指纹](versions.md#核对访问声明)。目标表表示允许选择，不会自动扩大发布范围。
-- **仅 JSON 的例外**：只允许 `fabric-legacy` 且 `uiAdapter: null` 的目标。版本号使用 `X.Y.Z-alpha.N`、`type: alpha`，并在清单中另列 `renderOnly: [fabric-1.21.4]`。它必须恰好列出 `targets` 中所有无 UI 的目标，不得有其他项或重复项。有 UI 的目标仍按原规则发布，可以混合发布。不含无 UI 目标的旧清单不需要增加字段。
-- `plan`、`release.json` 和商店任务都核对该标记。候选包在更新说明中自动标明哪些目标只有 JSON；对应商店文件标题附加 `[JSON only]`，不声明 Mod Menu、KotlinMCUI 或其后端为依赖。恢复 UI 时先补齐适配与验证，再从新清单移除该标记。
+- 参考 [2.0.0-alpha.17.yml](../releases/2.0.0-alpha.17.yml)。`version` 必须与文件名和工程版本一致；`type` 为 `alpha`、`beta` 或 `release`；`targets` 选自[目标表](../gradle/targets.json)；`platforms` 选自 `modrinth`、`curseforge`、`github`；`changelog` 是面向玩家的更新说明。
+- 可只发 `targets: [fabric-1.20.1]`，也可跨系列，如 `targets: [fabric-26.2, fabric-1.20.1]`。当前这两个目标有可匹配的游戏内后端，其余只构建。平台也可只选 GitHub。
+- 目标必须显式标为 `releaseReady: true` 且有已核对的运行时。旧版还必须锁定 Yarn 和[访问声明指纹](versions.md#核对访问声明)。构建成功不表示可以发布。
+- 所有包要求 KotlinMCUI Core，Mod Menu 可选，后端由 Core 约束。商店和 JAR 一致。更新说明必须列出可用的实际后端，不要声称未验证的 Headless 已可用。
+- 不再生成 JSON-only 包或接受 `renderOnly`。历史候选请在相应 tag 的工作树里核验。
 - push 和 PR 运行脚本测试、所有登记目标的[源码布局、构建、几何、分享与产物检查](versions.md)，保存各自的 jar，不启动游戏或上传到发行平台。发版前另做[客户端检查和候选 jar 渲染验证](render-check.md)，有 UI 时覆盖不装、只装 Mod Menu 和装齐 UI 三种环境。仅 JSON 的目标须检查文件配置、缓存和直绘、Iris 关闭与开启光影，不能用通过编译代替实机检查。
 
 ## 本地演练（PowerShell）
@@ -21,7 +21,7 @@ python -m pip install -r tools/requirements-release.txt
 if ($LASTEXITCODE) { throw '依赖安装失败' }
 python -B -m unittest discover -s tools -v
 if ($LASTEXITCODE) { throw '脚本测试失败' }
-$version = '2.0.0-alpha.18'
+$version = '2.0.0-alpha.19' # 示例，先创建当前版本清单
 $sha = git rev-parse HEAD
 if ($LASTEXITCODE -or (git status --porcelain)) { throw '请先提交并检查工作区' }
 $plan = python tools/release.py plan $version | ConvertFrom-Json
@@ -37,7 +37,7 @@ python tools/release.py verify $version --sha $sha --input $out
 if ($LASTEXITCODE) { throw '校验失败' }
 ```
 
-候选目录只包含清单选中的主 jar、`changelog.md` 和 `release.json`。后者记录提交、目标、平台和各文件 SHA-256。校验检查文件集合、更新说明、模组 ID、版本、Minecraft 版本、必需依赖集合、可选 UI 入口、Mixin、映射命名空间、访问声明和测试代码混入。哈希用于核对文件，不单独证明构建来源。本地包不会自动成为线上候选包。
+候选目录只包含清单选中的主 jar、`changelog.md` 和 `release.json`。后者记录提交、目标、平台和各文件 SHA-256。校验检查文件集合、更新说明、模组 ID、版本、Minecraft 版本、必需依赖集合、Core 版本、两个 UI 入口、Mixin、映射命名空间、访问声明和测试代码混入。哈希用于核对文件，不单独证明构建来源。本地包不会自动成为线上候选包。
 
 ## GitHub Actions：先准备，再确认
 

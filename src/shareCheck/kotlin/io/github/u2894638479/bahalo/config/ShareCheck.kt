@@ -15,11 +15,11 @@ private const val LEGACY = "PYxNCsMgFITvMmsTjGBavE3Q1yrYRqLSSvDufXaR3fx8Mydss5Fg
 private val players = PlayerRings()
 private val beacons = BeaconLevelRings()
 
-private fun player(list: MutableList<RingInfo>, selected: RingInfo? = null, bonus: Boolean = false) =
-    RingShare(list, selected, players.ringNum(bonus), players.ringConstraint()) { list }
+private fun player(list: MutableList<RingInfo>, selected: RingInfo? = null) =
+    RingShare(list, selected, players.limit, players.ringConstraint()) { list }
 
 private fun beacon(list: MutableList<RingInfo>) =
-    RingShare(list, null, beacons.ringNum(1, false), beacons.ringConstraint(1, false)) { list }
+    RingShare(list, null, beacons.limit(1), beacons.ringConstraint(1)) { list }
 
 private fun RingShare.code(): String {
     var result = ""
@@ -34,7 +34,7 @@ private fun RingShare.reject(code: String, key: String) {
 }
 
 private fun legacyAndAtomicReplace() {
-    val list = players.defaultRings(false)
+    val list = players.defaultRings()
     val before = list.toList()
     val share = player(list, list[1])
     var clipboard = " \n" + LEGACY.chunked(17).joinToString("\r\n") + "= "
@@ -55,7 +55,7 @@ private fun legacyAndAtomicReplace() {
 }
 
 private fun groupsAndConstraints() {
-    val source = beacons.defaultRings(1, false)
+    val source = beacons.defaultRings(1)
     source[1].apply {
         sides = 9
         autoSide = false
@@ -75,7 +75,7 @@ private fun groupsAndConstraints() {
     }
     check(Json.encodeToString(copy) == Json.encodeToString(source))
     check(copy.first() !== source.first())
-    val target = players.defaultRings(false)
+    val target = players.defaultRings()
     val before = Json.encodeToString(target)
     val group = player(target)
     group.reject(LEGACY, "useSingle")
@@ -90,25 +90,34 @@ private fun groupsAndConstraints() {
     check(target.last().sides == 9 && !target.last().autoSide && target.last().cycle == 0L)
     val reverse = beacon(copy)
     reverse.paste { player(target).code() }
-    check(reverse.confirm() && copy.all { it in beacons.ringConstraint(1, false) })
+    check(reverse.confirm() && copy.all { it in beacons.ringConstraint(1) })
     check(copy[0].radius < copy[1].radius)
 
-    val three = player(players.defaultRings(true), bonus = true).code()
+    val three = player(players.defaultRings().apply { add(players.newRing()) }).code()
     val normal = player(target)
     val unchanged = Json.encodeToString(target)
-    normal.reject(three, "capacity")
-    check(normal.message!!.args.toList() == listOf(3, 2))
+    val four = beacon(MutableList(4) { beacons.newRing(1) }).code()
+    normal.reject(four, "capacity")
+    check(normal.message!!.args.toList() == listOf(4, 3))
+    val levelOne = mutableListOf<RingInfo>()
+    beacon(levelOne).apply {
+        paste { four }
+        check(confirm() && levelOne.size == 4)
+    }
+    val five = beacons.defaultRings(4)
+    beacon(levelOne).reject(RingShare(five, null, beacons.limit(4), beacons.ringConstraint(4)) { five }.code(), "capacity")
+    check(levelOne.size == 4)
     repeat(2) { source[1].subRings += SubRingInfo() }
     normal.reject(beacon(source).code(), "children")
     check(Json.encodeToString(target) == unchanged)
-    player(target, bonus = true).apply {
+    player(target).apply {
         paste { three }
         check(confirm() && target.size == 3)
     }
 }
 
 private fun invalidAndStaleGroup() {
-    val target = players.defaultRings(false)
+    val target = players.defaultRings()
     val code = player(target).code()
     val json = ShareCompression.decode(code)
     val share = player(target)
@@ -116,7 +125,7 @@ private fun invalidAndStaleGroup() {
     share.reject(ShareCompression.encode("""{"version":1,"player":true,"rings":[]}"""), "invalid")
     share.reject(ShareCompression.encode("""{"version":1,"player":true,"rings":[{},{"cycle":1}]}"""), "invalid")
     var active = target
-    val stale = RingShare(target, null, 2, players.ringConstraint()) { active }
+    val stale = RingShare(target, null, players.limit, players.ringConstraint()) { active }
     stale.paste { code }
     active = mutableListOf()
     check(!stale.confirm() && target.size == 2 && active.isEmpty())
@@ -137,10 +146,10 @@ private fun invalidAndStaleGroup() {
 }
 
 private fun beaconToPlayerScaling() {
-    val source = beacons.defaultRings(1, false)
+    val source = beacons.defaultRings(1)
     source[0].apply { radius = 10.0; width = 0.8; height = 9.0 }
     source[1].apply { radius = 15.0; width = 0.6; height = 9.0 }
-    val target = players.defaultRings(false)
+    val target = players.defaultRings()
     val before = Json.encodeToString(target)
     val share = player(target)
     share.paste { beacon(source).code() }
@@ -167,7 +176,7 @@ private fun beaconToPlayerScaling() {
         check(rings.first().height == 0.70 && abs(rings.last().height - expected) < 1e-9)
     }
 
-    val nested = beacons.defaultRings(1, false).take(1).toMutableList()
+    val nested = beacons.defaultRings(1).take(1).toMutableList()
     nested[0].apply {
         radius = 12.0
         width = 0.8
@@ -178,7 +187,7 @@ private fun beaconToPlayerScaling() {
             ringInfo.height = -1.0
         }
     }
-    val oneTarget = players.defaultRings(false).take(1).toMutableList()
+    val oneTarget = players.defaultRings().take(1).toMutableList()
     val single = RingShare(oneTarget, oneTarget.first(), 1, players.ringConstraint()) { oneTarget }
     single.paste { ShareCompression.encode(Json.encodeToString(nested.single())) }
     val item = checkNotNull(single.preview).rings.single()
@@ -199,7 +208,7 @@ private fun radarOpacity() {
 
 private fun rosterBehavior() {
     val players = PlayerRings()
-    val legacy = players.defaultRings(false)
+    val legacy = players.defaultRings()
     players.map["legacy-key"] = legacy
     val roster = PlayerRoster(players)
     roster.encounter("not-rendered")
@@ -236,23 +245,22 @@ private fun rosterBehavior() {
     check(roster.rings("edited").size == 2)
 
     val importedTarget = roster.edit("imported")
-    val share = RingShare(importedTarget, null, 2, players.ringConstraint()) { roster.current("imported") }
+    val share = RingShare(importedTarget, null, players.limit, players.ringConstraint()) { roster.current("imported") }
     share.paste { copy }
     check(share.confirm())
     roster.keep("imported")
     check(players.map["imported"] === importedTarget)
 
-    val extra = roster.edit("bonus")
-    check(!roster.exceedsLimit(2))
-    extra.add(RingInfo())
-    check(roster.exceedsLimit(2))
-    roster.remove("bonus")
-    check(!roster.exceedsLimit(2))
+    val extra = roster.edit("third")
+    extra.add(players.newRing())
+    roster.flush()
+    check(players.check().map.getValue("third").size == 3)
+    roster.remove("third")
     roster.disconnect()
     val session = PlayerRoster(players)
     val temporary = session.rings("session-only")
     check(session.current("session-only") === temporary)
-    val stale = RingShare(temporary, null, 2, players.ringConstraint()) { session.current("session-only") }
+    val stale = RingShare(temporary, null, players.limit, players.ringConstraint()) { session.current("session-only") }
     stale.paste { copy }
     session.disconnect()
     check(!stale.confirm())
@@ -272,7 +280,7 @@ private fun rawCode(input: ByteArray): String {
 }
 
 private fun malformedInput() {
-    val list = players.defaultRings(false)
+    val list = players.defaultRings()
     val before = Json.encodeToString(list)
     val share = player(list, list.first())
     val bytes = Base64.getUrlDecoder().decode(LEGACY)
@@ -295,7 +303,28 @@ private fun malformedInput() {
     check(ShareCompression.decode(ShareCompression.encode(text)) == text)
 }
 
+private fun fixedLimits() {
+    val json = Json { ignoreUnknownKeys = true }
+    for (flag in listOf("false", "true")) {
+        val old = json.decodeFromString<Special>("""{"bonus":$flag,"clientCache":false}""")
+        check(!old.clientCache && "bonus" !in json.encodeToString(old))
+    }
+    val player = PlayerRings()
+    check(player.limit == 3 && player.defaultRings().size == 2)
+    player.map["test"] = MutableList(4) { player.newRing() }
+    check(player.check().map.getValue("test").size == 3)
+    val levels = BeaconLevelRings()
+    for (level in listOf(1, 4, 7)) {
+        check(levels.defaultRings(level).size == level + 1)
+        check(levels.limit(level) == level + 3)
+        levels.map[level] = MutableList(level + 4) { levels.newRing(level) }
+        check(levels.check().map.getValue(level).size == level + 3)
+        check(levels.ringConstraint(level).radiusRange.endInclusive == (level + 3) * 50.0 + 100.0)
+    }
+}
+
 fun main() {
+    fixedLimits()
     legacyAndAtomicReplace()
     groupsAndConstraints()
     invalidAndStaleGroup()

@@ -81,15 +81,30 @@ def cached_mod(cache, group, name, version):
     raise ValueError(f"Corrupt dependency: {folder}")
 
 
-def ui_mods(cache, target, props, mode):
-    if mode == "bare":
-        return []
-    jars = [cached_mod(cache, "com.terraformersmc", "modmenu", target["modMenu"])]
+def default_modes(target):
+    return ["bare", "menu", "full"] if target.get("backend") else ["bare", "menu"]
+
+
+def ui_mods(cache, target, props, mode, headless=None):
+    # Core is mandatory. For render tests and the negative menu check use a real
+    # Headless jar supplied by the operator, never a fake backend or a game fallback.
+    group = "com.github.2894638479"
     if mode == "full":
-        core = "v" + halo.ui_version(target, props)
-        backend = "v" + target["backend"] + "-fabric-" + target["minecraft"]
-        jars += [cached_mod(cache, "com.github.2894638479", "KotlinMCUI", core),
-                 cached_mod(cache, "com.github.2894638479", "KotlinMCUI-backend", backend)]
+        if not target.get("backend"):
+            raise ValueError("no game backend configured for " + target["minecraft"])
+        version = "v" + target["backend"] + "-fabric-" + target["minecraft"]
+        host = cached_mod(cache, group, "KotlinMCUI-backend", version)
+    else:
+        if not headless or not headless.is_file():
+            raise FileNotFoundError("provide the matching Fabric Headless jar with --headless")
+        with zipfile.ZipFile(headless) as jar:
+            meta = json.loads(jar.read("fabric.mod.json"))
+        if meta.get("id") != "kotlinmcuibackend" or "modmenu" in meta.get("entrypoints", {}):
+            raise ValueError("expected a Fabric Headless backend jar")
+        host = headless
+    jars = [cached_mod(cache, group, "KotlinMCUI", "v" + props["kotlinmcui_version"]), host]
+    if mode in ("menu", "full"):
+        jars.append(cached_mod(cache, "com.terraformersmc", "modmenu", target["modMenu"]))
     return jars
 
 
@@ -209,7 +224,7 @@ def judge_ui(folder, code, mode):
     if mode == "menu":
         if "HALOUI FACTORY null" not in text:
             return "FAIL", "未证实 Mod Menu 入口不可用"
-        return "PASS", "只装 Mod Menu 时未提供无效配置页"
+        return "PASS", "Headless 下 Mod Menu 未创建游戏配置页"
     shot = folder / "screenshots/ui.png"
     if ("HALOUI OPEN hudHidden=true configUnchanged=true" not in text
             or not any("HALOUI CLOSED hudHidden=" in line and "saved=true" in line for line in text.splitlines())
@@ -258,6 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="unpacked release candidate")
     parser.add_argument("--sha", required=True, help="expected full commit SHA of the candidate")
+    parser.add_argument("--headless", type=Path, required=True, help="matching Fabric Headless backend jar")
     parser.add_argument("--target", default="fabric-26.2")
     parser.add_argument("--deps", type=Path, default=WORK / "deps", help="trusted local Iris and Sodium jars")
     parser.add_argument("--iris-off", action="store_true", help="also run Iris with shaders disabled")
@@ -283,6 +299,7 @@ def main():
     jars = prepared["jars"]
     mods = [Path(jars[n]) for n in ("fabric-api", "fabric-language-kotlin", "fabric-client-gametest-api-v1")]
     mods.append(tests / "halo-client-test.jar")
+    mods.extend(ui_mods(Path(prepared["cache"]), config, halo.properties(ROOT / "gradle.properties"), "bare", args.headless))
     runtime = classpath(Path(prepared["cache"]), Path(jars["fabric-loader"]), mc)
     cases = [("vanilla", None)]
     if args.iris_off or args.pack:

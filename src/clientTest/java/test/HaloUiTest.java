@@ -42,13 +42,13 @@ public final class HaloUiTest implements ClientModInitializer {
         boolean full = mode.equals("full");
         if ((!full && !mode.equals("menu")) || loader.isDevelopmentEnvironment()
                 || Boolean.getBoolean("fabric.client.gametest") || !loader.isModLoaded("modmenu")
-                || loader.isModLoaded("kotlinmcui") != full || loader.isModLoaded("kotlinmcuibackend") != full
+                || !loader.isModLoaded("kotlinmcui") || !loader.isModLoaded("kotlinmcuibackend")
                 || loader.isModLoaded("iris") || loader.isModLoaded("sodium"))
             throw new AssertionError("Wrong production UI environment");
         var paths = loader.getModContainer("blue-archive-halo").orElseThrow().getOrigin().getPaths();
         if (paths.size() != 1 || !Files.isSameFile(paths.getFirst(), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Wrong mod origin: " + paths);
-        if (full) verifyCoreEntry(paths.getFirst());
+        verifyCoreEntry();
         var entry = Class.forName("io.github.u2894638479.bahalo.ModMenuEntry");
         var factory = entry.getMethod("getModConfigScreenFactory").invoke(entry.getField("INSTANCE").get(null));
         var create = Class.forName("com.terraformersmc.modmenu.api.ConfigScreenFactory").getMethod("create", Screen.class);
@@ -59,10 +59,7 @@ public final class HaloUiTest implements ClientModInitializer {
     }
 
     // The newer Core discovers client entries independently from Mod Menu.
-    private void verifyCoreEntry(Path halo) throws Exception {
-        try (var jar = new java.util.zip.ZipFile(halo.toFile())) {
-            if (jar.getEntry("META-INF/kotlinmcui/entries") == null) return; // alpha.32
-        }
+    private void verifyCoreEntry() throws Exception {
         var registry = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryLoader");
         var entries = (Iterable<?>) registry.getMethod("getEntries").invoke(registry.getField("INSTANCE").get(null));
         var gui = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryGui");

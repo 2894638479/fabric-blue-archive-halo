@@ -15,26 +15,26 @@ python tools/halo.py build fabric-1.20.1
 python tools/halo.py verify --all --plan
 ```
 
-`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对可选 UI 的直接导入。`build` 先做这些检查，再调用对应工程，执行几何、像素分类、分享与持久化回归，并核对最终 jar 的版本、依赖和 UI 入口。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
+`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对UI 库 的直接导入。`build` 先做这些检查，再调用对应工程，执行几何、像素分类、分享与持久化回归，并核对最终 jar 的版本、依赖和 UI 入口。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
 
-| 目标 | 工程 / 映射 | 渲染适配器 | KotlinMCUI | 当前范围 |
+| 目标 | 工程 / 映射 | 渲染适配器 | 游戏内后端 | 当前范围 |
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
-| fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | alpha32 | 可列入候选 |
-| fabric-1.21.11 | builds/fabric-legacy / Yarn | 1.21.11 + queued-setup | 无，仅配置文件 | 构建和本体验证，不发布 |
-| fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 无，仅配置文件 | 构建和本体验证，不发布 |
-| fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 无，仅配置文件 | 构建和本体验证，不发布 |
-| fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 无，仅配置文件 | 构建和本体验证，不发布 |
-| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 无，仅配置文件 | 仅可列入 renderOnly Alpha |
-| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | alpha32 | 可列入候选 |
-| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha34 | 可列入候选 |
+| fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | 待适配 | 仅构建 |
+| fabric-1.21.11 | builds/fabric-legacy / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
+| fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
+| fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
+| fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
+| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
+| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
+| fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
 
 产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
 ```text
-./gradlew -PhaloTarget=fabric-26.1.2 checkHaloClient
+./gradlew -PhaloTarget=fabric-26.1.2 -PhaloHeadless=/path/to/headless.jar checkHaloClient
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 build
-./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.21.1 -PwithHaloUi runClient
+./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
 
 ## 改动放在哪里
@@ -46,20 +46,20 @@ python tools/halo.py verify --all --plan
 - 1.21.9、1.21.10、1.21.11 的玩家、信标渲染器都在 `queued` 中，共用 `pipeline` 中的管线设置、缓存和顶点格式。创建渲染层时，前两者使用 `layer-multiphase`（也供 1.21.5、1.21.7、1.21.8 使用），1.21.11 使用适配器中的 `RenderSetup`。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
-- 共享设置页放 `src/gui`。游戏侧的屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。KotlinMCUI 的入口、发现文件和剪贴板等差异放 `src/gui-adapters/<uiAdapter>`。升级 UI 不需要复制渲染适配器。alpha.32 的 `local.dispose` 会在帧清理时提前执行，改用 Fabric 的屏幕移除事件保存及还原 HUD；alpha.34 和 alpha.35.1 共用页面生命周期。升级时必须验证两者的打开、保存和关闭时机。
-- 统一模组版本和 UI Core 对应关系在根 `gradle.properties`；每个游戏目标的版本、映射和依赖在 [targets.json](../gradle/targets.json)。`uiAdapter` 选择源码，`uiCore` 选择 `kotlinmcui_<键>` 版本，未填写时与 `uiAdapter` 同名。26.2 和 1.20.1 复用 alpha34 入口，同时使用 Core 和各自游戏后端 alpha.35.1。`uiLoader` 和 `uiFabricKotlin` 只在装齐 UI 的环境生效，不提高本体的最低依赖。
+- `src/gui` 是唯一 UI 源码根，两个入口调用同一 `ConfigPage()`，退出时保存并还原 HUD。屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。Mod Menu 仅在请求打开时向 Core 获取游戏屏幕工厂，不检查具体后端。
+- 全局 `kotlinmcui_version` 固定一个公开的 Core；升级只改根 `gradle.properties` 和这一套 UI。Alpha 不根据 SPI 推断消费端兼容性。每个目标锁定编译所需的 Mod Menu API；`backend` 仅指定实装测试用的游戏内后端，不能用旧的 18 / 19 代替。构建不解析后端。
 
 ## 增加一个版本
 
 1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn` 和 `renderHook`。先核对实际方法描述符，不能只按版本号猜。
-2. 没有兼容的 UI 时设 `uiAdapter: null`，不要填 `uiCore`、`modMenu`、`backend`、`uiLoader` 或 `uiFabricKotlin`。这会完全排除 GUI 源码、依赖和元数据，只保留文件配置。它与已有五个目标的“包内支持 UI，但玩家可不安装 UI”不同。
-3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。接通 UI 后补齐匹配的 `uiAdapter`、`modMenu` 和 `backend`，必要时另设完整 UI 开发运行时的 Loader 和 Fabric Language Kotlin。
-4. 用 `python tools/halo.py verify <目标>`，按[渲染验证](render-check.md)检查本体、可选 UI 和适用的光影组合。26.x 用客户端测试模组；旧版用 remap 后的 jar 和独立探针。缺少资源、未运行或仅编译都不算实机通过。
-5. 旧版按下节校对 remap。确认产物与实机验证通过后才将目标设为 `releaseReady: true`。已接入 UI 的目标还须验证可选 UI；未接入 UI 的旧版目标只能在 Alpha 清单中显式列入 `renderOnly`，列表显示 `alpha-render-only`。push / PR 构建所有登记目标；[发布](release.md)只选本次清单里的目标，仍需审核候选包和人工确认。
+2. 指定该游戏版本的 `modMenu`。没有匹配的游戏内后端时省略 `backend`，不排除 UI 源码或入口。后端可用后按对应版本填写该字段，实装验证之前保持 `releaseReady: false`。
+3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。
+4. 参照[渲染验证](render-check.md)，用实际 jar 分别验证游戏内配置、Headless 渲染及光影。未发布的后端记作待验证，不伪造依赖，不将编译当成实机通过。
+5. 旧版按下节校对 remap。通过生产验证后再开放 `releaseReady`。push / PR 构建所有登记目标；[发布](release.md)只选清单里的目标，仍需审核候选包。
 
 ## 历史 Fabric 版本的调查顺序
 
-优先维护五个已有 UI 的目标，历史版本先验证本体。已接入版本见上表；后续条目仅基于本地 Yarn 客户端签名，不表示整组已支持。不把未检查的版本（如 1.21.6）自动归组。
+优先维护有匹配后端的目标。已接入版本见上表；后续条目仅基于本地 Yarn 客户端签名，不表示整组已支持。不把未检查的版本（如 1.21.6）自动归组。
 
 | 代表版本 | 核对过相同入口的版本 | 移植时先查 |
 | --- | --- | --- |
