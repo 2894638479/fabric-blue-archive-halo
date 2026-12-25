@@ -13,7 +13,6 @@ object GuiEntry : DslEntryGui {
     override val id = Entry.id
     override val icon = ImageHolder(ImageSource.Resource("$id:icon.png"), 16.px, 16.px)
 
-    // Mod Menu can register before the game screen factory exists. Ask Core only on open.
     fun createScreen(): HaloScreen? =
         dslUtils.screenFactory?.create(name) { ConfigPage() }?.screen as? HaloScreen
 

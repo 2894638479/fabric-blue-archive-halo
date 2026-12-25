@@ -137,6 +137,8 @@ def launch(folder, args, mode, runtime, binary, *, graphics="none"):
 
 def judge(folder, log, code, mode, graphics, baseline):
     review = graphics == "shader" and f"HALOPROBE REVIEW {mode}" in log
+    if "Mod blue-archive-halo provides a broken implementation of ModMenuApi" in log:
+        raise ValueError("Mod Menu rejected the Halo entrypoint")
     if code or "HALOPROBE FAIL" in log or (not review and f"HALOPROBE PASS {mode}" not in log):
         raise ValueError(f"Game or probe failure (exit {code}), see run.log")
     if graphics != "none":
@@ -162,7 +164,7 @@ def main():
     p.add_argument("mc", choices=[t["minecraft"] for t in halo.check(ROOT).values()
                                   if t["family"] == "fabric-legacy"])
     p.add_argument("jar", type=Path, help="the remapped release jar")
-    p.add_argument("--headless", type=Path, help="matching Fabric Headless backend jar")
+    p.add_argument("--headless", type=Path, help="matching Fabric Headless backend or bundle jar")
     p.add_argument("--java", default="java", help="absolute path to the game JVM")
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
     p.add_argument("--libraries", type=Path, help="fallback launcher libraries; SHA-1 checked against Mojang")

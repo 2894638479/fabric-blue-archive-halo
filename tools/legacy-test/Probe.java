@@ -89,12 +89,17 @@ public final class Probe implements ClientModInitializer {
     }
 
     private class_437 openConfig() throws Exception {
-        // Use Mod Menu's real factory interface without ever linking to it in the bare case.
-        var entry = Class.forName(PACKAGE + "ModMenuEntry");
-        var factory = entry.getMethod("getModConfigScreenFactory").invoke(entry.getField("INSTANCE").get(null));
-        var create = Class.forName("com.terraformersmc.modmenu.api.ConfigScreenFactory")
-                .getMethod("create", class_437.class);
-        var screen = factory == null ? null : (class_437) create.invoke(factory, (Object) null);
+        // Exercise the registered factory, including Mod Menu's delayed providers.
+        var menu = Class.forName("com.terraformersmc.modmenu.ModMenu");
+        var id = "blue-archive-halo";
+        var version = FabricLoader.getInstance().getModContainer("modmenu").orElseThrow().getMetadata().getVersion();
+        if (version instanceof net.fabricmc.loader.api.SemanticVersion sem && sem.getVersionComponent(0) >= 16) {
+            boolean available = (boolean) menu.getMethod("hasConfigScreen", String.class).invoke(null, id);
+            System.out.println("HALOPROBE AVAILABLE " + available);
+            if (available != mode.equals("full")) throw new AssertionError("Incorrect Mod Menu button state");
+        }
+        var screen = (class_437) menu.getMethod("getConfigScreen", String.class, class_437.class)
+                .invoke(null, id, null);
         System.out.println("HALOPROBE FACTORY screen=" + screen);
         if ((screen != null) != mode.equals("full")) throw new AssertionError("Bad config gate");
         return screen;

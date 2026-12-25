@@ -46,12 +46,14 @@
 
 ### 开发版（alpha.19，尚未发布）
 
-所有目标使用同一套配置页，必须安装 Fabric API、Fabric Language Kotlin 和 KotlinMCUI Core 1.0.0-alpha.35.1。Core 要求选择**一个**匹配的后端，不要同时安装两个。
+这个版本开始需要 KotlinMCUI。使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本，安装 Fabric API 和对应版本的 Halo，再**二选一**：
 
-- 游戏内配置：选择对应游戏版本的图形后端并安装 Mod Menu。可从 Halo 或 KotlinMCUI 入口打开相同的页面。
-- 仅文件配置：使用匹配的 Fabric Headless 后端。**当前还没有已验证的 35.1 Headless 包**，不能拿旧包替代，也不能只装 Core。没有匹配后端的目标仅供构建，请继续使用上表的已发布包。
+- **只看光环、手改 JSON**：安装 [Fabric Headless 35.1 组合包](https://modrinth.com/mod/kotlinmcui-backend/version/JPRZeBtD)。不需要 Mod Menu，没有游戏内配置页。
+- **在游戏内配置**：安装对应的图形组合包（[26.2](https://modrinth.com/mod/kotlinmcui-backend/version/z5pjJJyS) / [1.20.1](https://modrinth.com/mod/kotlinmcui-backend/version/ziSW9T3r)）和 Mod Menu。可从 Halo 或 KotlinMCUI 入口打开配置页。
 
-开发时使用 `runClient -PwithHaloUi` 或 `runClient -PhaloHeadless=<绝对路径>`。参见[跨版本渲染检查](docs/render-check.md)。
+组合包已含 Core。若已有 [独立 Core 35.1](https://modrinth.com/mod/kotlinmcui/version/ESe79wA4)，改用[独立 Headless](https://modrinth.com/mod/kotlinmcui-backend/version/7L9L99N5) 或对应版本的独立图形后端。不要重复装 Core，也不要同时装两个后端。切换时保留配置文件。
+
+目前 Fabric Headless 35.1 在 Modrinth 标注了 1.20.1 和 26.2。其他构建目标不等于已发布支持，详见[版本表](docs/versions.md)和[渲染检查](docs/render-check.md)。
 
 ## 用分享码复制光环（仅图形配置页）
 

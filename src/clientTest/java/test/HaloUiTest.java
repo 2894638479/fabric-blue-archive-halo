@@ -49,10 +49,15 @@ public final class HaloUiTest implements ClientModInitializer {
         if (paths.size() != 1 || !Files.isSameFile(paths.getFirst(), Path.of(System.getProperty("halo.jar"))))
             throw new AssertionError("Wrong mod origin: " + paths);
         verifyCoreEntry();
-        var entry = Class.forName("io.github.u2894638479.bahalo.ModMenuEntry");
-        var factory = entry.getMethod("getModConfigScreenFactory").invoke(entry.getField("INSTANCE").get(null));
-        var create = Class.forName("com.terraformersmc.modmenu.api.ConfigScreenFactory").getMethod("create", Screen.class);
-        Screen screen = factory == null ? null : (Screen) create.invoke(factory, (Object) null);
+        // Check what the menu actually advertises and opens, not just the result
+        // of constructing a new factory after the game has already initialized.
+        var menu = Class.forName("com.terraformersmc.modmenu.ModMenu");
+        var id = "blue-archive-halo";
+        boolean available = (boolean) menu.getMethod("hasConfigScreen", String.class).invoke(null, id);
+        System.out.println("HALOUI AVAILABLE " + available);
+        if (available != full) throw new AssertionError("Incorrect Mod Menu button state");
+        var screen = (Screen) menu.getMethod("getConfigScreen", String.class, Screen.class)
+                .invoke(null, id, null);
         if ((screen != null) != full) throw new AssertionError("Incorrect Mod Menu entry gate");
         System.out.println("HALOUI FACTORY " + screen);
         return screen;

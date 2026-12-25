@@ -23,7 +23,8 @@ class MatrixTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.modern = {"family": "fabric-modern", "backend": "1.0.0-alpha.35.1", "minecraft": "26.2", "loader": "fabric"}
+        self.modern = {"family": "fabric-modern", "backend": "1.0.0-alpha.35.1", "minecraft": "26.2", "loader": "fabric",
+                       "modMenu": "20.0.1"}
         self.targets = {"fabric-26.2": self.modern,
                         "fabric-1.21.1": {**self.modern, "family": "fabric-legacy", "minecraft": "1.21.1"}}
 
@@ -60,6 +61,13 @@ class MatrixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires legacy"):
             matrix.plan(options("fabric-26.2", "--mode", "direct"), targets)
 
+    def test_distinct_headless_pins(self):
+        props = matrix.halo.properties(matrix.halo.ROOT / "gradle.properties")
+        pins = {props["kotlinmcui_headless_sha256"], props["kotlinmcui_headless_bundle_sha256"]}
+        self.assertEqual(len(pins), 2)
+        for sha in pins:
+            self.assertRegex(sha, r"^[0-9a-f]{64}$")
+
     def test_single_core_and_one_host_per_profile(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
         props = matrix.halo.properties(matrix.halo.ROOT / "gradle.properties")
@@ -67,6 +75,7 @@ class MatrixTests(unittest.TestCase):
         headless = self.root / "headless.jar"
         with zipfile.ZipFile(headless, "w") as jar:
             jar.writestr("fabric.mod.json", '{"id":"kotlinmcuibackend"}')
+        props["kotlinmcui_headless_sha256"] = prod.digest(headless)
         with patch.object(prod, "cached_mod", side_effect=lambda _, group, name, version: name + ":" + version):
             for target in targets.values():
                 for mode in ("bare", "direct", "iris-off", "shader"):
@@ -79,6 +88,22 @@ class MatrixTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "game backend"):
                         prod.ui_mods(self.root, target, props, "full", headless)
+
+    def test_pinned_headless_bundle_uses_its_nested_core_only(self):
+        bundle = self.root / "renamed.jar"
+        with zipfile.ZipFile(bundle, "w") as jar:
+            jar.writestr("fabric.mod.json", '{"id":"kotlinmcuibackend"}')
+            jar.writestr("META-INF/jars/core.jar", b"core")
+        props = {"kotlinmcui_headless_bundle_sha256": prod.digest(bundle)}
+        with patch.object(prod, "cached_mod", return_value="menu") as resolve:
+            self.assertEqual([bundle], prod.ui_mods(self.root, self.modern, props, "bare", bundle))
+            resolve.assert_not_called()
+            self.assertEqual([bundle, "menu"], prod.ui_mods(self.root, self.modern, props, "menu", bundle))
+            resolve.assert_called_once_with(self.root, "com.terraformersmc", "modmenu", self.modern["modMenu"])
+        with zipfile.ZipFile(bundle, "a") as jar:
+            jar.writestr("unexpected", b"changed")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            prod.ui_mods(self.root, self.modern, props, "bare", bundle)
 
     def test_no_headless_does_not_silently_use_a_different_host(self):
         with self.assertRaisesRegex(FileNotFoundError, "Headless"):
@@ -179,7 +204,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(prod.judge_ui(case, 0, "full")[0], "FAIL")
         self.assertEqual(matrix.exit_code(matrix.report(self.root), 1), 2)
         (case / "screenshots/ui.png").write_bytes(b"evidence")
-        log.write_text("HALOUI OPEN hudHidden=true configUnchanged=true\n"
+        log.write_text("HALOUI AVAILABLE true\nHALOUI OPEN hudHidden=true configUnchanged=true\n"
                        "HALOUI CLOSED hudHidden=false saved=true\nHALOUI PASS full", encoding="utf8")
         self.assertEqual(prod.judge_ui(case, 0, "full")[0], "PASS")
         self.assertEqual(prod.judge_ui(case, 1, "full")[0], "FAIL")
@@ -198,10 +223,21 @@ class MatrixTests(unittest.TestCase):
         log = self.root / "run.log"
         log.write_text("HALOUI PASS menu", encoding="utf-8")
         self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "FAIL")
-        log.write_text("HALOUI FACTORY null\nHALOUI PASS menu", encoding="utf-8")
+        for state in ["", "HALOUI AVAILABLE true\n"]:
+            log.write_text(state + "HALOUI FACTORY null\nHALOUI PASS menu", encoding="utf-8")
+            self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "FAIL")
+        log.write_text("HALOUI AVAILABLE false\nHALOUI FACTORY null\nHALOUI PASS menu", encoding="utf-8")
         self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "PASS")
         log.write_text("HALOUI FAIL Timed out waiting for TITLE", encoding="utf-8")
         self.assertEqual(prod.judge_ui(self.root, 0, "menu"), ("FAIL", "Timed out waiting for TITLE"))
+
+    def test_failed_menu_registration_is_not_a_headless_pass(self):
+        error = "Mod blue-archive-halo provides a broken implementation of ModMenuApi"
+        (self.root / "run.log").write_text(
+            error + "\nHALOUI AVAILABLE false\nHALOUI FACTORY null\nHALOUI PASS menu", encoding="utf8")
+        self.assertEqual(prod.judge_ui(self.root, 0, "menu")[0], "FAIL")
+        with self.assertRaisesRegex(ValueError, "Mod Menu rejected"):
+            matrix.legacy.judge(self.root, error + "\nHALOPROBE PASS menu", 0, "menu", "none", None)
 
     def test_normal_client_skips_first_run_prompt_in_its_own_instance(self):
         binary = self.root / "halo.jar"

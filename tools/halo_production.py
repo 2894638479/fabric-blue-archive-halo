@@ -86,23 +86,26 @@ def default_modes(target):
 
 
 def ui_mods(cache, target, props, mode, headless=None):
-    # Core is mandatory. For render tests and the negative menu check use a real
-    # Headless jar supplied by the operator, never a fake backend or a game fallback.
     group = "com.github.2894638479"
     if mode == "full":
         if not target.get("backend"):
             raise ValueError("no game backend configured for " + target["minecraft"])
         version = "v" + target["backend"] + "-fabric-" + target["minecraft"]
         host = cached_mod(cache, group, "KotlinMCUI-backend", version)
+        bundled = False
     else:
         if not headless or not headless.is_file():
             raise FileNotFoundError("provide the matching Fabric Headless jar with --headless")
-        with zipfile.ZipFile(headless) as jar:
-            meta = json.loads(jar.read("fabric.mod.json"))
-        if meta.get("id") != "kotlinmcuibackend" or "modmenu" in meta.get("entrypoints", {}):
-            raise ValueError("expected a Fabric Headless backend jar")
+        # Both distributions have the same mod id and version. Test the actual
+        # nested Core in the published bundle, not a second copy from Gradle.
+        sha = digest(headless)
+        bundled = sha == props.get("kotlinmcui_headless_bundle_sha256")
+        if not bundled and sha != props.get("kotlinmcui_headless_sha256"):
+            raise ValueError("expected the pinned Fabric Headless backend or bundle; SHA-256: " + sha)
         host = headless
-    jars = [cached_mod(cache, group, "KotlinMCUI", "v" + props["kotlinmcui_version"]), host]
+    jars = [host]
+    if not bundled:
+        jars.insert(0, cached_mod(cache, group, "KotlinMCUI", "v" + props["kotlinmcui_version"]))
     if mode in ("menu", "full"):
         jars.append(cached_mod(cache, "com.terraformersmc", "modmenu", target["modMenu"]))
     return jars
@@ -219,8 +222,13 @@ def judge_ui(folder, code, mode):
     for line in text.splitlines():
         if "HALOUI FAIL " in line:
             return "FAIL", line.partition("HALOUI FAIL ")[2]
+    if "Mod blue-archive-halo provides a broken implementation of ModMenuApi" in text:
+        return "FAIL", "Mod Menu 拒绝了 Halo 的配置入口"
     if code != 0 or f"HALOUI PASS {mode}" not in text or "load config failed" in text:
         return "FAIL", f"配置入口验证失败（退出码 {code}），见日志"
+    expected = "true" if mode == "full" else "false"
+    if f"HALOUI AVAILABLE {expected}" not in text:
+        return "FAIL", "缺少正确的 Mod Menu 按钮状态，请重新准备测试驱动"
     if mode == "menu":
         if "HALOUI FACTORY null" not in text:
             return "FAIL", "未证实 Mod Menu 入口不可用"
@@ -273,7 +281,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="unpacked release candidate")
     parser.add_argument("--sha", required=True, help="expected full commit SHA of the candidate")
-    parser.add_argument("--headless", type=Path, required=True, help="matching Fabric Headless backend jar")
+    parser.add_argument("--headless", type=Path, required=True, help="matching Fabric Headless backend or bundle jar")
     parser.add_argument("--target", default="fabric-26.2")
     parser.add_argument("--deps", type=Path, default=WORK / "deps", help="trusted local Iris and Sodium jars")
     parser.add_argument("--iris-off", action="store_true", help="also run Iris with shaders disabled")

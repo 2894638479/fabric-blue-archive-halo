@@ -15,7 +15,7 @@ python tools/halo.py build fabric-1.20.1
 python tools/halo.py verify --all --plan
 ```
 
-`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对UI 库 的直接导入。`build` 先做这些检查，再调用对应工程，执行几何、像素分类、分享与持久化回归，并核对最终 jar 的版本、依赖和 UI 入口。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
+`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对 UI 库的直接导入。`build` 先做这些检查，再调用对应工程，执行几何、像素分类、分享与持久化回归，并核对最终 jar 的版本、依赖和 UI 入口。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
 
 | 目标 | 工程 / 映射 | 渲染适配器 | 游戏内后端 | 当前范围 |
 | --- | --- | --- | --- | --- |
@@ -29,10 +29,12 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
 
+`backend` 列只表示游戏内图形后端。Headless 不按每个 MC 版本重复登记；更新 Core 时同步核对根 `gradle.properties` 中独立后端和组合包的 SHA-256。不要因 Headless 的 Minecraft 依赖范围较宽就自动打开发布开关。
+
 产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
 ```text
-./gradlew -PhaloTarget=fabric-26.1.2 -PhaloHeadless=/path/to/headless.jar checkHaloClient
+./gradlew -PhaloTarget=fabric-26.1.2 -PhaloHeadless=/path/to/KotlinMCUI-backend-1.0.0-alpha.35.1+headless+fabric.jar checkHaloClient
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 build
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
@@ -46,7 +48,7 @@ python tools/halo.py verify --all --plan
 - 1.21.9、1.21.10、1.21.11 的玩家、信标渲染器都在 `queued` 中，共用 `pipeline` 中的管线设置、缓存和顶点格式。创建渲染层时，前两者使用 `layer-multiphase`（也供 1.21.5、1.21.7、1.21.8 使用），1.21.11 使用适配器中的 `RenderSetup`。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
-- `src/gui` 是唯一 UI 源码根，两个入口调用同一 `ConfigPage()`，退出时保存并还原 HUD。屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。Mod Menu 仅在请求打开时向 Core 获取游戏屏幕工厂，不检查具体后端。
+- `src/gui` 是唯一 UI 源码根，两个入口调用同一 `ConfigPage()`，退出时保存并还原 HUD。屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。Mod Menu 16+ 在延迟注册时按 Core 的游戏屏幕工厂决定是否提供按钮；旧版会保留首次注册的工厂，点击时再判断能否创建屏幕。两条路径都不检查具体后端。
 - 全局 `kotlinmcui_version` 固定一个公开的 Core；升级只改根 `gradle.properties` 和这一套 UI。Alpha 不根据 SPI 推断消费端兼容性。每个目标锁定编译所需的 Mod Menu API；`backend` 仅指定实装测试用的游戏内后端，不能用旧的 18 / 19 代替。构建不解析后端。
 
 ## 增加一个版本

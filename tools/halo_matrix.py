@@ -26,7 +26,7 @@ def configure(parser):
     parser.add_argument("--pack", type=Path, action="append", default=[], help="shader zip; adds the Iris control")
     parser.add_argument("--deps", type=Path, default=prod.WORK / "deps", help="trusted Iris/Sodium folder per target")
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
-    parser.add_argument("--headless", type=Path, help="Fabric Headless backend jar for all profiles except full")
+    parser.add_argument("--headless", type=Path, help="Fabric Headless backend or bundle jar for all profiles except full")
     parser.add_argument("--java17", default="java", help="1.20.1 game JVM")
     parser.add_argument("--java21", default="java", help="1.21.x game JVM")
     parser.add_argument("--candidate", type=Path, help="use verified release binaries instead of local builds")
