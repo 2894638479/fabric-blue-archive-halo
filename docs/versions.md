@@ -53,6 +53,7 @@ python tools/halo.py verify --all --plan
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - `src/gui` 是唯一 UI 源码根，两个入口调用同一 `ConfigPage()`，退出时保存并还原 HUD。屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。Mod Menu 16+ 在延迟注册时按 Core 的游戏屏幕工厂决定是否提供按钮；旧版会保留首次注册的工厂，点击时再判断能否创建屏幕。两条路径都不检查具体后端。
 - 全局 `kotlinmcui_version` 固定一个公开的 Core；升级只改根 `gradle.properties` 和这一套 UI。Alpha 不根据 SPI 推断消费端兼容性。每个目标锁定编译所需的 Mod Menu API；`backend` 仅指定实装测试用的游戏内后端，不能用旧的 18 / 19 代替。构建不解析后端。
+- `EditorSessions` 管理配置页的打开和关闭。所有入口关闭时保存一次；只有游戏屏幕会话会隐藏 HUD、启用世界内预览。多个游戏页面交叠时，最后一个关闭才恢复原 HUD，保存失败时也恢复。Mod Menu 直接创建游戏屏幕，Core 入口按当前 `screenFactory` 能力选择，不依赖后端 ID。这是宿主分离，不代表 Window / Web 已实装通过；有独立后端后仍需验证其会话和线程模型。
 
 ## 增加一个版本
 

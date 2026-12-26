@@ -332,6 +332,7 @@ fun main() {
     radarOpacity()
     rosterBehavior()
     malformedInput()
+    checkEditorSessions()
     checkPersistence()
     checkBeaconCache()
     println("Halo sharing checks passed")

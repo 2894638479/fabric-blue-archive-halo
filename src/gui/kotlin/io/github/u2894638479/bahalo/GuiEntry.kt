@@ -14,8 +14,8 @@ object GuiEntry : DslEntryGui {
     override val icon = ImageHolder(ImageSource.Resource("$id:icon.png"), 16.px, 16.px)
 
     fun createScreen(): HaloScreen? =
-        dslUtils.screenFactory?.create(name) { ConfigPage() }?.screen as? HaloScreen
+        dslUtils.screenFactory?.create(name) { ConfigPage(gameScreen = true) }?.screen as? HaloScreen
 
     context(ctx: DslContext)
-    override fun gui() { ConfigPage() }
+    override fun gui() { ConfigPage(gameScreen = dslUtils.screenFactory != null) }
 }

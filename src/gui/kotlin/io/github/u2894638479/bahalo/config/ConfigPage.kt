@@ -47,8 +47,8 @@ private fun pages() = mapOf<String, DslFunction>(
 )
 
 context(ctx: DslContext)
-fun ConfigPage() {
-    configPageLifecycle()
+internal fun ConfigPage(gameScreen: Boolean) {
+    configPageLifecycle(gameScreen)
     val pages by local { pages().mapKeys { translate("bahalo.page.${it.key}") } }
     val previewPage = pages.entries.last()
     var selected by local { pages.entries.first() }
@@ -62,7 +62,7 @@ fun ConfigPage() {
                 Row(alignerHorizontal = Aligner.weightedExtend) {
                     Button(Modifier.height(30.scaled).padding(3.scaled).padding(v = padding.scaled)) {
                         TextFlatten { it.key.emit() }
-                    }.clickable(selected != it && !(it == previewPage && !dslUtils.isInWorld)) {
+                    }.clickable(selected != it && (it != previewPage || (gameScreen && dslUtils.isInWorld))) {
                         selected = it }.onHovered { hovered = it }
                     Spacer(Modifier.weight(0.5 - 0.5*size)) {}
                 }
