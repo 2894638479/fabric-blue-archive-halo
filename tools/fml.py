@@ -115,11 +115,16 @@ def check_render_hooks(profile, world, player, *, neo=False, forge=None):
         raise ValueError("wrong FML player mixin overload")
 
 
-def check_forge_events(bus, body):
+def check_forge_events(bus, body, *, modern=False):
     common = (b"EntityRenderersEvent$RegisterRenderers", b"registerBlockEntityRenderer",
               b"EntityJoinLevelEvent", b"ClientPlayerNetworkEvent$LoggingOut")
     classic = (b"getModEventBus", b"IEventBus", b"TickEvent$Phase")
-    typed = (b"getModBusGroup", b"ClientTickEvent$Post", b"bus/CancellableEventBus")
+    typed = (b"ClientTickEvent$Post", b"bus/CancellableEventBus")
+    if modern:
+        if bus != "typed" or b"getModBusGroup" in body or b"bus/EventBus;" not in body:
+            raise ValueError("wrong Forge global render bus")
+    else:
+        typed += (b"getModBusGroup",)
     expected, other = (typed, classic) if bus == "typed" else (classic, typed)
     if (bus not in {"classic", "typed"} or not all(token in body for token in common + expected)
             or any(token in body for token in other + (b"java/util/function/Predicate",))):
@@ -195,7 +200,7 @@ def bundles_extras(target):
 
 def inspect_binary(path, version, target, props):
     neo = target["loader"] == "neoforge"
-    modern = target["family"] == "neoforge-modern"
+    modern = target["family"] in halo.FML_MODERN
     descriptor_name = NEO_TOML if neo else FORGE_TOML
     pkg = halo.PACKAGE
     if version != f"{props['mod_version']}+{target['minecraft']}+{target['loader']}":
@@ -243,6 +248,9 @@ def inspect_binary(path, version, target, props):
                 or {n for n in files if n.startswith(f"{pkg}/mixin/") and n.endswith(".class")} != declared):
             raise ValueError("incomplete FML mixin set")
         if not neo:
+            if ("pack.mcmeta" not in files or json.loads(jar.read("pack.mcmeta"), object_pairs_hook=halo.unique)
+                    != {"pack": {"description": "Blue Archive Halo resources", **target["forgePack"]}}):
+                raise ValueError("missing or wrong Forge pack metadata")
             manifest = jar.read("META-INF/MANIFEST.MF").decode().replace("\r\n ", "")
             configs = [line for line in manifest.splitlines() if line.startswith("MixinConfigs:")]
             expected = f"MixinConfigs: {MIXINS}" + ("," + FORGE_PASS if forge_pass else "")
@@ -265,15 +273,26 @@ def inspect_binary(path, version, target, props):
                 with zipfile.ZipFile(io.BytesIO(nested.read(inner[0]["path"]))) as runtime:
                     if "com/llamalad7/mixinextras/injector/ModifyExpressionValue.class" not in runtime.namelist():
                         raise ValueError("missing bundled ModifyExpressionValue")
+        listener = jar.read(f"{pkg}/Client.class")
+        events = f"{pkg}/ForgeEventsKt.class"
+        stage = f"{pkg}/BeaconStageKt.class"
+        bootstrap = target.get("forgeBootstrap")
+        if not neo and (bootstrap or events in files or b"registerForgeEvents" in listener):
+            if events not in files or stage not in files or b"registerForgeEvents" not in listener:
+                raise ValueError("incomplete Forge events")
+            body = jar.read(events) + jar.read(stage)
+            bridge = f"{pkg}/RenderBusKt.class"
+            if bridge in files:
+                body += jar.read(bridge)
+            check_forge_events(halo.forge_bus(target), body, modern=modern)
         if modern:
-            import neo_modern
+            import fml_modern
             rules = jar.read(AT).decode().splitlines()
             check_beam_rule("queued", rules)
-            neo_modern.check_jar(jar, target, rules)
+            fml_modern.check_jar(jar, target, rules)
             return
         # Loom statically remaps these injectors; a class file alone isn't evidence
         # that the strings embedded in its annotations were remapped.
-        bootstrap = target.get("forgeBootstrap")
         if bootstrap:
             if forge_pass:
                 check_forge_pass(jar.read(f"{pkg}/mixin/BeaconPassMixin.class"))
@@ -284,13 +303,6 @@ def inspect_binary(path, version, target, props):
                 raise ValueError("incorrect Forge Java version")
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
                            jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo, forge=bootstrap)
-        listener = jar.read(f"{pkg}/Client.class")
-        events = f"{pkg}/ForgeEventsKt.class"
-        stage = f"{pkg}/BeaconStageKt.class"
-        if not neo and (bootstrap or events in files or b"registerForgeEvents" in listener):
-            if events not in files or stage not in files or b"registerForgeEvents" not in listener:
-                raise ValueError("incomplete Forge events")
-            check_forge_events(halo.forge_bus(target), jar.read(events) + jar.read(stage))
         # alpha.20 registered both loaders' event listeners directly in Client.
         if stage in files or b"registerBeaconStage" in listener or bootstrap:
             if stage not in files or b"registerBeaconStage" not in listener:

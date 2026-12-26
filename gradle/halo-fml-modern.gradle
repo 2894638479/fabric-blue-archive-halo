@@ -1,0 +1,106 @@
+import groovy.json.JsonSlurper
+
+// Java 25, official names. The two FML toolchains consume the same source and access rules.
+def repo = file('../..')
+def src = new File(repo, 'src')
+def loader = project.haloLoader
+def forge = loader == 'forge'
+def key = providers.gradleProperty('haloTarget').getOrElse("${loader}-26.2")
+def spec = new JsonSlurper().parse(new File(repo, 'gradle/targets.json'))[key]
+if (spec?.family != "${loader}-modern" || spec.loader != loader || key != "${loader}-${spec.minecraft}" ||
+        spec.yarn || spec.levelStage != 'modern' || spec.releaseReady != false || project.hasProperty('publishTag')) {
+    throw new GradleException("Expected a non-publishing official-name ${loader} target: ${key}")
+}
+def common = new Properties()
+new File(repo, 'gradle.properties').withInputStream { common.load(it) }
+group = common.maven_group
+version = "${common.mod_version}+${spec.minecraft}+${loader}"
+base.archivesName = common.archives_base_name
+layout.buildDirectory.set(new File(repo, "build/targets/${key}"))
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+def adapter = new File(src, "adapters/${spec.adapter}")
+def roots = ['core', 'common', 'gui', 'families/fabric-modern/client', "loaders/${loader}",
+             "loaders/${loader}/stages/modern"].collect { new File(src, it) } + new File(adapter, 'client')
+if (forge) roots.add(new File(src, 'loaders/forge/bus/typed'))
+sourceSets.main {
+    java.setSrcDirs(roots.collect { new File(it, 'java') })
+    kotlin.setSrcDirs(roots.collect { new File(it, 'kotlin') })
+    resources.setSrcDirs(roots.collect { new File(it, 'resources') })
+}
+
+// ForgeGradle reads this file during configuration, before even a clean task runs.
+// Keep the generated file outside build/ and avoid invalidating a cached game on every invocation.
+def rules = file(".gradle/halo/${key}/accesstransformer.cfg")
+def aw = new File(adapter, 'main/resources/bahalo.accesswidener')
+def lines = aw.readLines('UTF-8').collect { it.trim() }.findAll { it && !it.startsWith('#') }
+if (lines.remove(0).tokenize() != ['accessWidener', 'v2', 'official']) {
+    throw new GradleException("Expected official access rules in ${aw}")
+}
+def entries = [:]
+lines.each { line ->
+    def fields = line.tokenize()
+    def (access, kind, owner, name, descriptor) = fields
+    if (!(kind in ['class', 'method', 'field']) || fields.size() != (kind == 'class' ? 3 : 5) ||
+            !(access == 'accessible' || (kind == 'field' && access == 'mutable'))) {
+        throw new GradleException("Unsupported access rule: ${line}")
+    }
+    def member = owner.replace('/', '.') + (name ? ' ' + name : '') + (kind == 'method' ? descriptor : '')
+    if (access == 'mutable' && entries[member] != 'public') {
+        throw new GradleException("Expected accessible before mutable: ${line}")
+    }
+    entries[member] = access == 'mutable' ? 'public-f' : 'public'
+}
+def contents = entries.collect { member, modifier -> "${modifier} ${member}" }.join('\n') + '\n'
+if (!rules.isFile() || rules.getText('UTF-8') != contents) {
+    rules.parentFile.mkdirs()
+    rules.setText(contents, 'UTF-8')
+}
+
+if (forge) {
+    minecraft.accessTransformers.from(rules)
+    minecraft.mavenizerArguments.addAll('--decompile-memory', '4G')
+} else {
+    neoForge {
+        enable {
+            version = spec.loaderVersion
+            disableRecompilation = true
+        }
+        validateAccessTransformers = true
+        accessTransformers.from(rules)
+    }
+}
+
+repositories {
+    if (forge) {
+        minecraft.mavenizer(it)
+        maven fg.forgeMaven
+        maven fg.minecraftLibsMaven
+    }
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://jitpack.io' } }
+        filter { includeModule('com.github.2894638479', 'KotlinMCUI') }
+    }
+}
+dependencies {
+    if (forge) implementation minecraft.dependency("net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}")
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
+    implementation "com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"
+}
+
+def metadata = [version: common.mod_version, minecraft: spec.minecraft, loaderVersion: spec.loaderVersion,
+                fmlMajor: spec.fmlMajor, core: common.kotlinmcui_version]
+if (loader == 'forge') {
+    metadata.pack = groovy.json.JsonOutput.toJson(spec.forgePack + [description: 'Blue Archive Halo resources'])
+}
+processResources {
+    inputs.properties(metadata)
+    from(rules) { into 'META-INF' }
+    filesMatching(['META-INF/*.toml', 'pack.mcmeta']) { expand(metadata) }
+    from(new File(src, 'main/resources')) { include 'assets/blue-archive-halo/icon.png' }
+}
+jar {
+    if (forge) manifest.attributes('MixinConfigs': 'blue-archive-halo-client.mixin.json')
+    from(new File(repo, 'LICENSE')) { rename { "LICENSE_${common.archives_base_name}" } }
+}

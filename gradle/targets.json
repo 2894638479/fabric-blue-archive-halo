@@ -401,6 +401,66 @@
     "releaseReady": false,
     "levelStage": "enum"
   },
+  "forge-26.2": {
+    "family": "forge-modern",
+    "minecraft": "26.2",
+    "loader": "forge",
+    "adapter": "26.2",
+    "loaderVersion": "65.1.10",
+    "fmlMajor": "65",
+    "forgePack": {
+      "min_format": 88,
+      "max_format": 107
+    },
+    "releaseReady": false,
+    "levelStage": "modern",
+    "forgeBootstrap": "official"
+  },
+  "forge-26.1.2": {
+    "family": "forge-modern",
+    "minecraft": "26.1.2",
+    "loader": "forge",
+    "adapter": "26.1",
+    "loaderVersion": "64.1.8",
+    "fmlMajor": "64",
+    "forgePack": {
+      "min_format": 84,
+      "max_format": 101
+    },
+    "releaseReady": false,
+    "levelStage": "modern",
+    "forgeBootstrap": "official"
+  },
+  "forge-26.1.1": {
+    "family": "forge-modern",
+    "minecraft": "26.1.1",
+    "loader": "forge",
+    "adapter": "26.1",
+    "loaderVersion": "63.0.2",
+    "fmlMajor": "63",
+    "forgePack": {
+      "min_format": 84,
+      "max_format": 101
+    },
+    "releaseReady": false,
+    "levelStage": "modern",
+    "forgeBootstrap": "official"
+  },
+  "forge-26.1": {
+    "family": "forge-modern",
+    "minecraft": "26.1",
+    "loader": "forge",
+    "adapter": "26.1",
+    "loaderVersion": "62.0.9",
+    "fmlMajor": "62",
+    "forgePack": {
+      "min_format": 84,
+      "max_format": 101
+    },
+    "releaseReady": false,
+    "levelStage": "modern",
+    "forgeBootstrap": "official"
+  },
   "forge-1.21.11": {
     "family": "forge-yarn",
     "minecraft": "1.21.11",
@@ -410,6 +470,10 @@
     "yarn": "1.21.11+build.4",
     "loaderVersion": "61.2.6",
     "fmlMajor": "61",
+    "forgePack": {
+      "min_format": 75,
+      "max_format": 94
+    },
     "levelStage": "queued",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -423,6 +487,10 @@
     "yarn": "1.21.10+build.2",
     "loaderVersion": "60.1.18",
     "fmlMajor": "60",
+    "forgePack": {
+      "min_format": 69,
+      "max_format": 88
+    },
     "levelStage": "queued",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -436,6 +504,10 @@
     "yarn": "1.21.9+build.1",
     "loaderVersion": "59.0.5",
     "fmlMajor": "59",
+    "forgePack": {
+      "min_format": 69,
+      "max_format": 88
+    },
     "levelStage": "queued",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -449,6 +521,13 @@
     "yarn": "1.21.8+build.1",
     "loaderVersion": "58.1.26",
     "fmlMajor": "58",
+    "forgePack": {
+      "pack_format": 64,
+      "supported_formats": [
+        64,
+        81
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -462,6 +541,13 @@
     "yarn": "1.21.7+build.8",
     "loaderVersion": "57.0.3",
     "fmlMajor": "57",
+    "forgePack": {
+      "pack_format": 64,
+      "supported_formats": [
+        64,
+        81
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -475,6 +561,13 @@
     "yarn": "1.21.6+build.1",
     "loaderVersion": "56.0.9",
     "fmlMajor": "56",
+    "forgePack": {
+      "pack_format": 63,
+      "supported_formats": [
+        63,
+        80
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -488,6 +581,13 @@
     "yarn": "1.21.5+build.1",
     "loaderVersion": "55.1.18",
     "fmlMajor": "55",
+    "forgePack": {
+      "pack_format": 55,
+      "supported_formats": [
+        55,
+        71
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -501,6 +601,13 @@
     "yarn": "1.21.4+build.8",
     "loaderVersion": "54.1.22",
     "fmlMajor": "54",
+    "forgePack": {
+      "pack_format": 46,
+      "supported_formats": [
+        46,
+        61
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -514,6 +621,13 @@
     "yarn": "1.21.3+build.2",
     "loaderVersion": "53.1.16",
     "fmlMajor": "53",
+    "forgePack": {
+      "pack_format": 42,
+      "supported_formats": [
+        42,
+        57
+      ]
+    },
     "levelStage": "pass",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -527,6 +641,13 @@
     "yarn": "1.21.1+build.3",
     "loaderVersion": "52.1.22",
     "fmlMajor": "52",
+    "forgePack": {
+      "pack_format": 34,
+      "supported_formats": [
+        34,
+        48
+      ]
+    },
     "levelStage": "event",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -540,6 +661,13 @@
     "yarn": "1.20.6+build.3",
     "loaderVersion": "50.2.17",
     "fmlMajor": "50",
+    "forgePack": {
+      "pack_format": 32,
+      "supported_formats": [
+        32,
+        41
+      ]
+    },
     "levelStage": "event",
     "releaseReady": false,
     "forgeBootstrap": "official"
@@ -553,6 +681,13 @@
     "yarn": "1.20.4+build.3",
     "loaderVersion": "49.2.13",
     "fmlMajor": "49",
+    "forgePack": {
+      "pack_format": 22,
+      "supported_formats": [
+        22,
+        26
+      ]
+    },
     "levelStage": "event",
     "releaseReady": false,
     "forgeBootstrap": "srg"
@@ -566,6 +701,9 @@
     "yarn": "1.20.1+build.10",
     "loaderVersion": "47.4.6",
     "fmlMajor": "47",
+    "forgePack": {
+      "pack_format": 15
+    },
     "levelStage": "event",
     "releaseReady": true,
     "nativeReview": {

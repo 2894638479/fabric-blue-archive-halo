@@ -17,7 +17,8 @@ class TargetTests(unittest.TestCase):
         # Mutate a private source snapshot, never a working tree or a Gradle cache.
         shutil.copytree(halo.ROOT / "src", self.root / "src")
         for path in ["gradle.properties", "gradle/targets.json", "build.gradle", "builds/fabric-legacy/build.gradle",
-                     "builds/forge/build.gradle", "builds/neoforge/build.gradle", "builds/neoforge-modern/build.gradle"]:
+                     "builds/forge/build.gradle", "builds/neoforge/build.gradle", "builds/neoforge-modern/build.gradle",
+                     "builds/forge-modern/build.gradle"]:
             to = self.root / path
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(halo.ROOT / path, to)
@@ -31,16 +32,44 @@ class TargetTests(unittest.TestCase):
         targets = halo.check(self.root)
         for name, where in [("fabric-26.2", "."), ("fabric-1.21.1", "builds/fabric-legacy"),
                             ("forge-1.20.1", "builds/forge"), ("neoforge-1.21.1", "builds/neoforge"),
-                            ("neoforge-26.2", "builds/neoforge-modern")]:
+                            ("neoforge-26.2", "builds/neoforge-modern"), ("forge-26.2", "builds/forge-modern")]:
             with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify, \
-                    patch("neo_modern.check_game") as game:
+                    patch("fml_modern.check_game") as game:
                 run.return_value.returncode = 0
                 run.return_value.stdout = b""
                 halo.build(self.root, name, targets[name])
                 self.assertEqual(self.root / where, run.call_args.kwargs["cwd"])
                 self.assertIn("-PhaloTarget=" + name, run.call_args.args[0])
                 verify.assert_called_once_with(self.root, name, targets[name])
-                self.assertEqual(game.called, name == "neoforge-26.2")
+                self.assertEqual(game.called, name in {"neoforge-26.2", "forge-26.2"})
+
+    def test_invalid_pack_formats_fail_before_build(self):
+        for name, formats in [
+                ("forge-1.20.1", {"pack_format": 22}),
+                ("forge-1.21.4", {"pack_format": 15, "supported_formats": [46, 61]}),
+                ("forge-1.21.8", {"pack_format": 64}),
+                ("forge-1.21.9", {"pack_format": 69}),
+                ("forge-26.2", {"max_format": 88, "min_format": 107}),
+                ("forge-26.2", None),
+                ("neoforge-26.2", {"max_format": 107, "min_format": 88})]:
+            with self.subTest(name=name, formats=formats), self.assertRaisesRegex(ValueError, "Forge"):
+                original = self.targets[name]
+                self.targets[name] = {**original, "forgePack": formats}
+                self.write()
+                self.targets[name] = original
+                halo.check(self.root)
+
+    def test_official_forge_never_uses_a_yarn_mapping_or_borrowed_neo_review(self):
+        name = "forge-26.1.2"
+        target = self.targets[name]
+        self.assertFalse(halo.release_enabled(dict(target, releaseReady=True), self.targets))
+        for change in [dict(yarn="26.1.2+build.1"), dict(fmlMajor="11"), dict(loaderVersion="26.1.2.130"),
+                       dict(adapter="26.2"), dict(levelStage="queued"), dict(forgeBootstrap="srg"),
+                       dict(nativeReview={}), dict(releaseReady=True), dict(family="forge-yarn")]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.targets[name] = {**target, **change}
+                self.write()
+                halo.check(self.root)
 
     def test_neo_modern_does_not_borrow_yarn_a_fabric_loader_or_a_release_review(self):
         name = "neoforge-26.2"

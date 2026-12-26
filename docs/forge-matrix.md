@@ -1,6 +1,6 @@
 # Forge 适配顺序
 
-范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1、1.21.3～1.21.11 已接入开发构建和[空载预检](versions.md#forge-生产环境)，不是安装支持声明。其余版本仅评估。** 不自动跟随 latest。
+范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1、1.21.3～1.21.11 及 [26.x](versions.md#java-25-原生环境预检) 已接入开发构建和[空载预检](versions.md#forge-生产环境)，不是安装支持声明。** 不自动跟随 latest。
 
 | 优先级 | MC → Forge 调研版本 | 可复用部分 | 必须先验证的部分 |
 | --- | --- | --- | --- |
@@ -10,7 +10,7 @@
 | 已构建 | [1.21.3 → 53.1.16](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.3.html)；[1.21.4 → 54.1.22](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.4.html) | state | 无渲染阶段事件。核对 LivingEntityRenderState 重载和带 Frustum 的区块实体方法，用 `--check-pass` 实测每帧仅提交一次 |
 | 已构建 | [1.21.5 → 55.1.18](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.5.html)；[1.21.6 → 56.0.9](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.6.html)*；[1.21.7 → 57.0.3](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.7.html)*；[1.21.8 → 58.1.26](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.8.html) | pipeline、pipeline-fog | 区块实体回调、管线注册、雾效签名；从 1.21.6 起切换 SectionMesh、EventBus 7 和截图接口 |
 | 已构建 | [1.21.9 → 59.0.5](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.9.html)*；[1.21.10 → 60.1.18](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.10.html)；[1.21.11 → 61.2.6](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.11.html) | queued、queued-setup | 修复 Forge 和 Yarn 的桶方法同名冲突；在正式客户端验证提取过滤和队列提交均只注入一次 |
-| 独立验证 | [26.2 → 65.1.10](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.2.html)；26.1.2 → 64.1.8；26.1.1 → 63.0.2*；26.1 → 62.0.9* | 26.x 共享渲染、官方类名、Java 25 测试世界 | 先验证 Forge 构建工具、加载器入口、补丁和安装器配置；不要把 NeoForge 的 FML 11 启动器当成 Forge 启动器 |
+| 已构建 | [26.1 → 62.0.9](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.1.html)*；[26.1.1 → 63.0.2](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.1.1.html)*；[26.1.2 → 64.1.8](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.1.2.html)；[26.2 → 65.1.10](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.2.html) | 26.x 共享渲染、官方类名、Java 25 测试世界 | ForgeGradle 7、ForgeBootstrap 和静态总线；按补丁检查纹理构造器，实测纹理读取和每帧提交 |
 | 暂不排期 | 1.21.2 | 有共用 state 代码 | 两个官方索引均未列对应 Forge 版本，不借 1.21.1 或 1.21.3 的版本号 |
 
 ## 每批的验收条件

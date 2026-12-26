@@ -23,11 +23,25 @@ MODERN_MAIN = "net.neoforged.fml.startup.Client"
 FORGE_MAIN = "net.minecraftforge.bootstrap.ForgeBootstrap"
 
 
+def pack_formats(version):
+    """Forge reads our mod as both a resource pack and a data pack."""
+    if "resource_major" in version:
+        # Since 1.21.9 an integer upper bound includes all minor revisions.
+        return {"min_format": version["resource_major"], "max_format": version["data_major"]}
+    resource, data = version["resource"], version["data"]
+    formats = {"pack_format": resource}
+    if data != resource:
+        formats["supported_formats"] = [resource, data]
+    return formats
+
+
 def forge_args(info, target):
     """Forge 49+ installs both game jars on the classpath instead of the 47 module path."""
     mc, version = target["minecraft"], target["loaderVersion"]
     game = ["--launchTarget", "forge_client"]
     jvm = ["-Djava.net.preferIPv6Addresses=system"]
+    if target["family"] == "forge-modern":
+        jvm.append("-XX:+UseCompactObjectHeaders")
     if (target["loader"] != "forge" or not target.get("forgeBootstrap")
             or info.get("id") != profile_id(target) or info.get("inheritsFrom") != mc
             or info.get("mainClass") != FORGE_MAIN or info.get("arguments") != dict(game=game, jvm=jvm)):
@@ -70,22 +84,27 @@ def profile_id(target):
     return "neoforge-" + version
 
 
+def supports_pass_check(target):
+    return (target["family"] in halo.FML_MODERN
+            or (target["loader"] == "forge" and target.get("levelStage") in {"pass", "queued"}))
+
+
 def pass_payload(target):
     """Isolate the verified Java injectors, never the full mod or backend."""
-    if target["loader"] != "forge" or target.get("levelStage") not in {"pass", "queued"}:
-        raise ValueError("Pass check needs a Forge block entity pass")
-    name = "forge-" + target["minecraft"]
+    if not supports_pass_check(target):
+        raise ValueError("Pass check needs an FML block entity pass")
+    name = target["loader"] + "-" + target["minecraft"]
     path, version = halo.binary_path(ROOT, name, target)
     halo.inspect_binary(ROOT, path, version, target)
     with zipfile.ZipFile(path) as jar:
         if target["levelStage"] == "pass":
             return {n: jar.read(n) for n in (fml.FORGE_PASS, f"{halo.PACKAGE}/mixin/BeaconPassMixin.class")}
-        # QueuedWorldMixin shares its config with renderers needing Kotlin. Keep
-        # both Java injectors but leave out every other renderer and the Kotlin entry.
+        # Keep only the Java injectors under test, excluding the Kotlin entry.
         config = json.loads(jar.read(fml.MIXINS))
-        keep = ["WorldRendererMixin", "QueuedWorldMixin"]
+        keep = (["LevelRendererMixin", "RenderSetupMixin"] if target["family"] in halo.FML_MODERN
+                else ["WorldRendererMixin", "QueuedWorldMixin"])
         if not set(keep).issubset(config["client"]):
-            raise ValueError("Missing queued injector")
+            raise ValueError("Missing render injector")
         config["client"] = keep
         classes = [f"{halo.PACKAGE}/mixin/{cls}.class" for cls in config["client"]]
         if fml.bundles_extras(target):
@@ -100,7 +119,7 @@ def runtime(folder, instance, cache, target, offline, payload=None):
     mc = target["minecraft"]
     profile = profile_id(target)
     info = json.loads((instance / "versions" / profile / (profile + ".json")).read_bytes())
-    modern = target["family"] == "neoforge-modern"
+    modern = target["family"] in halo.FML_MODERN
     forge = target.get("forgeBootstrap")
     if forge:
         jvm, game = forge_args(info, target)
@@ -114,6 +133,10 @@ def runtime(folder, instance, cache, target, offline, payload=None):
     client = loom / mc / "minecraft-client.jar"
     if vanilla["id"] != mc or digest(client, "sha1") != vanilla["downloads"]["client"]["sha1"]:
         raise ValueError("Wrong Minecraft client")
+    with zipfile.ZipFile(client) as jar:
+        formats = pack_formats(json.loads(jar.read("version.json"))["pack_version"])
+    if target["loader"] == "forge" and formats != target["forgePack"]:
+        raise ValueError(f"Wrong Forge pack metadata for {mc}: expected {formats}")
     create_world(folder, world_version(client, mc), version_name=mc if modern else None)
     assets = loom / "assets"
     index = mc + "-" + vanilla["assetIndex"]["id"]
@@ -144,7 +167,11 @@ def runtime(folder, instance, cache, target, offline, payload=None):
                           if d["name"].startswith("net.minecraftforge:forge:") and d["name"].endswith(":client"))
         if libs / client_jar not in cp:
             raise ValueError("Missing ForgeBootstrap game jar")
-        forge_client.check(libs / client_jar, target)
+        if modern:
+            import fml_modern
+            fml_modern.check_patched(libs / client_jar, "forge-" + mc, target)
+        else:
+            forge_client.check(libs / client_jar, target)
     neo = target["loader"] == "neoforge"
     if not modern and not forge:
         jvm = [Template(s).substitute(version_name=mc, library_directory="fml-libraries", classpath_separator=":")
@@ -170,7 +197,7 @@ def runtime(folder, instance, cache, target, offline, payload=None):
     def add(group, name, version, suffix=""):
         extras.append(stage(f"{group}/{name}/{version}/{name}-{version}{suffix}.jar"))
 
-    if modern:
+    if neo and modern:
         add("net/neoforged", "minecraft-client-patched", target["loaderVersion"])
         add("net/neoforged", "neoforge", target["loaderVersion"], "-universal")
     elif not forge:
@@ -186,7 +213,7 @@ def runtime(folder, instance, cache, target, offline, payload=None):
         if not neo:
             for name in ("fmlcore", "javafmllanguage", "lowcodelanguage", "mclanguage"):
                 add(group, name, version)
-    compile_probe(folder, target, extras + cp, payload)
+    compile_probe(folder, target, extras + cp, formats, payload)
     quick_play = [] if defer_world(target) else ["--quickPlaySingleplayer", "HaloTest"]
     return ["-Xmx2304m", "-XX:ActiveProcessorCount=4", *jvm, "-cp", os.pathsep.join(map(str, cp)),
             info["mainClass"], *game, "--username", "HaloTest", "--version", mc, "--accessToken", "0",
@@ -207,7 +234,7 @@ def official_view(target):
     return "legacy"
 
 
-def compile_probe(folder, target, cp, payload=None):
+def compile_probe(folder, target, cp, formats, payload=None):
     """Private test mod, compiled against installed SRG/Mojang names without Halo or any Kotlin jar."""
     official = target["loader"] == "neoforge" or target.get("forgeBootstrap") == "official"
     src = (ROOT / "tools/legacy-test/NoCursorMixin.java").read_text(encoding="utf8")
@@ -217,26 +244,39 @@ def compile_probe(folder, target, cp, payload=None):
                      .replace("method_15984", "grabOrReleaseMouse" if official else "m_84833_"), encoding="utf8")
     classes = folder / "classes"
     classes.mkdir()
-    modern = target["family"] == "neoforge-modern"
+    modern = target["family"] in halo.FML_MODERN
     release = halo_isolated.game_java(target["minecraft"])
     driver = PROBE / target["loader"]
     view = driver / "View.java"
+    driver_source = driver / "Driver.java"
+    if target["family"] == "forge-modern":
+        # The 26.x ModList API is static.
+        source = driver_source.read_text(encoding="utf8").replace("ModList.get().", "ModList.")
+        driver_source = folder / "Driver.java"
+        driver_source.write_text(source, encoding="utf8")
     extra = []
     if target["loader"] == "forge":
         extra.append(driver / halo.forge_bus(target) / "Ticks.java")
     if payload:
-        check = driver / "pass"
-        sink = "BufferedBeaconsKt.java" if target["levelStage"] == "pass" else "queued/ClientCacheBeaconsRenderer.java"
-        extra.extend([check / "FrameMixin.java", check / "BeaconFrames.java", check / sink])
-        if target["levelStage"] == "queued":
-            extra.append(check / "queued/FilterCheck.java")
+        check = PROBE / "dispatch"
+        extra.append(check / "BeaconFrames.java")
+        if modern:
+            # 26.2 renamed LevelRenderer.renderLevel; GameRenderer still encloses the world frame.
+            extra.extend(check / "modern" / n for n in
+                         ("FrameMixin.java", "Entry.java", "RenderParam.java", "ClientCacheBeaconsRenderer.java"))
+        else:
+            extra.append(check / "FrameMixin.java")
+            if target["levelStage"] == "queued":
+                extra.extend([check / "queued/ClientCacheBeaconsRenderer.java", check / "queued/FilterCheck.java"])
+            else:
+                extra.append(check / "BufferedBeaconsKt.java")
     if defer_world(target):
         extra.append(driver / "StartFromTitle.java")
     if official:
         extra.append(PROBE / "official/OfficialProbe.java")
         view = PROBE / "official" / official_view(target) / "View.java"
     cmd = ["javac", "--release", str(release), "-proc:none", "-encoding", "UTF-8",
-           "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver / "Driver.java", view, *extra,
+           "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver_source, view, *extra,
            PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java"]
     with (folder / "javac.log").open("wb") as stream:
         subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, check=True,
@@ -247,22 +287,23 @@ def compile_probe(folder, target, cp, payload=None):
         raise ValueError("Missing cursor guard")
     with zipfile.ZipFile(folder / "mods/halo-probe.jar", "x") as jar:
         neo = target["loader"] == "neoforge"
-        if not modern:
-            pack = {"1.20.1": 15, "1.20.4": 22, "1.20.6": 32}.get(target["minecraft"], 34)
-            jar.writestr("pack.mcmeta", json.dumps({"pack": {"pack_format": pack, "description": "Halo test"}}))
+        if not neo or not modern:
+            # Forge treats a mod without valid pack metadata as a loading warning.
+            jar.writestr("pack.mcmeta", json.dumps({"pack": {"description": "Halo test", **formats}}))
         for p in classes.rglob("*.class"):
             jar.write(p, p.relative_to(classes))
         toml = ('modLoader="javafml"\nloaderVersion="[' + target["fmlMajor"] + ',)"\nlicense="MIT"\n'
                 '[[mods]]\nmodId="halotest"\nversion="1.0.0"\ndisplayName="Halo test"\n')
+        configs = ["halotest.mixins.json"]
+        if payload:
+            configs.append(fml.FORGE_PASS)
+            for name, data in payload.items():
+                jar.writestr(name, data)
         if neo:
-            toml += '[[mixins]]\nconfig="halotest.mixins.json"\n'
+            toml += "".join(f'[[mixins]]\nconfig="{name}"\n' for name in configs)
         else:
-            configs = "halotest.mixins.json"
-            if payload:
-                configs += "," + fml.FORGE_PASS
-                for name, data in payload.items():
-                    jar.writestr(name, data)
-            jar.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\r\nMixinConfigs: {configs}\r\n\r\n")
+            jar.writestr("META-INF/MANIFEST.MF",
+                         f"Manifest-Version: 1.0\r\nMixinConfigs: {','.join(configs)}\r\n\r\n")
         jar.writestr(fml.NEO_TOML if neo else fml.FORGE_TOML, toml)
         jar.writestr("halotest.mixins.json", json.dumps({"required": True, "minVersion": "0.8",
                      "package": "test.mixin", "compatibilityLevel": "JAVA_17",
@@ -322,15 +363,14 @@ def main():
     p.add_argument("--wsl-distro", default="Ubuntu")
     p.add_argument("--offline", action="store_true")
     p.add_argument("--check-pass", action="store_true",
-                   help="preflight only: count calls from the local Forge block entity mixin, no rendering")
+                   help="preflight only: count calls from the local FML block entity mixin, no rendering")
     p.add_argument("--pack", type=Path, help="shader zip for shader mode only")
     args = p.parse_args()
     if bool(args.pack) != (args.mode == "shader"):
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
-    if args.check_pass and (args.mode != "preflight" or target["loader"] != "forge"
-                            or target.get("levelStage") not in {"pass", "queued"}):
-        p.error("--check-pass needs a Forge pass or queued preflight")
+    if args.check_pass and (args.mode != "preflight" or not supports_pass_check(target)):
+        p.error("--check-pass needs a Forge pass/queued or modern FML preflight")
     if args.mode == "preflight":
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
             p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
@@ -373,6 +413,8 @@ def verify_preflight(folder, code, java, payload=None):
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
     if payload:
         required += ("FMLPROBE one beacon callback per frame",)
+        if f"{halo.PACKAGE}/mixin/RenderSetupMixin.class" in payload:
+            required += ("FMLPROBE render setup textures available",)
         if f"{halo.PACKAGE}/mixin/WorldRendererMixin.class" in payload:
             required += ("FMLPROBE section filter installed once",)
         with zipfile.ZipFile(folder / "mods/halo-probe.jar") as probe:

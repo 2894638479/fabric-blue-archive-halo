@@ -1,0 +1,11 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id 'net.minecraftforge.gradle' version '7.0.42'
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.serialization'
+}
+
+kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_25)
+ext.haloLoader = 'forge'
+apply from: file('../../gradle/halo-fml-modern.gradle')

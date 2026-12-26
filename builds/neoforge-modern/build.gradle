@@ -1,4 +1,3 @@
-import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,91 +6,6 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
 
-def repo = file('../..')
-def src = new File(repo, 'src')
-def key = providers.gradleProperty('haloTarget').getOrElse('neoforge-26.2')
-def spec = new JsonSlurper().parse(new File(repo, 'gradle/targets.json'))[key]
-if (spec?.family != 'neoforge-modern' || spec.loader != 'neoforge' || key != "neoforge-${spec.minecraft}" ||
-        spec.yarn || spec.levelStage != 'modern' || spec.releaseReady != false || project.hasProperty('publishTag')) {
-    throw new GradleException("Expected a non-publishing official-name NeoForge target: ${key}")
-}
-def common = new Properties()
-new File(repo, 'gradle.properties').withInputStream { common.load(it) }
-group = common.maven_group
-version = "${common.mod_version}+${spec.minecraft}+neoforge"
-base.archivesName = common.archives_base_name
-layout.buildDirectory.set(new File(repo, "build/targets/${key}"))
-java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_25)
-
-def adapter = new File(src, "adapters/${spec.adapter}")
-def roots = ['core', 'common', 'gui', 'families/fabric-modern/client', 'loaders/neoforge',
-             'loaders/neoforge/stages/modern'].collect { new File(src, it) } + new File(adapter, 'client')
-sourceSets.main {
-    java.setSrcDirs(roots.collect { new File(it, 'java') })
-    kotlin.setSrcDirs(roots.collect { new File(it, 'kotlin') })
-    resources.setSrcDirs(roots.collect { new File(it, 'resources') })
-}
-
-// Both loaders use official names. Generate the native rules from the adapter's
-// access widener, rejecting unsupported constructs instead of silently skipping them.
-def rules = layout.buildDirectory.file('generated/halo/accesstransformer.cfg')
-def generateAT = tasks.register('generateHaloAccessTransformer') {
-    def aw = new File(adapter, 'main/resources/bahalo.accesswidener')
-    inputs.file(aw)
-    outputs.file(rules)
-    doLast {
-        def lines = aw.readLines('UTF-8').collect { it.trim() }.findAll { it && !it.startsWith('#') }
-        if (lines.remove(0).tokenize() != ['accessWidener', 'v2', 'official']) {
-            throw new GradleException("Expected official access rules in ${aw}")
-        }
-        def entries = [:]
-        lines.each { line ->
-            def fields = line.tokenize()
-            def (access, kind, owner, name, descriptor) = fields
-            if (!(kind in ['class', 'method', 'field']) || fields.size() != (kind == 'class' ? 3 : 5) ||
-                    !(access == 'accessible' || (kind == 'field' && access == 'mutable'))) {
-                throw new GradleException("Unsupported access rule: ${line}")
-            }
-            def member = owner.replace('/', '.') + (name ? ' ' + name : '') + (kind == 'method' ? descriptor : '')
-            if (access == 'mutable' && entries[member] != 'public') {
-                throw new GradleException("Expected accessible before mutable: ${line}")
-            }
-            entries[member] = access == 'mutable' ? 'public-f' : 'public'
-        }
-        def output = rules.get().asFile
-        output.parentFile.mkdirs()
-        output.setText(entries.collect { member, modifier -> "${modifier} ${member}" }.join('\n') + '\n', 'UTF-8')
-    }
-}
-
-neoForge {
-    enable {
-        version = spec.loaderVersion
-        disableRecompilation = true
-    }
-    validateAccessTransformers = true
-    accessTransformers.from(generateAT)
-}
-
-repositories {
-    mavenCentral()
-    exclusiveContent {
-        forRepository { maven { url = 'https://jitpack.io' } }
-        filter { includeModule('com.github.2894638479', 'KotlinMCUI') }
-    }
-}
-dependencies {
-    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
-    implementation "com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"
-}
-
-def metadata = [version: common.mod_version, minecraft: spec.minecraft, loaderVersion: spec.loaderVersion,
-                fmlMajor: spec.fmlMajor, core: common.kotlinmcui_version]
-processResources {
-    inputs.properties(metadata)
-    from(generateAT) { into 'META-INF' }
-    filesMatching('META-INF/*.toml') { expand(metadata) }
-    from(new File(src, 'main/resources')) { include 'assets/blue-archive-halo/icon.png' }
-}
-jar { from(new File(repo, 'LICENSE')) { rename { "LICENSE_${common.archives_base_name}" } } }
+ext.haloLoader = 'neoforge'
+apply from: file('../../gradle/halo-fml-modern.gradle')

@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories {
+        maven {
+            url = 'https://maven.minecraftforge.net/'
+            content { includeGroupByRegex 'net[.]minecraftforge([.].*)?' }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'halo-forge-modern'
+apply from: file('../../gradle/halo-kotlin-plugins.gradle')

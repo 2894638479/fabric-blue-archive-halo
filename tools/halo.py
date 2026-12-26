@@ -15,10 +15,11 @@ import widener
 
 ROOT = Path(__file__).resolve().parents[1]
 FML_YARN = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
-FML = {**FML_YARN, "neoforge-modern": "neoforge"}
-MODERN = {"fabric-modern", "neoforge-modern"}
+FML_MODERN = {"neoforge-modern": "neoforge", "forge-modern": "forge"}
+FML = {**FML_YARN, **FML_MODERN}
+MODERN = {"fabric-modern", *FML_MODERN}
 BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy",
-          "neoforge-modern": "builds/neoforge-modern",
+          **{family: "builds/" + family for family in FML_MODERN},
           **{family: "builds/" + loader for family, loader in FML_YARN.items()}}
 PACKAGE = "io/github/u2894638479/bahalo"
 UI_MARKER = "META-INF/kotlinmcui/entries"
@@ -41,6 +42,25 @@ def unique(pairs):
 
 def forge_bus(t):
     return "typed" if int(t["fmlMajor"]) >= 56 else "classic"
+
+
+def valid_forge_pack(major, formats):
+    if not isinstance(formats, dict):
+        return False
+    if major == "47":
+        return formats == {"pack_format": 15}
+    if int(major) >= 59:
+        lo, hi = formats.get("min_format"), formats.get("max_format")
+        if set(formats) != {"min_format", "max_format"}:
+            return False
+    else:
+        span = formats.get("supported_formats")
+        if not isinstance(span, list) or len(span) != 2:
+            return False
+        lo, hi = span
+        if formats != {"pack_format": lo, "supported_formats": span}:
+            return False
+    return type(lo) is type(hi) is int and 0 < lo < hi
 
 
 def requires_phase_rules(t):
@@ -69,11 +89,21 @@ def check_sources(src, target):
         if target["loader"] == "neoforge":
             stages = ("modern",) if modern else ("enum", "typed", "queued")
         else:
+            required.append(loader / "resources/pack.mcmeta")
             bus = loader / "bus" / forge_bus(target)
             roots.append(bus)
             required.append(bus / "kotlin" / PACKAGE / "ForgeEvents.kt")
+            api = loader / ("stages/modern" if modern else "yarn")
+            if not modern:
+                roots.append(api)
+                if forge_bus(target) == "typed":
+                    roots.append(bus / "yarn")
+                    required.append(bus / "yarn/kotlin" / PACKAGE / "RenderBus.kt")
+            required.append(api / "kotlin" / PACKAGE / "ForgeMods.kt")
             profile = target.get("renderHook")
-            if profile in {"entity", "entity-120"}:
+            if modern:
+                stages = ("modern",)
+            elif profile in {"entity", "entity-120"}:
                 stages = ("event",)
             elif profile in {"queued", "queued-setup"}:
                 stages = ("queued",)
@@ -153,7 +183,7 @@ def check_sources(src, target):
                          family / "kotlin" / PACKAGE / "HaloPipeline.kt",
                          family / "kotlin" / PACKAGE / "render/BeaconHaloRenderer.kt",
                          adapter / "client/java" / PACKAGE / "mixin/LevelRendererMixin.java",
-                         adapter / "client/java" / PACKAGE / "mixin/RenderSetupMixin.java"])
+                         family / "java" / PACKAGE / "mixin/RenderSetupMixin.java"])
     if not any((root / "resources/blue-archive-halo-client.mixin.json").is_file() for root in roots):
         raise ValueError(f"missing mixin configuration for {target['family']}")
     gui = src / "gui"
@@ -244,21 +274,26 @@ def check(root):
         if {"uiAdapter", "uiCore", "uiLoader", "uiFabricKotlin"}.intersection(target):
             raise ValueError(f"{name}: per-target UI overrides are obsolete")
         required = ["fabricApi", "modMenu"]
-        if family == "forge-yarn":
+        if loader == "forge":
             runtime = {"1.20.1": ("47", None), "1.20.4": ("49", "srg"),
                        "1.20.6": ("50", "official"), "1.21.1": ("52", "official"),
                        "1.21.3": ("53", "official"), "1.21.4": ("54", "official"),
                        "1.21.5": ("55", "official"), "1.21.6": ("56", "official"),
                        "1.21.7": ("57", "official"), "1.21.8": ("58", "official"),
                        "1.21.9": ("59", "official"), "1.21.10": ("60", "official"),
-                       "1.21.11": ("61", "official")}
+                       "1.21.11": ("61", "official"), "26.1": ("62", "official"),
+                       "26.1.1": ("63", "official"), "26.1.2": ("64", "official"),
+                       "26.2": ("65", "official")}
             major, naming = runtime.get(target["minecraft"], (None, None))
-            if (not major or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
+            if (not major or (family in FML_MODERN) != target["minecraft"].startswith("26.")
+                    or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
                     or not re.fullmatch(major + r"\.\d+\.\d+", str(target.get("loaderVersion")))
                     or (naming and ("nativeReview" in target or target.get("releaseReady") is not False))):
                 raise ValueError(f"{name}: invalid Forge runtime or release status")
-        elif "forgeBootstrap" in target:
-            raise ValueError(f"{name}: Forge bootstrap on a foreign loader")
+            if not valid_forge_pack(major, target.get("forgePack")):
+                raise ValueError(f"{name}: invalid Forge pack formats")
+        elif "forgeBootstrap" in target or "forgePack" in target:
+            raise ValueError(f"{name}: Forge metadata on a foreign loader")
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
@@ -267,9 +302,11 @@ def check(root):
                 mc = target["minecraft"]
                 prefix = mc + (".0" if mc.count(".") == 1 else "")
                 if (base.get("family") != "fabric-modern" or "yarn" in target or "nativeReview" in target
-                        or target.get("fmlMajor") != "11" or target.get("releaseReady") is not False
-                        or not re.fullmatch(re.escape(prefix) + r"\.\d+(?:-beta)?", str(target.get("loaderVersion")))):
-                    raise ValueError(f"{name}: invalid official NeoForge target or release status")
+                        or target.get("releaseReady") is not False):
+                    raise ValueError(f"{name}: invalid official-name FML target or release status")
+                if loader == "neoforge" and (target.get("fmlMajor") != "11" or not re.fullmatch(
+                        re.escape(prefix) + r"\.\d+(?:-beta)?", str(target.get("loaderVersion")))):
+                    raise ValueError(f"{name}: invalid official NeoForge target")
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
                     or (legacy and target.get("renderHook") not in profiles)
                     or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
@@ -377,8 +414,11 @@ def affected(targets, changed, root=ROOT):
         elif parts[:3] == ["src", "loaders", "fml"] and len(parts) > 3 and parts[3] in {"buffered", "queued"}:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN
                       and (t.get("levelStage") == "queued") == (parts[3] == "queued")]
+        elif parts[:4] == ["src", "loaders", "forge", "yarn"]:
+            owners = [n for n, t in targets.items() if t["family"] == "forge-yarn"]
         elif parts[:4] == ["src", "loaders", "forge", "bus"] and len(parts) > 4:
-            owners = [n for n, t in targets.items() if t["loader"] == "forge" and forge_bus(t) == parts[4]]
+            owners = [n for n, t in targets.items() if t["loader"] == "forge" and forge_bus(t) == parts[4]
+                      and (parts[5:6] != ["yarn"] or t["family"] == "forge-yarn")]
         elif (parts[:2] == ["src", "loaders"] and len(parts) > 4
               and parts[2] in {"forge", "neoforge"} and parts[3] == "stages"):
             owners = [n for n, t in targets.items() if t["loader"] == parts[2] and t.get("levelStage") == parts[4]]
@@ -387,8 +427,10 @@ def affected(targets, changed, root=ROOT):
                       or (parts[2] == "fml" and t["family"] in FML_YARN)]
         elif parts[:2] == ["src", "families"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["family"] == parts[2]]
-        elif path.startswith("builds/neoforge-modern/"):
-            owners = [n for n, t in targets.items() if t["family"] == "neoforge-modern"]
+        elif path == "gradle/halo-fml-modern.gradle":
+            owners = [n for n, t in targets.items() if t["family"] in FML_MODERN]
+        elif len(parts) > 2 and parts[0] == "builds" and parts[1] in FML_MODERN:
+            owners = [n for n, t in targets.items() if t["family"] == parts[1]]
         elif path.startswith("builds/fabric-legacy/"):
             owners = [n for n, t in targets.items() if t["family"] == "fabric-legacy"]
         else:
@@ -486,9 +528,9 @@ def gradle(root, name, target, task, offline=False):
 def build(root, name, target, offline=False):
     gradle(root, name, target, "build", offline)
     check_jar(root, name, target)
-    if target["family"] == "neoforge-modern":
-        import neo_modern
-        neo_modern.check_game(root, name, target)
+    if target["family"] in FML_MODERN:
+        import fml_modern
+        fml_modern.check_game(root, name, target)
 
 
 def main():

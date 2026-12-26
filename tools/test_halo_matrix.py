@@ -225,10 +225,13 @@ class MatrixTests(unittest.TestCase):
         affected = matrix.halo.affected
         versions = {"26.1.2", "26.1.1", "26.1"}
         self.assertEqual(set(affected(targets, ["src/adapters/26.1/client/foo.kt"])),
-                         {f"{loader}-{v}" for loader in ("fabric", "neoforge") for v in versions})
+                         {f"{loader}-{v}" for loader in ("fabric", "neoforge", "forge") for v in versions})
         fabric = {"fabric-" + v for v in versions | {"26.2"}}
         neo = {"neoforge-" + v for v in versions | {"26.2"}}
-        self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/kotlin/X.kt"])), fabric | neo)
+        official = {"forge-" + v for v in versions | {"26.2"}}
+        self.assertEqual(set(affected(targets, ["builds/forge-modern/build.gradle"])), official)
+        self.assertEqual(set(affected(targets, ["gradle/halo-fml-modern.gradle"])), neo | official)
+        self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/kotlin/X.kt"])), fabric | neo | official)
         self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/fabric/kotlin/X.kt"])), fabric)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/modern/kotlin/X.kt"])), neo)
         self.assertEqual(set(affected(targets, ["builds/neoforge-modern/build.gradle"])), neo)

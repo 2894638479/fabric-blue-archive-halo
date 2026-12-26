@@ -52,7 +52,9 @@ def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(s
 roots.add(new File(src, hooks.contains('queued') ? 'loaders/fml/queued' : 'loaders/fml/buffered'))
 if (!neo) {
     def bus = spec.fmlMajor.toInteger() >= 56 ? 'typed' : 'classic'
+    roots.add(new File(src, 'loaders/forge/yarn'))
     roots.add(new File(src, "loaders/forge/bus/${bus}"))
+    if (bus == 'typed') roots.add(new File(src, 'loaders/forge/bus/typed/yarn'))
 }
 def stages = neo ? ['enum', 'typed', 'queued'] : ['event', 'pass', 'queued']
 if (!(spec.levelStage in stages) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
@@ -123,10 +125,13 @@ dependencies {
 
 def metadata = [version: common.mod_version, minecraft: spec.minecraft, loaderVersion: spec.loaderVersion,
                 fmlMajor: spec.fmlMajor, core: common.kotlinmcui_version]
+if (loader == 'forge') {
+    metadata.pack = groovy.json.JsonOutput.toJson(spec.forgePack + [description: 'Blue Archive Halo resources'])
+}
 processResources {
     inputs.properties(metadata)
     from(rules)
-    filesMatching('META-INF/*.toml') { expand(metadata) }
+    filesMatching(['META-INF/*.toml', 'pack.mcmeta']) { expand(metadata) }
     from(new File(src, 'main/resources')) { include 'assets/blue-archive-halo/icon.png' }
 }
 jar { from(new File(repo, 'LICENSE')) { rename { "LICENSE_${common.archives_base_name}" } } }

@@ -14,6 +14,9 @@ file('../../builds/fabric-legacy/gradle.properties').withInputStream { legacy.lo
 // Separate configurations avoid version conflict resolution evicting the older
 // Kotlin metadata/stdlib. Resolve Loom as data, never apply it or load a game.
 def coordinates = [
+    // Architectury runs this before any Forge tasks. Its old Gson, fastcsv and
+    // SpecialSource versions are not pulled in by the current Loom plugins.
+    'net.minecraftforge:installertools:1.2.0',
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.0.21',
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.20',
     "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",

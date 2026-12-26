@@ -14,7 +14,7 @@ import halo_status
 import fml
 import fml_smoke
 import forge_client
-import neo_modern
+import fml_modern
 import halo_isolated
 import halo_report
 
@@ -40,6 +40,7 @@ class FmlTests(unittest.TestCase):
                           "forge-1.21.1": "52", "forge-1.21.3": "53", "forge-1.21.4": "54",
                           "forge-1.21.5": "55", "forge-1.21.6": "56", "forge-1.21.7": "57", "forge-1.21.8": "58",
                           "forge-1.21.9": "59", "forge-1.21.10": "60", "forge-1.21.11": "61",
+                          "forge-26.1": "62", "forge-26.1.1": "63", "forge-26.1.2": "64", "forge-26.2": "65",
                           "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
                           "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
                           "neoforge-1.21.5": "7"}
@@ -58,17 +59,23 @@ class FmlTests(unittest.TestCase):
                         fml.descriptor(data, t, self.props)
 
     def test_26x_patched_minecraft_must_match_both_adapter_and_fog_call(self):
+        adapter = "26.2"
+        forge_map = False
+        textures = True
+
         def javap(cmd, **kwargs):
             from types import SimpleNamespace
-            world, setup = neo_modern.signatures("26.2")
+            world, setup = fml_modern.signatures(adapter, forge=forge_map)
             method, descriptor = {
                 "LevelRenderer": ("submitBlockEntities", world),
                 "RenderSetup": ("net.minecraft.client.renderer.rendertype.RenderSetup", setup),
-                "LivingEntityRenderer": ("submit", neo_modern.PLAYER),
-                "BeaconRenderer": ("submitBeaconBeam", f"({neo_modern.POSE}{neo_modern.COLLECTOR}FFIII)V"),
+                "LivingEntityRenderer": ("submit", fml_modern.PLAYER),
+                "BeaconRenderer": ("submitBeaconBeam", f"({fml_modern.POSE}{fml_modern.COLLECTOR}FFIII)V"),
                 "GameRenderer": ("extractCamera", "(Lnet/minecraft/client/DeltaTracker;FF)V"),
             }[cmd[-1].split(".")[-1]]
             text = f"  public void {method}();\n    descriptor: {descriptor}\n"
+            if method.endswith(".RenderSetup") and textures:
+                text += "  final java.util.Map textures;\n    descriptor: Ljava/util/Map;\n"
             if method == "extractCamera":
                 text += "    Code:\n       // Method " + fog + "\n"
             return SimpleNamespace(stdout=text.encode())
@@ -76,16 +83,41 @@ class FmlTests(unittest.TestCase):
         fog = "net/minecraft/client/renderer/fog/FogRenderer.setupFog:(Lnet/minecraft/client/Camera;" \
               "ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)" \
               "Lnet/minecraft/client/renderer/fog/FogData;"
-        with patch("neo_modern.subprocess.run", side_effect=javap):
-            def check(mc):
-                key = "neoforge-" + mc
-                neo_modern.check_game(halo.ROOT, key, self.native[key])
+        with patch("fml_modern.subprocess.run", side_effect=javap):
+            def check(mc, loader="neoforge"):
+                key = loader + "-" + mc
+                fml_modern.check_game(halo.ROOT, key, self.native[key])
             check("26.2")
+            check("26.2", "forge")
             with self.assertRaisesRegex(ValueError, "submitBlockEntities"):
                 check("26.1.2")
+            adapter = "26.1"
+            check("26.1.2")
+            with self.assertRaisesRegex(ValueError, "RenderSetup"):
+                check("26.1.2", "forge")
+            forge_map = True
+            check("26.1.2", "forge")
+            textures = False
+            with self.assertRaisesRegex(ValueError, "textures"):
+                check("26.1.2", "forge")
+            adapter = "26.2"
+            textures = True
             fog = "missing"
             with self.assertRaisesRegex(ValueError, "fog setup"):
                 check("26.2")
+
+    def test_forge_pack_tracks_the_verified_client_not_the_adapter(self):
+        for mc, version in {
+            "1.20.1": dict(resource=15, data=15),
+            "1.20.6": dict(resource=32, data=41),
+            "1.21.8": dict(resource=64, data=81),
+            "1.21.9": dict(resource_major=69, resource_minor=0, data_major=88, data_minor=0),
+            "1.21.11": dict(resource_major=75, resource_minor=0, data_major=94, data_minor=1),
+            "26.1": dict(resource_major=84, resource_minor=0, data_major=101, data_minor=1),
+            "26.2": dict(resource_major=88, resource_minor=0, data_major=107, data_minor=1),
+        }.items():
+            with self.subTest(mc=mc):
+                self.assertEqual(fml_smoke.pack_formats(version), self.targets["forge-" + mc]["forgePack"])
 
     def test_only_forge_49_waits_for_title_before_opening_world(self):
         deferred = {key for key, t in self.native.items() if fml_smoke.defer_world(t)}
@@ -96,7 +128,7 @@ class FmlTests(unittest.TestCase):
             if not t.get("forgeBootstrap"):
                 continue
             mc = t["minecraft"]
-            major = 17 if mc == "1.20.4" else 21
+            major = 25 if mc.startswith("26.") else (17 if mc == "1.20.4" else 21)
             v = t["loaderVersion"]
             self.assertFalse(t["releaseReady"])
             self.assertEqual(t["forgeBootstrap"], "srg" if major == 17 else "official")
@@ -104,9 +136,11 @@ class FmlTests(unittest.TestCase):
             jars = [dict(name=f"net.minecraftforge:forge:{mc}-{v}:{kind}") for kind in ("universal", "client")]
             if int(t["fmlMajor"]) >= 60:
                 jars.append(dict(name="io.github.llamalad7:mixinextras-forge:0.5.3"))
-            self.assertTrue(fml.bundles_extras(t))
+            self.assertEqual(fml.bundles_extras(t), major != 25)
             game = ["--launchTarget", "forge_client"]
             jvm = ["-Djava.net.preferIPv6Addresses=system"]
+            if major == 25:
+                jvm.append("-XX:+UseCompactObjectHeaders")
             info = dict(id=f"{mc}-forge-{v}", mainClass=fml_smoke.FORGE_MAIN, inheritsFrom=mc,
                         arguments=dict(jvm=jvm, game=game), libraries=jars)
             self.assertEqual((jvm, game), fml_smoke.forge_args(info, t))
@@ -281,6 +315,12 @@ class FmlTests(unittest.TestCase):
                 with self.subTest(name=name, change=change), self.assertRaises(ValueError):
                     fml_smoke.modern_args({**profile, **change}, target)
 
+    def test_pass_probe_is_limited_to_real_java_injection_points(self):
+        for target in self.native.values():
+            self.assertEqual(fml_smoke.supports_pass_check(target),
+                             target["levelStage"] == "modern" or (
+                                 target["loader"] == "forge" and target["levelStage"] in {"pass", "queued"}))
+
     def test_preflight_is_not_halo_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -301,6 +341,14 @@ class FmlTests(unittest.TestCase):
             fml_smoke.verify_preflight(folder, 0, 25, payload)
             with self.assertRaisesRegex(ValueError, "verified beacon mixin"):
                 fml_smoke.verify_preflight(folder, 0, 25, {fml.FORGE_PASS: b"other"})
+            setup = f"{halo.PACKAGE}/mixin/RenderSetupMixin.class"
+            with zipfile.ZipFile(folder / "mods/halo-probe.jar", "a") as jar:
+                jar.writestr(setup, b"original")
+            with self.assertRaises(ValueError):
+                fml_smoke.verify_preflight(folder, 0, 25, {**payload, setup: b"original"})
+            with (folder / "run.log").open("a") as out:
+                out.write("\nFMLPROBE render setup textures available")
+            fml_smoke.verify_preflight(folder, 0, 25, {**payload, setup: b"original"})
             section = f"{halo.PACKAGE}/mixin/WorldRendererMixin.class"
             payload[section] = b"original"
             with zipfile.ZipFile(folder / "mods/halo-probe.jar", "a") as jar:
@@ -576,10 +624,13 @@ class FmlTests(unittest.TestCase):
         events = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
         passes = {f"forge-1.21.{i}" for i in range(3, 9)}
         queued = {f"forge-1.21.{i}" for i in range(9, 12)}
-        self.assertEqual(events | passes | queued, selected("src/loaders/forge/kotlin/Entry.kt"))
+        modern = {"forge-" + version for version in ("26.1", "26.1.1", "26.1.2", "26.2")}
+        self.assertEqual(events | passes | queued | modern, selected("src/loaders/forge/kotlin/Entry.kt"))
+        self.assertEqual(events | passes | queued, selected("src/loaders/forge/yarn/kotlin/ForgeMods.kt"))
         newer = queued | {f"forge-1.21.{i}" for i in (6, 7, 8)}
         self.assertEqual(queued, selected("src/loaders/forge/stages/queued/yarn.tiny"))
-        self.assertEqual(newer, selected("src/loaders/forge/bus/typed/kotlin/ForgeEvents.kt"))
+        self.assertEqual(newer | modern, selected("src/loaders/forge/bus/typed/kotlin/ForgeEvents.kt"))
+        self.assertEqual(newer, selected("src/loaders/forge/bus/typed/yarn/kotlin/RenderBus.kt"))
         self.assertEqual((events | passes) - newer, selected("src/loaders/forge/bus/classic/kotlin/ForgeEvents.kt"))
         self.assertEqual(events, selected("src/loaders/forge/stages/event/kotlin/BeaconStage.kt"))
         self.assertEqual(passes, selected("src/loaders/forge/stages/pass/java/BeaconPassMixin.java"))

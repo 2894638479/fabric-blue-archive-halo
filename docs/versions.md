@@ -4,7 +4,7 @@
 
 ## 怎么构建
 
-各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前预下载 Kotlin 标准库、序列化运行库及 Fabric、Architectury Loom 插件的依赖，不应用 Loom 或解析游戏。Forge / NeoForge 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)，每个版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时需复查两个 `kotlin-metadata-jvm` 版本。构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
+各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前预下载 Kotlin 标准库、序列化运行库及 Fabric、Architectury Loom 插件的依赖，不应用 Loom 或解析游戏；预下载范围还包括 Forge 1.x 配置期使用的 Installertools 旧依赖。Forge / NeoForge 1.x 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)，每个版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时需复查两个 `kotlin-metadata-jvm` 版本。构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
 
 仅 GitHub Actions 的在线 `build` 可在 Gradle 任务执行前重试。Kotlin 插件解析失败等 10 秒，明确的 Maven Central 配置期下载 HTTP 429 则随机等 20～45 秒，错开矩阵请求。保留原始日志，两类失败合计最多以 `--info` 重试一次。不会重试编译、测试、上传或发布。
 
@@ -15,6 +15,7 @@ python tools/halo.py list
 python tools/halo.py status
 python tools/halo.py check
 python tools/halo.py build fabric-26.2
+python tools/halo.py build forge-26.2 forge-26.1.2 forge-26.1.1 forge-26.1
 python tools/halo.py build neoforge-26.2 neoforge-26.1.2 neoforge-26.1.1 neoforge-26.1
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
@@ -55,6 +56,8 @@ python tools/halo.py verify --all --plan
 | neoforge-1.21.2、neoforge-1.21.3、neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
 | neoforge-1.20.6 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
+| forge-26.2 | builds/forge-modern / official | 26.2 | 待适配 | 仅构建 |
+| forge-26.1.2、forge-26.1.1、forge-26.1 | builds/forge-modern / official | 共用 26.1 | 待适配 | 仅构建 |
 | forge-1.21.11 | builds/forge / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
 | forge-1.21.10、forge-1.21.9 | builds/forge / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
 | forge-1.21.8、forge-1.21.7、forge-1.21.6 | builds/forge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
@@ -78,32 +81,33 @@ python tools/halo.py verify --all --plan
 
 ## Forge 与 NeoForge（原生 JavaFML）
 
-### NeoForge 26.x
+### Forge 与 NeoForge 26.x
 
-[独立构建工程](../builds/neoforge-modern/build.gradle)使用 JDK 25、ModDevGradle 2.0.151 和 FML 11。与 Fabric 26.x 共用 `src/families/fabric-modern/client` 中的渲染、缓存维护和 UI 桥接；`client/fabric` 中的入口与事件只由 Fabric 编译。NeoForge 复用原生加载器入口，`stages/modern` 只注册信标渲染器。两者都只在 `LevelRendererMixin` 提交一次缓存。
+三种加载器都用 JDK 25 和官方名，共用 `src/families/fabric-modern/client` 中的渲染、缓存和 UI 桥接。`client/fabric` 仅供 Fabric 编译，两个 JavaFML 入口的 `stages/modern` 只注册信标渲染器，缓存统一在 `LevelRendererMixin` 提交一次。没有匹配的公开依赖及实装验收前，原生 26.x 目标不得进入候选包。
 
-| MC | NeoForge | 区块实体提交参数 | RenderSetup 构造器 |
-| --- | --- | --- | --- |
-| 26.2 | 26.2.0.95 | SubmitNodeCollector | 无 bufferSize |
-| 26.1.2 | 26.1.2.130 | SubmitNodeStorage | 带 bufferSize |
-| 26.1.1 | 26.1.1.15-beta | 同上 | 同上 |
-| 26.1 | 26.1.0.19-beta | 同上 | 同上 |
+| MC | Forge | NeoForge | 区块实体提交参数 | RenderSetup 构造器 |
+| --- | --- | --- | --- | --- |
+| 26.2 | 65.1.10 | 26.2.0.95 | SubmitNodeCollector | 无 bufferSize |
+| 26.1.2 | 64.1.8 | 26.1.2.130 | SubmitNodeStorage | 带 bufferSize，Forge 另有采样器 Map |
+| 26.1.1 | 63.0.2 | 26.1.1.15-beta | 同上 | 同上 |
+| 26.1 | 62.0.9 | 26.1.0.19-beta | 同上 | 同上 |
 
-- 不使用 Yarn。由适配器的 `official` access widener 生成原生 `META-INF/accesstransformer.cfg`，构建和打包共用，拒绝未知规则。开发构建和 CI 都使用二进制补丁，不反编译整套游戏。
-- 用 `python tools/halo.py build` 而不是只运行 Gradle：[校验器](../tools/neo_modern.py)还会对照 NeoForge 打过补丁的游戏字节码检查渲染重载、构造器和雾效调用点。
-- 这些目标尚未通过公开依赖和实装验收，禁止进入候选包。原生 Java 25 探针与发布条件分开，见下文。
+- [Forge](../builds/forge-modern/build.gradle) 使用 ForgeGradle 7.0.42，Mavenizer 首次生成游戏依赖需要额外时间和内存（反编译堆上限 4G）。[NeoForge](../builds/neoforge-modern/build.gradle) 使用 ModDevGradle 2.0.151 和 FML 11，直接打二进制补丁。两者[共用构建逻辑](../gradle/halo-fml-modern.gradle)，从相应适配器的 official access widener 生成并打包同一份 `META-INF/accesstransformer.cfg`。
+- `RenderSetupMixin` 在构造完成时读取实际的 `textures`，不再复制不同加载器的参数列表。用 `python tools/halo.py build` 而不是只运行 Gradle：[校验器](../tools/fml_modern.py) 对照两个加载器各自打过补丁的游戏字节码，检查唯一的构造器、纹理字段、玩家和信标重载、雾效调用点。
 
 #### Java 25 原生环境预检
 
-用官方安装器为表中的确切 NeoForge 版本准备一个独立的客户端目录，包含 `versions/neoforge-<版本>/neoforge-<版本>.json` 和 `libraries/`。和旧版探针一样，还需要对应版本的 Fabric Loom 客户端、资源索引和 Linux 原生库缓存。只读取可信实例的安装资料，不读取账号、存档和 mods。使用隔离的 Linux/Xvfb，Windows 经 WSL；无桌面回退。
+用官方安装器为每个确切版本准备独立的客户端目录，包含 `versions/<profile>/<profile>.json` 和 `libraries/`。另需相应 Fabric Loom 客户端、资源索引和 Linux 原生库缓存。只读安装资料，不用启动器账号、存档或 mods。运行于隔离的 Linux/Xvfb，Windows 经 WSL；无桌面回退。
 
 ```text
-python tools/fml_smoke.py neoforge-26.2 preflight --instance <独立客户端目录> --offline
+python tools/fml_smoke.py forge-26.2 preflight --check-pass --instance <Forge独立客户端目录> --offline
+python tools/fml_smoke.py neoforge-26.2 preflight --check-pass --instance <NeoForge独立客户端目录> --offline
 ```
 
-- FML 11 从 `net.neoforged.fml.startup.Client` 启动，使用安装器生成的 `minecraft-client-patched` 与 NeoForge universal，不复用旧版 SRG 分包或 BootstrapLauncher。独立测试世界写入 `Version.Id` 和 `data/minecraft/world_gen_settings.dat`。26.1 与 26.2 的屏幕、HUD 和截图差异仅在 [View](../tools/fml-test/official) 中处理。
-- `preflight` **不装 Halo 或 KotlinMCUI**。只检查 Java 25、进世界、静音、鼠标保护、信标光柱和铁块底座、两种视角及截图。原图和日志在 `build/production-test/preflight/`；不写入 Halo 测试矩阵或发布证据。禁止传入 `--mod` 和候选包。
-- 有对应依赖后再使用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 走实际 Halo 验收。无原生配置文件时 `--all` 跳过，显式点名则报错。不得用 1.21.1 后端替代。
+- Forge 的 profile 为 `<mc>-forge-<版本>`，使用 ForgeBootstrap、client 与 universal、`-XX:+UseCompactObjectHeaders`，ModList 与注册渲染器的总线为静态接口。NeoForge 的 profile 为 `neoforge-<版本>`，使用 FML 11 的 `net.neoforged.fml.startup.Client`、`minecraft-client-patched` 与 NeoForge universal。不要交叉复用参数。
+- 测试世界写入 `Version.Id` 和 `data/minecraft/world_gen_settings.dat`。26.1 与 26.2 的屏幕、HUD 和截图差异在 [View](../tools/fml-test/official) 中处理。
+- `preflight` **不安装 Halo 或 KotlinMCUI**。默认验证 Java 25、静音、鼠标保护、信标底座与光柱、两种视角及截图。加 `--check-pass` 时需先构建，探针直接使用该 jar 的 `RenderSetupMixin` 和 `LevelRendererMixin`，核对纹理可用、每帧恰好提交一次；替代绘制的[计数器](../tools/fml-test/dispatch)不随成品分发。
+- 预检禁止传入 `--mod` 和候选包。日志与原图在 `build/production-test/preflight/`，不能当成 Halo 渲染、光影、配置或发布证据。有对应依赖后再用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 验收；没有原生配置文件时 `--all` 跳过，显式点名则报错。
 
 ### Forge 与 NeoForge 1.x
 
@@ -154,12 +158,13 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 | 1.21.6 / 1.21.7 / 1.21.8 | 56.0.9 / 57.0.3 / 58.1.26 | 21 | ForgeBootstrap / 官方名 / SectionMesh | 同 1.21.5，改用新版雾效 |
 | 1.21.9 / 1.21.10 / 1.21.11 | 59.0.5 / 60.1.18 / 61.2.6 | 21 | ForgeBootstrap / 官方名 / SectionMesh | 提取区块实体时过滤，提交时入队 |
 
-- [版本表](../gradle/targets.json)中的 `forgeBootstrap` 指正式客户端成员命名，不是编译期 Yarn 名称。49、50、52～61 的安装目录名均为 `<mc>-forge-<版本>`，启动参数为 `--launchTarget forge_client`，补丁客户端和 universal 都在类路径上；47 的旧模块路径和分包流程不变。
+- [版本表](../gradle/targets.json)中的 `forgeBootstrap` 指正式客户端成员命名，不是编译期 Yarn 名称。49、50、52～65 的安装目录名均为 `<mc>-forge-<版本>`，启动参数为 `--launchTarget forge_client`，补丁客户端和 universal 都在类路径上；47 的旧模块路径和分包流程不变。
+- `forgePack` 记录目标的资源包与数据包格式。Halo 和预检探针共用，启动前对照经过校验的原版客户端 `version.json`。1.20.1 保留 `pack_format: 15`，1.20.4～1.21.8 另带 `supported_formats`，自 1.21.9 改用 `min_format` 和 `max_format`。不要删去 `pack.mcmeta`：26.x 会停在加载警告，Quick Play 还可能报战利品修改器未就绪。
 - 50/52 的开发包虽为 `universal-srg`，正式客户端却使用官方方法名。当前 Loom 已能直接输出匹配的 class、Mixin 选择器和访问规则，禁止再二次重映射。检查成品，不根据开发包名猜测。
 - Forge 50/52 的补丁在实体渲染后把相机旋转矩阵传入两个矩阵参数，不能把它重新乘进信标矩阵。和原版的区块实体渲染一样使用独立栈，只在共用回调中做一次相机平移。47/49 继续使用事件提供的栈。
 - 53～58 不再提供 `RenderLevelStageEvent`，改用 [pass](../src/loaders/forge/stages/pass)；它与 [event](../src/loaders/forge/stages/event) 互斥。Forge 把 `renderBlockEntities` 改为带视锥参数、返回轮廓标志的重载。只在该方法头部提交一次缓存，不能跟随区块列表循环提交。玩家注入目标改为 `LivingEntityRenderer.render(LivingEntityRenderState, …)`。
 - 59～61 与 NeoForge 共用[四参数提取入口](../src/loaders/fml/queued)。实际循环在带视锥的 `extractVisibleBlockEntities` 中；`QueuedWorldMixin` 在 `submitBlockEntities` 结尾提交缓存，不注册第二个世界事件。Forge 给桶添加的 `getFluid()` 与 Yarn 同名；仅这三个目标用[单方法补丁](../src/loaders/forge/stages/queued/yarn.tiny)将原版方法映射为 `getContent()`，不关闭映射冲突检查。
-- Forge 56 起使用 [EventBus 7](../src/loaders/forge/bus/typed)，渲染器注册走模组事件组，玩家入场仅观察不取消，客户端 tick 仅监听 Post。此前使用 [经典总线](../src/loaders/forge/bus/classic)。注入阶段和事件总线独立选择。识别 Iris / Oculus 只查询已加载的模组 ID，不新增依赖，也不代表对应版本有可用光影组合。
+- Forge 56 起使用 [EventBus 7](../src/loaders/forge/bus/typed)，1.x 的渲染器注册走模组事件组，玩家入场仅观察不取消，客户端 tick 仅监听 Post。此前使用 [经典总线](../src/loaders/forge/bus/classic)。注入阶段和事件总线独立选择。识别 Iris / Oculus 只查询已加载的模组 ID，不新增依赖，也不代表对应版本有可用光影组合。
 - [原生探针](../tools/fml_smoke.py)在 49/50/52～61 上先校验安装清单与库摘要，再用 [javap 检查器](../tools/forge_client.py)对照被安装器实际打过补丁的客户端，验证阶段、区块过滤、玩家、信标和雾效目标。需要 JDK 中的 javap。安装版本不符或关键重载变化应报错，不切换到别的加载器。
 - 仅 Forge 1.20.4 的测试探针等待标题页加载完成，再通过游戏自身的单人世界入口打开测试存档。该版本的 Quick Play 可能在 Forge 加载战利品修改器之前就启动集成服务器；此处理不打入 Halo 成品。
 

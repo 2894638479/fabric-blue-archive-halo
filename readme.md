@@ -1,6 +1,8 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。Forge 1.20.4、1.20.6、1.21.1、1.21.3～1.21.11 以及 NeoForge 1.20.6、1.21.2～1.21.11、26.1～26.1.2 和 26.2 目前只有开发构建，尚无匹配的公开 KotlinMCUI 后端，不能直接安装 1.21.1 的组合包。
+这是客户端模组，服务器无需安装。2.0 已发布的组合是 **Fabric 26.2 / 1.20.1、Forge 1.20.1、NeoForge 1.21.1**。请按下表选择与游戏版本、加载器相符的依赖。
+
+[多版本维护表](docs/versions.md)还列出了其他开发构建，包括 Forge 和 NeoForge 的 26.1～26.2。**能构建不代表可以安装**：没有匹配的公开 KotlinMCUI 包时，不要跨版本套用其他组合包。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
