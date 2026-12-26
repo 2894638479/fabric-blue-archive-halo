@@ -9,6 +9,9 @@ import net.minecraft.client.render.VertexFormat.DrawMode
 import net.minecraft.client.render.VertexFormats
 import java.util.*
 
+// This older adapter already replaces the beam format with a position/color strip.
+internal const val useBeaconQuads = false
+
 internal fun ringLayer(): RenderLayer = RenderLayer.getBeaconBeam(Entry.texture, true)
 
 fun MultiPhase.modifyMultiPhase(name: String?, phases: MultiPhaseParameters) {

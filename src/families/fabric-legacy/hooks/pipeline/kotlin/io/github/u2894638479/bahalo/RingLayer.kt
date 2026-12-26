@@ -4,15 +4,21 @@ import com.mojang.blaze3d.pipeline.BlendFunction
 import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.vertex.VertexFormat
 import io.github.u2894638479.bahalo.config.Config
+import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.gl.RenderPipelines
 import net.minecraft.client.render.RenderLayer
 import net.minecraft.client.render.VertexFormats
 import net.minecraft.util.Identifier
 
+// Iris maps vanilla pipelines by identity. A custom position/color layer loses
+// the beam shader, so use the original layer and its full quad format together.
+internal val useBeaconQuads = FabricLoader.getInstance().isModLoaded("iris")
+
 // Immutable layers: switching settings never modifies a vanilla pipeline or a shared snippet.
 private val layers = arrayOfNulls<RenderLayer>(4)
 
 internal fun ringLayer(): RenderLayer {
+    if (useBeaconQuads) return vanillaRingLayer()
     val options = Config.instance.special
     val key = (if (options.transparency) 1 else 0) or (if (options.depthWrite) 2 else 0)
     layers[key]?.let { return it }

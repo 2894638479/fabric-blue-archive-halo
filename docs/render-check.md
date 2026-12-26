@@ -50,13 +50,16 @@ foreach ($entry in $targets.PSObject.Properties) {
 | 分支 | 顶点提交 |
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
-| 1.21.1、1.21.4、1.21.5、1.21.6、1.21.7、1.21.8、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
-| 1.21.9、1.21.10、1.21.11 | `OrderedRenderCommandQueue.submitCustom`，管线仍用 `POSITION_COLOR`。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
+| 1.21.1、1.21.4、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
+| 1.21.5～1.21.8 | 立即写入；无 Iris 用 `POSITION_COLOR` 三角带，安装 Iris 后按下文信标格式写四边形 |
+| 1.21.9、1.21.10、1.21.11 | `OrderedRenderCommandQueue.submitCustom`，顶点格式与 1.21.5～1.21.8 的选择相同。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
 | 26.1、26.1.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
 
-26.x 未安装 Iris 时，用户关闭「透明」或「深度写入」仍可使用原有自定义混合或写入掩码。装有 Iris 时（包括关闭光影的情况）优先保留原版映射，不应用这两个自定义覆盖，也不修改配置文件。测试时请区分「光影调色导致颜色阈值未通过」与「光环彻底消失」。
+Fabric 1.21.5～1.21.11：装有 Iris 时复用原版半透明信标层和 Halo 白色纹理，写入 `POSITION_COLOR_TEXTURE_LIGHT_NORMAL` 四边形。使用自定义位置颜色管线时，光影开启后可能只剩暗色轮廓；不要仅确认几何可见，应对照关光影时的青色、品红和黄色。1.21.11 改从 `RenderLayers.beaconBeam` 取层，旧版由 `RenderLayer.getBeaconBeam` 提供。这里仅用 Fabric Loader 检查是否安装 Iris，不引入 Iris 类或必需依赖。
+
+Fabric 1.21.5～1.21.11 和 26.x 未安装 Iris 时，用户关闭「透明」或「深度写入」仍可使用原有自定义混合或写入掩码。装有 Iris 时（包括关闭光影的情况）优先保留原版映射，不应用这两个自定义覆盖，也不修改配置文件。测试时请区分「光影调色导致颜色阈值未通过」与「光环彻底消失」。
 
 ## 截图判定与离线复查
 

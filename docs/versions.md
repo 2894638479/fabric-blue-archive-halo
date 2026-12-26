@@ -64,6 +64,8 @@ python tools/halo.py verify --all --plan
 - 只汇总 `verify` 在 `build/production-test/matrix/<日期-时间-微秒>` 下生成的批次。目标、MC、文件名、SHA-256 必须都与所选 jar 对应。按运行环境、模式和光影包名分别取最新记录；失败、缺依赖和待复核都不会被旧的成功覆盖。移除截图、日志或实例内 jar 后，相关成功记录会降为 `REVIEW`。查看具体环境、依赖和图像请点结果链接。
 - 发布资格来自目标表和依赖审核，不因本地测试自动放行；报告不查询商店发布状态。只测过软件渲染不代表已测过真实显卡。
 
+显式加 `--modrinth <独立Headless.jar> <组合包.jar>` 可联网核对 Modrinth 版本标注。先检查两个本地文件是否与仓库的 SHA-256 一致，再对独立后端、组合包和组合包内的 Core 分别按 SHA-512 查询公开元数据。只发送摘要，不上传文件；不会更改目标表或发布。结果另存为 `status-modrinth.html` 和 JSON。版本标注不齐全不等于渲染不兼容。
+
 ## 增加一个版本
 
 1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn` 和 `renderHook`。先核对实际方法描述符，不能只按版本号猜。
@@ -79,7 +81,7 @@ python tools/halo.py verify --all --plan
 | 代表版本 | 核对过相同入口的版本 | 移植时先查 |
 | --- | --- | --- |
 | 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
-| 1.21.5（已接入） | 1.21.6、1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，不修改原版信标管线；1.21.6、1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
+| 1.21.5（已接入） | 1.21.6、1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，安装 Iris 时改为[原版信标四边形](render-check.md)，不修改共享管线；1.21.6、1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
 | 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11（已接入） | — | `RenderLayer.of` 改用 `RenderSetup`；`FogRenderer.applyFog` 少了布尔参数，转换后的方块视距从局部变量槽 9 改为 8 |
 

@@ -5,3 +5,5 @@ import net.minecraft.client.render.RenderLayer
 
 internal fun createRingLayer(name: String, pipeline: RenderPipeline): RenderLayer =
     RenderLayer.of(name, 1536, false, true, pipeline, RenderLayer.MultiPhaseParameters.builder().build(false))
+
+internal fun vanillaRingLayer(): RenderLayer = RenderLayer.getBeaconBeam(Entry.texture, true)
