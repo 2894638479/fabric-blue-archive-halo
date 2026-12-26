@@ -50,9 +50,9 @@ foreach ($entry in $targets.PSObject.Properties) {
 | 分支 | 顶点提交 |
 | --- | --- |
 | 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
-| 1.21.1、1.21.4、1.21.5、1.21.7、1.21.8、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
+| 1.21.1、1.21.4、1.21.5、1.21.6、1.21.7、1.21.8、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
 | 1.21.9、1.21.10、1.21.11 | `OrderedRenderCommandQueue.submitCustom`，管线仍用 `POSITION_COLOR`。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
-| 26.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
+| 26.1、26.1.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
 
@@ -195,7 +195,7 @@ python -B tools/halo_production.py --headless $headless $dir --sha $sha --target
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
-## Fabric 1.21.4、1.21.5、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅文件配置
+## Fabric 1.21.4、1.21.5、1.21.6、1.21.7、1.21.8、1.21.9、1.21.10、1.21.11：仅文件配置
 
 使用 Java 21 和本地 Loom 缓存。准备兼容的 Headless 后端后，探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。
 

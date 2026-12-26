@@ -81,7 +81,7 @@
 | `src/families/fabric-legacy/hooks/<入口>` | 旧版 Fabric 的玩家渲染、管线、雾效与方块实体入口，组合见 [hooks.json](src/families/fabric-legacy/hooks.json) |
 | `src/gui` | 共享配置页、编辑器、Mod Menu 入口与 KotlinMCUI 入口声明 |
 | `src/main/resources` | 共用模组元数据 |
-| `src/adapters/<接口版本>` | 有版本差异的 Mixin、访问声明、渲染管线和 HUD 接口；26.1.2 复用 26.1 |
+| `src/adapters/<接口版本>` | 有版本差异的 Mixin、访问声明、渲染管线和 HUD 接口；26.1.1、26.1.2 复用 26.1 |
 | `src/renderCheck` | 无窗口的几何回归检查，随构建执行 |
 | `src/shareCheck` | `checkHaloSharing`：无游戏窗口的分享码回归检查，随构建执行 |
 | `src/clientTest` | 独立的游戏测试模组和固定配置，只由 `checkHaloClient` 使用 |

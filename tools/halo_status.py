@@ -1,0 +1,134 @@
+"""Summarize matrix runs for the exact selected jars, without running Minecraft."""
+import hashlib
+import json
+import re
+import zipfile
+
+import halo
+import halo_report
+from halo_report import esc
+
+
+COLUMNS = {"bare": "Headless", "direct": "关闭缓存", "menu": "Headless + Mod Menu",
+           "full": "游戏内配置页", "iris-off": "Iris 关光影", "shader": "光影包"}
+
+
+def binaries(root, targets, candidate=None, sha=None):
+    if bool(candidate) != bool(sha):
+        raise ValueError("--candidate and --sha are required together")
+    if candidate:
+        import release
+        version = halo.properties(root / "gradle.properties")["mod_version"]
+        release.verify(version, sha, candidate)
+        receipt = json.loads((candidate / "release.json").read_text(encoding="utf8"))
+        return {rec["target"]: {"jar": name, "sha256": rec["sha256"], "binary": "PASS"}
+                for name, rec in receipt["files"].items()}
+
+    selected = {}
+    for name, target in targets.items():
+        path, version = halo.binary_path(root, name, target)
+        row = selected[name] = {"jar": path.name, "binary": "MISSING"}
+        if path.is_file():
+            try:
+                halo.inspect_binary(root, path, version, target)
+                row.update(binary="PASS", sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, zipfile.BadZipFile) as exc:
+                row.update(binary="FAIL", error=str(exc))
+    return selected
+
+
+def latest(work, selected):
+    # Batch timestamps, not mtimes: copying an old report must not make it current.
+    results = {key: {} for key in selected}
+    for batch in sorted((work / "matrix").glob("*")):
+        if not re.fullmatch(r"\d{8}-\d{6}-\d{6}", batch.name) or not batch.is_dir():
+            continue
+        for index, case in enumerate(halo_report.collect(batch, matrix=True)):
+            name = case["name"].split("/")[0]
+            data, expected = case["data"], selected.get(name)
+            if (not expected or expected["binary"] != "PASS" or name != "fabric-" + str(data.get("minecraft"))
+                    or data.get("jar") != expected["jar"] or data.get("sha256") != expected["sha256"]):
+                continue
+            mode = str(data.get("profile"))
+            if mode == "vanilla":
+                mode = "bare"
+            if mode not in COLUMNS:
+                continue
+            pack = str(data.get("shader") or "") if mode == "shader" else ""
+            folder = batch / case["name"]
+            status = case["status"]
+            if status == "PASS":
+                try:
+                    installed = (folder / "mods" / expected["jar"]).read_bytes()
+                    if (hashlib.sha256(installed).hexdigest() != expected["sha256"]
+                            or not (folder / "run.log").stat().st_size or (mode == "shader" and not pack)):
+                        status = "REVIEW"
+                except OSError:
+                    status = "REVIEW"
+            # Retain failures and uncertainty; never fall back to an older green result.
+            report = batch / "report.html"
+            url = (halo_report.local_url(report, work) + f"#case-{index}" if report.is_file()
+                   else halo_report.local_url(folder / "case.json", work))
+            runtime = str(data.get("runtime") or "unknown")
+            results[name][mode, pack, runtime] = dict(
+                profile=mode, pack=pack, result=status, batch=batch.name, runtime=runtime,
+                url=url, folder=case["name"], shader_sha256=data.get("shader_sha256"))
+    return {name: list(records.values()) for name, records in results.items()}
+
+
+def summary(root, targets, candidate=None, sha=None):
+    selected = binaries(root, targets, candidate, sha)
+    evidence = latest(root / "build/production-test", selected)
+    rows = {}
+    for name, binary in selected.items():
+        t = targets[name]
+        rows[name] = dict(**binary, cases=evidence[name], releaseReady=t["releaseReady"],
+                          backend=t.get("backend"), family=t["family"])
+    return dict(source="candidate" if candidate else "local", commit=sha, targets=rows)
+
+
+def render(data):
+    headers = "".join(f"<th>{label}</th>" for label in COLUMNS.values())
+    rows = []
+    for name, row in data["targets"].items():
+        cells = []
+        for mode in COLUMNS:
+            links = []
+            for c in row["cases"]:
+                if c["profile"] != mode:
+                    continue
+                tip = c["batch"]
+                label = (c["pack"] + " · " if c["pack"] else "") + c["runtime"] + " · " + c["result"]
+                links.append(f'<a class="{esc(c["result"])}" href="{esc(c["url"])}" title="{esc(tip)}">{esc(label)}</a>')
+            unavailable = ((mode == "full" and not row["backend"])
+                           or (mode == "direct" and row["family"] != "fabric-legacy"))
+            cells.append("<td>" + ("<br>".join(links) or ("不适用" if unavailable else "—")) + "</td>")
+        digest = row.get("sha256", "")
+        gate = "可列候选" if row["releaseReady"] else "仅构建"
+        rows.append(f'<tr><th>{esc(name)}</th><td title="{esc(row.get("error") or digest)}">'
+                    f'{esc(row["binary"])}<br><code>{digest[:12]}</code></td>{"".join(cells)}<td>{gate}</td></tr>')
+    source = "候选 " + data["commit"] if data["commit"] else "本地构建目录"
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>Halo · 版本验证</title><style>
+body{{font:15px/1.6 system-ui,sans-serif;margin:2rem;color:#233543}}
+table{{border-collapse:collapse;width:100%}}td,th{{padding:.65rem;border:1px solid #d2dce6}}
+th{{background:#eef6fb;white-space:nowrap}}.PASS{{color:#076549}}.FAIL{{color:#a11822}}
+.BLOCKED,.REVIEW{{color:#915407}}code{{font-size:12px}}
+</style><h1>Halo · 版本验证</h1><p>{esc(source)}。按 jar 的 SHA-256 分别汇总各运行环境、测试模式和光影包名的最近一次检查，点击结果查看原报告。
+— 表示缺少匹配证据。产物校验不判断源码是否已重新构建；发布资格仅来自审核配置，不表示已经发布。</p>
+<table><thead><tr><th>目标</th><th>产物校验</th>{headers}<th>发布资格</th></tr></thead>
+<tbody>{"".join(rows)}</tbody></table></html>"""
+
+
+def run(root, targets, args):
+    data = summary(root, targets, args.candidate, args.sha)
+    work = root / "build/production-test"
+    work.mkdir(parents=True, exist_ok=True)
+    stem = "status-" + args.sha if args.sha else "status"
+    (work / (stem + ".json")).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf8")
+    path = work / (stem + ".html")
+    path.write_text(render(data), encoding="utf8")
+    for name, row in data["targets"].items():
+        cases = ", ".join(f'{c["pack"] or c["profile"]}@{c["runtime"]}={c["result"]}' for c in row["cases"])
+        print(name, row["binary"], "eligible" if row["releaseReady"] else "build-only", cases or "untested")
+    print(path)

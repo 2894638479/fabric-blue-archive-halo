@@ -8,6 +8,7 @@
 
 ```text
 python tools/halo.py list
+python tools/halo.py status
 python tools/halo.py check
 python tools/halo.py build fabric-26.2
 python tools/halo.py build fabric-1.21.5
@@ -23,10 +24,10 @@ python tools/halo.py verify --all --plan
 | 目标 | 工程 / 映射 | 渲染适配器 | 游戏内后端 | 当前范围 |
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
-| fabric-26.1.2、fabric-26.1 | 根工程 / modern | 共用 26.1 | 待适配 | 仅构建 |
+| fabric-26.1.2、fabric-26.1.1、fabric-26.1 | 根工程 / modern | 共用 26.1 | 待适配 | 仅构建 |
 | fabric-1.21.11 | builds/fabric-legacy / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
 | fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
-| fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
+| fabric-1.21.6、fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
 | fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
 | fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
@@ -46,14 +47,22 @@ python tools/halo.py verify --all --plan
 
 - 旧版 Fabric 的 `adapter` 选择访问声明和版本专属源码。`renderHook` 对应 [hooks.json](../src/families/fabric-legacy/hooks.json) 中的一组源码目录，Gradle 和检查工具读取同一张表。每个目录只放有差异的代码，不能有同路径的类或资源。
 - `entity` / `state` / `queued` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点格式，`phase` / `pipeline` 选择旧渲染层或独立管线。1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。
-- `world` 提供 1.21.5 及更早版本的区块列表和雾效入口。从 1.21.7 起，`world-1217` 提供区块列表；1.21.7 至 1.21.10 的雾效入口在 `fog-1217`，1.21.11 改用适配器中的新签名。
+- `world` 提供 1.21.5 及更早版本的区块列表和雾效入口。从 1.21.6 起，`world-1217` 提供区块列表；1.21.6 至 1.21.10 的雾效入口在 `fog-1217`，1.21.11 改用适配器中的新签名。
 - 1.21.x 的 `buffered` 和 `queued` 二选一。前者直接写顶点，在 `AFTER_ENTITIES` 画缓存信标；后者在 `updateRenderState` 读取信标，在 `renderBlockEntities` 末尾统一提交缓存信标，执行队列时使用回调提供的矩阵。`pipeline-buffered` 只提供旧管线入口的 Mixin 清单；队列版另外声明 `QueuedWorldMixin`。
-- 1.21.9、1.21.10、1.21.11 的玩家、信标渲染器都在 `queued` 中，共用 `pipeline` 中的管线设置、缓存和顶点格式。创建渲染层时，前两者使用 `layer-multiphase`（也供 1.21.5、1.21.7、1.21.8 使用），1.21.11 使用适配器中的 `RenderSetup`。
+- 1.21.9、1.21.10、1.21.11 的玩家、信标渲染器都在 `queued` 中，共用 `pipeline` 中的管线设置、缓存和顶点格式。创建渲染层时，前两者使用 `layer-multiphase`（也供 1.21.5、1.21.6、1.21.7、1.21.8 使用），1.21.11 使用适配器中的 `RenderSetup`。
 - 纯几何、颜色和分享协议放 `src/core`；缓存模型、文件和玩家设置放 `src/common`。共用代码只改一处，同步加 `src/renderCheck` 或 `src/shareCheck` 回归用例。
 - Fabric 的两代 Loom 插件、映射和 Java 编译目标不同，分两个工程加载。两者统一应用 [halo-fabric.gradle](../gradle/halo-fabric.gradle)。同一代入口和渲染调用放 `src/families/<family>/client`；只在 API 不同时写 `src/adapters/<adapter>`。同一个类不要同时放两层。
 - `src/gui` 是唯一 UI 源码根，两个入口调用同一 `ConfigPage()`，退出时保存并还原 HUD。屏幕类型、HUD 和玩家名由各系列的 `ClientBridge.kt` 提供。Mod Menu 16+ 在延迟注册时按 Core 的游戏屏幕工厂决定是否提供按钮；旧版会保留首次注册的工厂，点击时再判断能否创建屏幕。两条路径都不检查具体后端。
 - 全局 `kotlinmcui_version` 固定一个公开的 Core；升级只改根 `gradle.properties` 和这一套 UI。Alpha 不根据 SPI 推断消费端兼容性。每个目标锁定编译所需的 Mod Menu API；`backend` 仅指定实装测试用的游戏内后端，不能用旧的 18 / 19 代替。构建不解析后端。
 - `EditorSessions` 管理配置页的打开和关闭。所有入口关闭时保存一次；只有游戏屏幕会话会隐藏 HUD、启用世界内预览。多个游戏页面交叠时，最后一个关闭才恢复原 HUD，保存失败时也恢复。Mod Menu 直接创建游戏屏幕，Core 入口按当前 `screenFactory` 能力选择，不依赖后端 ID。这是宿主分离，不代表 Window / Web 已实装通过；有独立后端后仍需验证其会话和线程模型。
+
+## 汇总实装证据
+
+`python tools/halo.py status` 只读现有产物和测试数据，不构建、不启动游戏，也不访问远端。输出 `build/production-test/status.html` 和 `status.json`。发布前用 `python tools/halo.py status --candidate <候选目录> --sha <完整提交>` 在对应版本的工作树核对候选，单独生成 `status-<提交>.html` 和 JSON，只列清单中的目标。
+
+- 产物列检查正式 jar 的内容和元数据，不代表已按当前源码重建。缺失或校验失败的包不继承历史实测。日常修改先 `build --affected`，再 `verify --affected`。
+- 只汇总 `verify` 在 `build/production-test/matrix/<日期-时间-微秒>` 下生成的批次。目标、MC、文件名、SHA-256 必须都与所选 jar 对应。按运行环境、模式和光影包名分别取最新记录；失败、缺依赖和待复核都不会被旧的成功覆盖。移除截图、日志或实例内 jar 后，相关成功记录会降为 `REVIEW`。查看具体环境、依赖和图像请点结果链接。
+- 发布资格来自目标表和依赖审核，不因本地测试自动放行；报告不查询商店发布状态。只测过软件渲染不代表已测过真实显卡。
 
 ## 增加一个版本
 
@@ -65,12 +74,12 @@ python tools/halo.py verify --all --plan
 
 ## 历史 Fabric 版本的调查顺序
 
-优先维护有匹配后端的目标。已接入版本见上表；后续条目仅基于本地 Yarn 客户端签名，不表示整组已支持。不把未检查的版本（如 1.21.6）自动归组。
+优先维护有匹配后端的目标。已接入版本见上表；后续条目仅基于本地 Yarn 客户端签名，不表示整组已支持。不把未检查的版本按相邻版本号自动归组。`world-1217`、`fog-1217` 的名字来自最早移植的版本；1.21.6 经 Yarn 签名核对也使用这两个入口。
 
 | 代表版本 | 核对过相同入口的版本 | 移植时先查 |
 | --- | --- | --- |
 | 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
-| 1.21.5（已接入） | 1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，不修改原版信标管线；1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
+| 1.21.5（已接入） | 1.21.6、1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，不修改原版信标管线；1.21.6、1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
 | 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11（已接入） | — | `RenderLayer.of` 改用 `RenderSetup`；`FogRenderer.applyFog` 少了布尔参数，转换后的方块视距从局部变量槽 9 改为 8 |
 

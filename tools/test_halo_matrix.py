@@ -39,7 +39,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_pipeline_target_adapters_and_headless_defaults(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
-        buffered = ["fabric-1.21.5", "fabric-1.21.7", "fabric-1.21.8"]
+        buffered = [f"fabric-1.21.{i}" for i in range(5, 9)]
         queued = ["fabric-1.21.9", "fabric-1.21.10"]
         self.assertEqual({targets[n]["adapter"] for n in buffered}, {"1.21.5"})
         self.assertEqual({(targets[n]["adapter"], targets[n]["renderHook"]) for n in queued}, {("1.21.9", "queued")})
@@ -53,6 +53,17 @@ class MatrixTests(unittest.TestCase):
                 self.assertFalse(matrix.halo.release_enabled(targets[name], props))
                 with self.assertRaisesRegex(ValueError, "no game backend"):
                     matrix.plan(options(name, "--mode", "full"), targets)
+
+    def test_shared_render_paths_keep_version_specific_mappings(self):
+        targets = matrix.halo.check(matrix.halo.ROOT)
+        fog = [targets[f"fabric-1.21.{i}"] for i in range(6, 9)]
+        self.assertEqual({t["renderHook"] for t in fog}, {"pipeline-fog"})
+        self.assertEqual(len({t["widenerSha256"] for t in fog}), len(fog))
+        for t in fog:
+            self.assertRegex(t["widenerSha256"], r"^[0-9a-f]{64}$")
+        for name in ("fabric-26.1", "fabric-26.1.1", "fabric-26.1.2"):
+            self.assertEqual(targets[name]["adapter"], "26.1")
+            self.assertEqual(matrix.plan(options(name), targets)[name], [("bare", None), ("menu", None)])
 
     def test_direct_beacon_probe_is_opt_in_and_legacy_only(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
@@ -119,9 +130,11 @@ class MatrixTests(unittest.TestCase):
         targets = matrix.halo.check(matrix.halo.ROOT)
         affected = matrix.halo.affected
         self.assertEqual(affected(targets, ["src/adapters/26.1/client/foo.kt"]),
-                         ["fabric-26.1.2", "fabric-26.1"])
+                         ["fabric-26.1.2", "fabric-26.1.1", "fabric-26.1"])
         self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/queued/java/X.java"])),
                          {"fabric-1.21.9", "fabric-1.21.10", "fabric-1.21.11"})
+        self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/fog-1217/java/X.java"])),
+                         {f"fabric-1.21.{i}" for i in range(6, 11)})
         self.assertEqual(affected(targets, ["docs/release.md", "readme.md"]), [])
         for path in ["src/common/a.kt", "gradle/targets.json", "src/adapters/deleted/kotlin/x.kt"]:
             self.assertEqual(affected(targets, [path]), list(targets))

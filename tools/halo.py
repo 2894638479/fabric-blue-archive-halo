@@ -168,10 +168,15 @@ def check(root):
     return targets
 
 
-def check_jar(root, name, target):
+def binary_path(root, name, target):
     props = properties(root / "gradle.properties")
     version = f"{props['mod_version']}+{target['minecraft']}+{target['loader']}"
     path = root / "build/targets" / name / "libs" / f"{props['archives_base_name']}-{version}.jar"
+    return path, version
+
+
+def check_jar(root, name, target):
+    path, version = binary_path(root, name, target)
     inspect_binary(root, path, version, target)
     print(f"Verified {path}")
 
@@ -309,6 +314,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     commands.add_parser("check")
+    status = commands.add_parser("status", help="summarize the latest matrix evidence for matching jars")
+    status.add_argument("--candidate", type=Path, help="verified release directory instead of local builds")
+    status.add_argument("--sha", help="required full commit SHA with --candidate")
     run = commands.add_parser("build")
     selection(run)
     run.add_argument("--plan", action="store_true", help="show targets without running Gradle")
@@ -321,6 +329,9 @@ def main():
     targets = check(ROOT)
     if args.command == "verify":
         sys.exit(halo_matrix.verify(args, targets))
+    if args.command == "status":
+        import halo_status
+        return halo_status.run(ROOT, targets, args)
     if args.command == "list":
         for name, t in targets.items():
             status = "release" if t["releaseReady"] else "build-only"
