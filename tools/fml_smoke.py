@@ -182,7 +182,10 @@ def verify_result(folder, mode, code, pack=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("target", choices=["forge-1.20.1", "neoforge-1.21.1"])
+    targets = halo.check(ROOT)
+    p.add_argument("target", choices=[n for n, t in targets.items() if t["family"] in halo.FML])
+    p.add_argument("--candidate", type=Path, help="verified candidate directory, never fallback to local jars")
+    p.add_argument("--sha", help="full commit SHA required with --candidate")
     p.add_argument("mode", choices=sorted(fml.MODES))
     p.add_argument("--instance", type=Path, required=True, help="trusted installed client with versions/ and libraries/")
     p.add_argument("--mod", action="append", type=Path, required=True, help="UI bundle or runtime jar (repeatable)")
@@ -194,27 +197,32 @@ def main():
     args = p.parse_args()
     if bool(args.pack) != (args.mode == "shader"):
         p.error("use --pack exactly in shader mode")
-    target = halo.check(ROOT)[args.target]
-    binary, version = halo.binary_path(ROOT, args.target, target)
-    halo.inspect_binary(ROOT, binary, version, target)
+    target = targets[args.target]
+    import halo_status
+    entry = halo_status.binaries(ROOT, {args.target: target}, args.candidate, args.sha).get(args.target)
+    if not entry or entry["binary"] != "PASS":
+        p.error(f"absent or invalid target {args.target}: {entry}")
+    binary = (args.candidate or ROOT / "build/targets" / args.target / "libs") / entry["jar"]
     folder = WORK / "fml" / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-" + args.target + "-" + args.mode)
     print(folder, flush=True)
     (folder / "mods").mkdir(parents=True)
     (folder / "config").mkdir()
     result = record(folder, target, binary, args.mode, args.mod, args.pack,
-                    lambda: launch(folder, args, target, binary))
+                    lambda: launch(folder, args, target, binary), expected=entry["sha256"])
     print(result, args.target, args.mode, digest(folder / "mods" / binary.name))
     if result != "PASS":
         raise SystemExit(1)
 
 
-def record(folder, target, binary, mode, mods, pack, run):
+def record(folder, target, binary, mode, mods, pack, run, *, expected=None):
     """Keep failed attempts in the same history as successful ones."""
     name = target["loader"] + "-" + target["minecraft"]
     data = dict(target=name, scope="fml", runtime="isolated", minecraft=target["minecraft"],
                 loader=target["loader"] + " " + target["loaderVersion"], mode=mode, profile=fml.MODES[mode],
                 jar=binary.name, sha256=digest(binary), mods=sorted(m.name for m in mods),
                 shader=pack.name if pack else None)
+    if expected and data["sha256"] != expected:
+        raise ValueError("Halo jar changed after verification")
     try:
         code = run()
         data["result"] = verify_result(folder, mode, code, data["shader"])

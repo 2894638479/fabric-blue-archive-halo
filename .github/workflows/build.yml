@@ -23,6 +23,10 @@ on:
         type: string
         required: true
         default: all
+      native_qa:
+        description: Native candidates only — confirmation from tools/native_qa.py (publish mode)
+        type: string
+        required: false
       confirmation:
         description: Type exactly vVERSION (publish mode only)
         type: string
@@ -191,6 +195,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: ./.github/actions/verified-candidate
+        env:
+          NATIVE_QA: ${{ inputs.native_qa }}
         with:
           artifact: ${{ needs.plan.outputs.artifact }}
           version: ${{ inputs.version }}
@@ -236,6 +242,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: ./.github/actions/verified-candidate
+        env:
+          NATIVE_QA: ${{ inputs.native_qa }}
         with:
           artifact: ${{ needs.plan.outputs.artifact }}
           version: ${{ inputs.version }}

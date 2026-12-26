@@ -126,6 +126,9 @@ def check_sources(src, target):
 
 
 def release_enabled(target, props):
+    if target.get("family") in FML:
+        import fml
+        return fml.release_enabled(target, props)
     # A graphical backend is optional. Require explicit review of the public
     # Core/Headless pair for this exact MC version, not just a broad loader range.
     core = props.get("kotlinmcui_version")
@@ -139,7 +142,7 @@ def release_enabled(target, props):
             continue
         if not isinstance(target.get(key), str) or not target[key].strip():
             return False
-    if (target.get("releaseReady") is not True or target.get("family") not in BUILDS
+    if ("nativeReview" in target or target.get("releaseReady") is not True or target.get("family") not in BUILDS
             or target.get("loader") != "fabric"
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))):
         return False

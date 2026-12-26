@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -72,10 +73,14 @@ def manifest(version, *, root=None):
         fail("changelog must be non-empty text")
     for target in targets:
         config = targets_data[target]
-        if not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", target) or target != f"{config['loader']}-{config['minecraft']}":
+        if not re.fullmatch(r"(?:fabric|forge|neoforge)-[0-9]+(?:\.[0-9]+)+", target) or target != f"{config['loader']}-{config['minecraft']}":
             fail(f"inconsistent or unsupported target: {target}")
         if not halo.release_enabled(config, props):
             fail(f"target not enabled for release: {target}")
+        if config["family"] in halo.FML:
+            unreviewed = set(platforms) - {"github"} - set(config["nativeReview"]["stores"])
+            if unreviewed:
+                fail(f"unreviewed store for {target}: {sorted(unreviewed)}")
     return data, targets_data
 
 
@@ -163,6 +168,8 @@ def main():
             p.add_argument("--input", required=True, type=Path)
         if command == "bundle":
             p.add_argument("--output", required=True, type=Path)
+        if command == "verify":
+            p.add_argument("--require-native-qa", action="store_true", help="publish only: check NATIVE_QA")
     args = parser.parse_args()
     try:
         if args.cmd == "plan":
@@ -171,6 +178,11 @@ def main():
             bundle(args.version, args.sha, args.input, args.output)
         else:
             verify(args.version, args.sha, args.input)
+            if args.require_native_qa:
+                import native_qa
+                receipt = json.loads((args.input / "release.json").read_bytes(), object_pairs_hook=halo.unique)
+                if native_qa.confirmation(receipt, halo.check(ROOT)) != os.environ.get("NATIVE_QA", ""):
+                    fail("missing or stale native_qa; run tools/native_qa.py on this candidate first")
     except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError) as exc:
         print(f"release: {exc}", file=sys.stderr)
         return 1

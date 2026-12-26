@@ -26,4 +26,4 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         python -m pip install -r tools/requirements-release.txt
-        python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate
+        python tools/release.py verify "$VERSION" --sha "$GITHUB_SHA" --input candidate --require-native-qa

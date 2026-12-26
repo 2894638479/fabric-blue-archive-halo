@@ -45,7 +45,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 ## 2.0 渲染适配边界
 
 `ringGeometry` 先按角度采样颜色，返回给提交回调的写入函数可以稍后执行。不要把采样移到提交后。
-各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 仅作历史参考，未加入构建矩阵：
+各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 使用共享的旧版渲染适配器，已加入构建矩阵，实装用[原生探针](release.md)而非 Fabric 探针：
 
 | 分支 | 顶点提交 |
 | --- | --- |

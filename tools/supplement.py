@@ -57,7 +57,8 @@ def metadata(pin, source):
         spec = configs[key]
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", spec["adapter"]):
             raise ValueError("Invalid historical adapter")
-        copy(widener.source_path(Path(), spec).as_posix())
+        if spec["family"] not in halo.FML:
+            copy(widener.source_path(Path(), spec).as_posix())
     return data, configs
 
 

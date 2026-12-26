@@ -1,8 +1,26 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的开发构建。构建目标不等同于已发布版本。
+这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。构建目标不等同于已发布版本。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
+
+## 安装（alpha.20：Forge 1.20.1 / NeoForge 1.21.1）
+
+本次新增两个客户端包，不替换 Fabric 版。先选择与你的加载器和 Minecraft 匹配的 Halo jar，再按下表**只选一行**安装 KotlinMCUI 1.0.0-alpha.35.1 及该行前置。无需 Fabric API、Fabric Language Kotlin 或 Mod Menu。
+
+| 游戏与加载器 | 用途 | 组合包（已含 Core） | 还需安装 |
+|---|---|---|---|
+| Forge 1.20.1 · 47.4.6 · Java 17 | 游戏内配置 | [KFF 图形](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) | [KFF 4.12.0](https://modrinth.com/mod/kotlin-for-forge/version/Zsh14XeQ) |
+| Forge 1.20.1 | 游戏内配置 | [KLF 图形](https://modrinth.com/mod/kotlinmcui-backend/version/vYGrZGpq) | [KLF 2.15.0 kff-compat](https://modrinth.com/mod/kotlin-lang-forge/version/65n5joUb) + [Preloading Tricks 4.0.1](https://modrinth.com/mod/preloading-tricks/version/IaZWHLw3) |
+| Forge 1.20.1 | 只看光环、手改 JSON | [Headless](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) | 同上，KLF + Preloading Tricks，不能只用 KFF 代替 |
+| NeoForge 1.21.1 · 21.1.219 · Java 21 | 游戏内配置 | [KFF 图形](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) | [KFF 5.12.0](https://modrinth.com/mod/kotlin-for-forge/version/uhJhCT7X) |
+| NeoForge 1.21.1 | 只看光环、手改 JSON | [Headless](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo) | 无，无需 KFF / KLF |
+
+**启动器已装 [独立 Core 35.1](https://modrinth.com/mod/kotlinmcui/version/ESe79wA4)？** 保留 Core，把组合包换成同一行的独立后端，其余前置不变：Forge [图形 KFF](https://modrinth.com/mod/kotlinmcui-backend/version/5Ao36eIO) / [图形 KLF](https://modrinth.com/mod/kotlinmcui-backend/version/n5jN4A6M) / [Headless](https://modrinth.com/mod/kotlinmcui-backend/version/jxYhSF9B)，NeoForge [图形 KFF](https://modrinth.com/mod/kotlinmcui-backend/version/eX7G8Tfk) / [Headless](https://modrinth.com/mod/kotlinmcui-backend/version/7cVVqaIE)。不要重复安装 Core、混装后端或为了 Halo 同时安装 KFF 和 KLF。
+
+如果启动器为 Preloading Tricks 自动选中 Fabric API，请检查加载器并手动安装上表文件；Forge 不需要 Fabric API。
+
+图形后端可从模组配置或 KotlinMCUI 列表进入；Headless 没有游戏内配置按钮。升级前请备份 config 目录，2.0 沿用同一份配置，可识别的 1.x 配置会先备份，再写入默认配置，不会自动转换旧环。
 
 ## 安装（Fabric alpha.19：26.2 / 1.20.1）
 
@@ -32,7 +50,7 @@
 | 1.21.1 | 21 | 2.0.0-alpha.18 | 32 / 18 |
 | 1.20.1 | 17 | 2.0.0-alpha.18 | 35.1 / 35.1 |
 
-使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。以上可选依赖规则不适用于 alpha.19。
+使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。以上可选依赖规则不适用于 alpha.19 及更新版本。
 
 ## 配置文件
 

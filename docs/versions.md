@@ -34,10 +34,10 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
-| neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 已实装，未开放发布 |
-| forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 已实装，未开放发布 |
+| neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
+| forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
 
-`backend` 列只表示游戏内图形后端。根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
+`backend` 列只表示游戏内图形后端。对 Fabric，根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
 
 产物：`build/targets/<目标>/libs/*+<加载器>.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
@@ -47,7 +47,7 @@ python tools/halo.py verify --all --plan
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
 
-## Forge 与 NeoForge（开发构建，未开放发布）
+## Forge 与 NeoForge（原生 JavaFML）
 
 两者使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
 
@@ -83,7 +83,7 @@ python tools/halo.py status
 - `edit` 通过测试客户端注册的 GLFW 回调操作控件，不移动系统鼠标。使用默认英文、960×540、GUI 缩放 2 的固定实例；布局改变时需复核坐标。检查的是两种配置入口和一个实际设置的保存，不代表所有控件都已验收。
 - 光影回归使用 BSL v10.0。Forge 使用 [Oculus 1.8.0](https://modrinth.com/mod/oculus/version/iQ1SwGc3) + [Embeddium 0.3.31](https://modrinth.com/mod/embeddium/version/UTbfe5d1)，NeoForge 使用 [Iris 1.8.12](https://modrinth.com/mod/iris/version/t3ruzodq) + [Sodium 0.6.13](https://modrinth.com/mod/sodium/version/Pb3OXVqC)。光影 API 仅在测试模组中使用。
 - `build/production-test/fml/report.html` 包含截图、日志和安装信息。每个用例保存 `case.json`、`isolated.json` 和实际安装文件。重新生成报告：`python tools/halo_report.py build/production-test/fml`。
-- `status` 按目标和 Halo 文件哈希汇总原生与 Fabric 结果，各后端、光影包和模式分别保留最近一次检查。原生用例文件缺失或哈希不符时不能标为 PASS。原来的 `halo.py verify` 和 `status --modrinth` 公共依赖核验仍仅适用 Fabric；原生测试通过不会自动开放发布。
+- `status` 按目标和 Halo 文件哈希汇总原生与 Fabric 结果，各后端、光影包和模式分别保留最近一次检查。原生用例文件缺失或哈希不符时不能标为 PASS。原来的 `halo.py verify` 和 `status --modrinth` 公共依赖核验仍仅适用 Fabric；原生候选在每条 fml_smoke.py 命令追加 `--candidate <目录> --sha <完整提交>`，再按[原生发布检查](release.md)运行 `native_qa.py`。实装通过不会自动开放发布。
 
 ## 改动放在哪里
 

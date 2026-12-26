@@ -1,7 +1,8 @@
-"""Offline checks for Native Forge and NeoForge output. No Fabric probe or release approval."""
+"""Checks shared by native Forge and NeoForge builds, test reports and releases."""
 import hashlib
 import io
 import json
+import re
 import tomllib
 import zipfile
 
@@ -14,6 +15,29 @@ MIXINS = "blue-archive-halo-client.mixin.json"
 AT = "META-INF/accesstransformer.cfg"
 FORGE_TOML = "META-INF/mods.toml"
 NEO_TOML = "META-INF/neoforge.mods.toml"
+
+
+def release_enabled(target, props):
+    """Never borrow a Fabric or another loader's public dependency review."""
+    review = target.get("nativeReview")
+    loader = halo.FML.get(target.get("family"))
+    mc = target.get("minecraft", "")
+    version = target.get("loaderVersion", "")
+    if (target.get("releaseReady") is not True or not loader or target.get("loader") != loader
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version)
+            or not re.fullmatch(r"[1-9][0-9]*", target.get("fmlMajor", ""))
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))
+            or not str(target.get("yarn")).startswith(mc + "+")
+            or {"modMenu", "fabricApi", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)
+            or not isinstance(review, dict) or review.get("target") != f"{loader}-{mc}@{version}"
+            or not review.get("core") or review["core"] != props.get("kotlinmcui_version")
+            or not isinstance(review.get("stores"), list)
+            or not all(s in ("modrinth", "curseforge") for s in review["stores"])
+            or not isinstance(review.get("graphics"), list)):
+        return False
+    pins = [review.get("headless"), review.get("bundle"), *review["graphics"]]
+    return (all(isinstance(p, str) and re.fullmatch("[0-9a-f]{64}", p) for p in pins)
+            and len(set(pins)) == len(pins))
 
 
 def descriptor(data, target, props):

@@ -36,7 +36,7 @@ class FmlTests(unittest.TestCase):
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
-                self.assertFalse(t["releaseReady"])
+                self.assertTrue(halo.release_enabled(t, self.props))
                 self.assertFalse(halo.release_enabled({**t, "releaseReady": True, "modMenu": "x"}, self.props))
                 dep = next(d for d in data["dependencies"][fml.MOD_ID] if d["modId"] == "kotlinmcui")
                 for field, value in [("type" if neo else "mandatory", "optional" if neo else False),

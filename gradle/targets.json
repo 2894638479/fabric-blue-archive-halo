@@ -214,7 +214,19 @@
     "yarn": "1.21.1+build.3",
     "loaderVersion": "21.1.219",
     "fmlMajor": "4",
-    "releaseReady": false
+    "releaseReady": true,
+    "nativeReview": {
+      "target": "neoforge-1.21.1@21.1.219",
+      "core": "1.0.0-alpha.35.1",
+      "stores": [
+        "modrinth"
+      ],
+      "headless": "35f1a14a81c55c5e367622fa7f1483e4ca92c22b1a849a1a041da76f64a21b55",
+      "bundle": "18037222d56b9e0be6d8711918254cc8adfd0d9990f1b425299250a363451c66",
+      "graphics": [
+        "71db27e59394510469006efcf5e0746ea3fb70d5299c9cd55b46d05903a95eba"
+      ]
+    }
   },
   "forge-1.20.1": {
     "family": "forge-yarn",
@@ -225,6 +237,19 @@
     "yarn": "1.20.1+build.10",
     "loaderVersion": "47.4.6",
     "fmlMajor": "47",
-    "releaseReady": false
+    "releaseReady": true,
+    "nativeReview": {
+      "target": "forge-1.20.1@47.4.6",
+      "core": "1.0.0-alpha.35.1",
+      "stores": [
+        "modrinth"
+      ],
+      "headless": "2b6fd6167e34c33cb954aa57dc88f4fdd53bb273a813590a3e10310b47248df4",
+      "bundle": "905d0f97bd3b639bc0bf996688503498e6d5301bb176f7a53a29f1ad6ae37c36",
+      "graphics": [
+        "0602237c600c2dcf9598a8a3660f1420b7de6000089c0146f35bacb36d51e1cd",
+        "37c7d04f16bf5a60fe3cafaac4ce1646b2391387087e65f1f3905cc73a2a07d9"
+      ]
+    }
   }
 }

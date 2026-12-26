@@ -8,8 +8,8 @@ def neo = loader == 'neoforge'
 def key = providers.gradleProperty('haloTarget').getOrElse(neo ? 'neoforge-1.21.1' : 'forge-1.20.1')
 def spec = new JsonSlurper().parse(new File(repo, 'gradle/targets.json'))[key]
 if (!spec || spec.loader != loader || spec.family != "${loader}-yarn" ||
-        key != "${loader}-${spec.minecraft}" || spec.releaseReady != false || project.hasProperty('publishTag')) {
-    throw new GradleException("Expected a build-only ${loader} target")
+        key != "${loader}-${spec.minecraft}" || !(spec.releaseReady instanceof Boolean) || project.hasProperty('publishTag')) {
+    throw new GradleException("Expected a non-publishing build for a registered ${loader} target")
 }
 def common = new Properties()
 new File(repo, 'gradle.properties').withInputStream { common.load(it) }
