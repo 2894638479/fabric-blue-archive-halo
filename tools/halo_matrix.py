@@ -44,7 +44,7 @@ def plan(args, targets):
     native = [n for n in names if targets[n]["family"] in halo.FML]
     if native:
         # Do not stage FML jars (or a Fabric backend) in a Fabric installation.
-        message = "Fabric client probe cannot test " + ", ".join(native)
+        message = "Fabric client probe cannot test " + ", ".join(native) + "; use tools/fml_smoke.py"
         if args.targets or args.candidate or args.graphics_for and set(args.graphics_for).intersection(native):
             raise ValueError(message)
         print("SKIP:", message)

@@ -55,23 +55,35 @@ python tools/halo.py verify --all --plan
 
 | 客户端 | KotlinMCUI 35.1 图形组合包 | KotlinMCUI 35.1 Headless 组合包 |
 | --- | --- | --- |
-| Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
+| Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
 `gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，世界渲染从各自的 AFTER_ENTITIES 事件进入。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
 
 ### 隔离客户端回归
 
-先构建对应目标。准备可信的安装器客户端目录（含 `versions/<profile>/<profile>.json` 与完整的 `libraries`）、本机 Loom 客户端和资源缓存、Linux JDK、Xvfb。以下命令中的路径为示例；使用 WSL2 时按需加 `--linux-root` 和 `--wsl-distro`。缓存完整可加 `--offline`。
+先构建对应目标。准备可信的安装器客户端目录（含 `versions/<profile>/<profile>.json` 与完整的 `libraries`）、本机 Loom 客户端和资源缓存、Linux JDK、Xvfb。使用 WSL2 时按需加 `--linux-root` 和 `--wsl-distro`，缓存完整可加 `--offline`。仅在 Linux 私有显示和空音频设备上运行，绝不回退到用户桌面。测试工具只读取已安装的版本与库，不使用启动器账号、存档、选项或 mods。用 `--mod` 逐个指定可信的后端、运行库和可选光影模组。临时测试模组不引入 Kotlin，也不随 Halo 分发。
+
+| 模式 | 所需后端 | 额外检查 |
+| --- | --- | --- |
+| `headless` | Headless | 玩家环、信标环、原版光柱、无配置按钮、配置读写 |
+| `direct` | Headless | 启动前就关闭客户端缓存，检查直绘并确认保存后仍是关闭 |
+| `full` | 图形 | 从原生模组配置扩展打开，检查保存时机和 HUD 恢复 |
+| `edit` | 图形 | 包含 full；再打开 KotlinMCUI 的列表，点击 Halo，切换客户端缓存、预览，返回列表后读盘并重新进入，确认修改保留 |
+| `iris-off` | Headless | 安装光影模组，确认两张场景截图时光影均未启用 |
+| `shader` | Headless | 同上，另传 `--pack`；截图时两次核对实际启用状态和包名，不接受启动后回退。像素未过阈值记为 REVIEW |
 
 ```text
-python tools/fml_smoke.py forge-1.20.1 full --instance <Forge客户端目录> --mod <Forge图形组合包.jar> --mod <对应运行库.jar>
-python tools/fml_smoke.py neoforge-1.21.1 headless --instance <NeoForge客户端目录> --mod <NeoForge-Headless组合包.jar>
+python tools/fml_smoke.py forge-1.20.1 edit --instance <Forge客户端目录> --mod <Forge图形组合包.jar> --mod <对应运行库.jar>
+python tools/fml_smoke.py neoforge-1.21.1 direct --instance <NeoForge客户端目录> --mod <NeoForge-Headless组合包.jar>
+python tools/fml_smoke.py neoforge-1.21.1 shader --instance <NeoForge客户端目录> --mod <NeoForge-Headless组合包.jar> --mod <Iris.jar> --mod <Sodium.jar> --pack <光影包.zip>
+python tools/halo.py status
 ```
 
-- 只读取已安装的客户端版本与库；不导入账号、存档、选项或 mods。用 `--mod` 逐个指定本次后端和运行库。临时测试模组不引入 Kotlin，也不随 Halo 分发。
-- 仅在 Linux 私有显示和空音频设备运行。测试进入新世界、玩家环及信标环像素、Core 注册表中唯一的 GuiEntry、原生配置扩展是否可用、图形页打开和关闭、HUD、保存时机和配置回读。检查结果、实际 mod 哈希及截图见 `build/production-test/fml/<批次>/run.log`、`isolated.json`、`screenshots/`。
-- 这不是完整发布验收：尚需从 KotlinMCUI 列表实际打开、手动编辑与预览、直绘和光影开关测试。原来的 `halo.py verify` 及 `status --modrinth` 仍只核验 Fabric，不能把相同游戏版本的结果套用到其他加载器。
+- `edit` 通过测试客户端注册的 GLFW 回调操作控件，不移动系统鼠标。使用默认英文、960×540、GUI 缩放 2 的固定实例；布局改变时需复核坐标。检查的是两种配置入口和一个实际设置的保存，不代表所有控件都已验收。
+- 光影回归使用 BSL v10.0。Forge 使用 [Oculus 1.8.0](https://modrinth.com/mod/oculus/version/iQ1SwGc3) + [Embeddium 0.3.31](https://modrinth.com/mod/embeddium/version/UTbfe5d1)，NeoForge 使用 [Iris 1.8.12](https://modrinth.com/mod/iris/version/t3ruzodq) + [Sodium 0.6.13](https://modrinth.com/mod/sodium/version/Pb3OXVqC)。光影 API 仅在测试模组中使用。
+- `build/production-test/fml/report.html` 包含截图、日志和安装信息。每个用例保存 `case.json`、`isolated.json` 和实际安装文件。重新生成报告：`python tools/halo_report.py build/production-test/fml`。
+- `status` 按目标和 Halo 文件哈希汇总原生与 Fabric 结果，各后端、光影包和模式分别保留最近一次检查。原生用例文件缺失或哈希不符时不能标为 PASS。原来的 `halo.py verify` 和 `status --modrinth` 公共依赖核验仍仅适用 Fabric；原生测试通过不会自动开放发布。
 
 ## 改动放在哪里
 

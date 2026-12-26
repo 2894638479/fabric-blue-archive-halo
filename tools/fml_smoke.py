@@ -12,7 +12,8 @@ import zipfile
 import fml
 import halo
 import halo_isolated
-from halo_production import ROOT, WORK, digest
+import halo_report
+from halo_production import ROOT, WORK, configure_shader, digest
 from legacy_production import CONFIG, create_world, world_version
 
 PROBE = ROOT / "tools/fml-test"
@@ -140,16 +141,29 @@ def compile_probe(folder, target, cp):
                      "package": "test.mixin", "compatibilityLevel": "JAVA_17", "client": ["NoCursorMixin"]}))
 
 
-def verify_result(folder, mode, code):
+def verify_result(folder, mode, code, pack=None):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
+    full = mode in ("full", "edit")
+    review = mode == "shader" and "FMLPROBE REVIEW shader" in log
     required = [halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
-                "FMLPROBE GuiEntry count=1", "FMLPROBE nativeMenu=" + str(mode == "full").lower(),
-                "FMLPROBE saved/reloaded HUD restored", "FMLPROBE PASS " + mode]
+                "FMLPROBE GuiEntry count=1", "FMLPROBE nativeMenu=" + str(full).lower(),
+                "FMLPROBE saved/reloaded HUD restored", "FMLPROBE REVIEW shader" if review else "FMLPROBE PASS " + mode]
+    if mode in ("iris-off", "shader"):
+        if bool(pack) != (mode == "shader"):
+            raise ValueError("Missing or unexpected shader pack")
+        for name in ("beacon", "player"):
+            required.append(f"FMLPROBE graphics={name}.png shaders={str(bool(pack)).lower()} pack={pack or ''}")
+    if mode == "edit":
+        required += ["FMLPROBE list opened Halo", "FMLPROBE preview and edit persisted clientCache=false"]
+    if mode == "direct":
+        required.append("FMLPROBE initialCache=false")
     if code or "FMLPROBE FAIL" in log or not all(token in log for token in required):
         raise ValueError(f"Native client failed ({code}); see {folder / 'run.log'}")
     shots = folder / "screenshots"
-    if not all((shots / name).is_file() for name in ("beacon.png", "player.png")) or (
-            (shots / "ui.png").is_file() != (mode == "full")):
+    images = ["beacon.png", "player.png"]
+    if mode == "edit":
+        images += ["entries.png", "before.png", "edited.png", "preview.png"]
+    if not all((shots / name).is_file() for name in images) or (shots / "ui.png").is_file() != full:
         raise ValueError("Missing or unexpected native screenshot")
     # The fixture deliberately specifies four default values. Serialization may omit
     # those, but must not drop a ring or reset any of the non-default settings.
@@ -158,21 +172,28 @@ def verify_result(folder, mode, code):
     saved["special"].setdefault("enablePlayerHalos", True)
     saved["levels"]["1"][0]["sampler"].setdefault("height", 1)
     saved["players"]["HaloTest"][0]["style"].setdefault("maxAlpha", 1)
-    if saved != json.loads((ROOT / "src/clientTest/config" / CONFIG).read_bytes()):
+    expected = json.loads((ROOT / "src/clientTest/config" / CONFIG).read_bytes())
+    if mode in ("direct", "edit"):
+        expected["special"]["clientCache"] = False
+    if saved != expected:
         raise ValueError("Native config round trip changed the test fixture")
+    return "REVIEW" if review else "PASS"
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("target", choices=["forge-1.20.1", "neoforge-1.21.1"])
-    p.add_argument("mode", choices=["full", "headless"])
+    p.add_argument("mode", choices=sorted(fml.MODES))
     p.add_argument("--instance", type=Path, required=True, help="trusted installed client with versions/ and libraries/")
     p.add_argument("--mod", action="append", type=Path, required=True, help="UI bundle or runtime jar (repeatable)")
     p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
     p.add_argument("--linux-root", default="/")
     p.add_argument("--wsl-distro", default="Ubuntu")
     p.add_argument("--offline", action="store_true")
+    p.add_argument("--pack", type=Path, help="shader zip for shader mode only")
     args = p.parse_args()
+    if bool(args.pack) != (args.mode == "shader"):
+        p.error("use --pack exactly in shader mode")
     target = halo.check(ROOT)[args.target]
     binary, version = halo.binary_path(ROOT, args.target, target)
     halo.inspect_binary(ROOT, binary, version, target)
@@ -180,22 +201,72 @@ def main():
     print(folder, flush=True)
     (folder / "mods").mkdir(parents=True)
     (folder / "config").mkdir()
+    result = record(folder, target, binary, args.mode, args.mod, args.pack,
+                    lambda: launch(folder, args, target, binary))
+    print(result, args.target, args.mode, digest(folder / "mods" / binary.name))
+    if result != "PASS":
+        raise SystemExit(1)
+
+
+def record(folder, target, binary, mode, mods, pack, run):
+    """Keep failed attempts in the same history as successful ones."""
+    name = target["loader"] + "-" + target["minecraft"]
+    data = dict(target=name, scope="fml", runtime="isolated", minecraft=target["minecraft"],
+                loader=target["loader"] + " " + target["loaderVersion"], mode=mode, profile=fml.MODES[mode],
+                jar=binary.name, sha256=digest(binary), mods=sorted(m.name for m in mods),
+                shader=pack.name if pack else None)
+    try:
+        code = run()
+        data["result"] = verify_result(folder, mode, code, data["shader"])
+        data["proof"] = fml.proof(folder, mode, data["shader"])
+        if data["proof"]["mods/" + binary.name] != data["sha256"]:
+            raise ValueError("Halo jar changed during launch")
+        if pack:
+            data["shader_sha256"] = data["proof"]["shaderpacks/" + pack.name]
+        data["reason"] = {
+            "full": "原生配置页、保存和 HUD 恢复",
+            "edit": "原生配置页、KotlinMCUI 列表、编辑缓存开关、预览、保存和重新打开",
+            "headless": "Headless 渲染，无原生配置按钮",
+            "direct": "关闭客户端缓存启动，检查直绘",
+            "iris-off": "光影模组已加载，确认光影关闭",
+            "shader": "两次截图时都确认指定光影包启用",
+        }[mode]
+        if data["result"] == "REVIEW":
+            data["reason"] += "；光环像素未达阈值，请复核原图"
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError, zipfile.BadZipFile) as e:
+        data.update(result="FAIL" if (folder / "run.log").is_file() else "BLOCKED", reason=str(e))
+        raise
+    finally:
+        (folder / "case.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf8")
+        root = folder.parent
+        (root / "report.html").write_text(halo_report.render(root, halo_report.collect(root)), encoding="utf8")
+    return data["result"]
+
+
+def launch(folder, args, target, binary):
     for mod in [binary, *args.mod]:
         dest = folder / "mods" / mod.name
         if dest.exists() or mod.suffix != ".jar" or mod.name == "halo-probe.jar":
             raise ValueError("Unexpected or duplicate mod: " + mod.name)
         shutil.copyfile(mod, dest)
-    shutil.copyfile(ROOT / "src/clientTest/config" / CONFIG, folder / "config" / CONFIG)
+    fixture = json.loads((ROOT / "src/clientTest/config" / CONFIG).read_bytes())
+    if args.mode == "direct":
+        fixture["special"]["clientCache"] = False
+    (folder / "config" / CONFIG).write_text(json.dumps(fixture), encoding="utf8")
     (folder / "options.txt").write_text(
         "renderDistance:5\nsimulationDistance:5\nmaxFps:60\npauseOnLostFocus:false\nenableVsync:false\n"
         "tutorialStep:none\nonboardAccessibility:false\nguiScale:2\nfullscreen:false\n"
         "soundCategory_master:0.0\nsoundCategory_music:0.0\n", encoding="ascii")
+    if args.mode in ("iris-off", "shader"):
+        configure_shader(folder, args.pack)
+        if target["loader"] == "forge":
+            shutil.copyfile(folder / "config/iris.properties", folder / "config/oculus.properties")
     opts = runtime(folder, args.instance, args.cache, target, args.offline)
-    opts.insert(0, "-Dhalo.full=" + str(args.mode == "full").lower())
+    if args.pack:
+        opts.insert(0, "-Dhalo.pack=" + args.pack.name)
+    opts.insert(0, "-Dhalo.mode=" + args.mode)
     isolated = halo_isolated.Settings(args.wsl_distro, args.linux_root, args.offline)
-    code = halo_isolated.launch(folder, opts, isolated, 300)
-    verify_result(folder, args.mode, code)
-    print("PASS", args.target, args.mode, digest(folder / "mods" / binary.name))
+    return halo_isolated.launch(folder, opts, isolated, 360)
 
 
 if __name__ == "__main__":

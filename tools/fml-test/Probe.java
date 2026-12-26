@@ -4,17 +4,25 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import javax.imageio.ImageIO;
+import org.lwjgl.glfw.GLFW;
 
 /** Runs only in an isolated client with a disposable world. No Kotlin on the test classpath. */
 abstract class Probe {
     private static final String HALO = "io.github.u2894638479.bahalo.";
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private static final Path SHOTS = Path.of("screenshots");
-    private final boolean full = Boolean.getBoolean("halo.full");
+    private final String mode = System.getProperty("halo.mode");
+    private final boolean shader = "shader".equals(mode);
+    private final boolean edit = "edit".equals(mode);
+    private final boolean full = edit || "full".equals(mode);
+    // Fixed 960x540 client, GUI scale 2, English labels. Fail on a changed list
+    // layout rather than treating an unrelated page as a successful navigation.
+    private int entryRow;
     private int ticks, delay;
     private boolean originalHud;
     private FileTime beforeOpen;
-    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
+    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
+        CHILD, SPECIAL, APPLY, PREVIEW, BACK, PARENT, REOPEN, CHECK_SAVED, DONE, STOP }
     private Step step = Step.WORLD;
 
     abstract boolean inWorld();
@@ -23,20 +31,91 @@ abstract class Probe {
     abstract void command(String text);
     abstract void thirdPerson();
     abstract void capture(String name);
-    abstract boolean openMenu();
+    abstract String title();
+    abstract boolean openMenu(String id);
     abstract void closeMenu();
     abstract void stop();
 
     private void checkRegistry() throws Exception {
         var registry = Class.forName("io.github.u2894638479.kotlinmcui.entry.DslEntryLoader");
         var entries = (Iterable<?>) registry.getMethod("getEntries").invoke(registry.getField("INSTANCE").get(null));
-        int count = 0;
+        int count = 0, visible = 0;
         for (var pair : entries) {
             var entry = pair.getClass().getMethod("getFirst").invoke(pair);
-            if (entry.getClass().getName().equals(HALO + "GuiEntry")) count++;
+            var flags = pair.getClass().getMethod("getSecond").invoke(pair);
+            if (entry.getClass().getName().equals(HALO + "GuiEntry")) {
+                count++;
+                entryRow = visible;
+            }
+            if ((boolean) flags.getClass().getMethod("isGui").invoke(flags)
+                    || (boolean) flags.getClass().getMethod("isOverlay").invoke(flags)) visible++;
         }
         if (count != 1) throw new AssertionError("Expected one Halo UI entry, got " + count);
         System.out.println("FMLPROBE GuiEntry count=" + count);
+    }
+
+    // Drive KotlinMCUI's actual game callbacks, not the host mouse. The backend registers
+    // GLFW listeners, not Screen.mouseClicked. Restore both before dispatching any event.
+    private void click(int x, int y) {
+        long window = GLFW.glfwGetCurrentContext();
+        if (window == 0 || screen() == null) throw new AssertionError("No active UI context");
+        var cursor = GLFW.glfwSetCursorPosCallback(window, null);
+        GLFW.glfwSetCursorPosCallback(window, cursor);
+        var button = GLFW.glfwSetMouseButtonCallback(window, null);
+        GLFW.glfwSetMouseButtonCallback(window, button);
+        cursor.invoke(window, x, y);
+        button.invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_PRESS, 0);
+        button.invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_RELEASE, 0);
+        cursor.invoke(window, 940, 518); // no tooltip over the edited setting
+        System.out.println("FMLPROBE click " + x + "," + y);
+    }
+
+    private void scene(String name) throws Exception {
+        if (shader || mode.equals("iris-off")) {
+            // Both Iris and Oculus expose the same API. Check at capture, not just boot:
+            // a pack can fall back during a world reload.
+            var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+            var instance = api.getMethod("getInstance").invoke(null);
+            boolean active = (boolean) api.getMethod("isShaderPackInUse").invoke(instance);
+            if (active != shader) throw new AssertionError("Unexpected shader state: " + active);
+            if (active) {
+                Object pack = Class.forName("net.irisshaders.iris.Iris").getMethod("getCurrentPackName").invoke(null);
+                if (!System.getProperty("halo.pack").equals(pack))
+                    throw new AssertionError("Unexpected shader pack: " + pack);
+            }
+            System.out.println("FMLPROBE graphics=" + name + " shaders=" + active + " pack="
+                    + System.getProperty("halo.pack", ""));
+        }
+        capture(name);
+    }
+
+    private Object config() throws Exception {
+        return Class.forName(HALO + "config.Config").getField("Companion").get(null);
+    }
+
+    private void checkCache(boolean expected) throws Exception {
+        Object companion = config();
+        Object cfg = companion.getClass().getMethod("getInstance").invoke(companion);
+        Object special = cfg.getClass().getMethod("getSpecial").invoke(cfg);
+        if ((boolean) special.getClass().getMethod("getClientCache").invoke(special) != expected)
+            throw new AssertionError("Expected clientCache=" + expected);
+    }
+
+    private void selectHalo() {
+        if (!"DSL Entry".equals(title())) throw new AssertionError("Expected KotlinMCUI list");
+        click(175, 104 + 112 * entryRow);
+    }
+
+    private void checkPage() throws Exception {
+        if (screen() == null || !"Blue Archive Halo".equals(title()) || !hudHidden()
+                || !Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
+            throw new AssertionError("Expected Halo config, hidden HUD and no early save");
+    }
+
+    private void checkClosed() throws Exception {
+        if (hudHidden() != originalHud) throw new AssertionError("HUD not restored");
+        if (full && Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
+            throw new AssertionError("No save on config close");
     }
 
     final void tick() {
@@ -59,6 +138,8 @@ abstract class Probe {
             case WORLD -> {
                 if (!inWorld() || screen() != null) return;
                 checkRegistry();
+                checkCache(!mode.equals("direct"));
+                System.out.println("FMLPROBE initialCache=" + !mode.equals("direct"));
                 command("gamemode creative @s");
                 command("time set noon");
                 command("weather clear");
@@ -70,7 +151,7 @@ abstract class Probe {
                 delay = 180; step = Step.BEACON;
             }
             case BEACON -> {
-                capture("beacon.png");
+                scene("beacon.png");
                 delay = 10; step = Step.TURN;
             }
             case TURN -> {
@@ -78,19 +159,18 @@ abstract class Probe {
                 delay = 25; step = Step.PLAYER;
             }
             case PLAYER -> {
-                capture("player.png");
+                scene("player.png");
                 delay = 15; step = Step.MENU;
             }
             case MENU -> {
                 beforeOpen = Files.getLastModifiedTime(CONFIG);
                 originalHud = hudHidden();
-                if (openMenu() != full) throw new AssertionError("Wrong native config extension");
+                if (openMenu("blue_archive_halo") != full) throw new AssertionError("Wrong native config extension");
                 System.out.println("FMLPROBE nativeMenu=" + full);
                 delay = 35; step = full ? Step.PAGE : Step.VERIFY;
             }
             case PAGE -> {
-                if (screen() == null || !hudHidden() || !Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
-                    throw new AssertionError("Expected open config, hidden HUD and no early save");
+                checkPage();
                 capture("ui.png");
                 delay = 20; step = Step.CLOSE;
             }
@@ -100,18 +180,94 @@ abstract class Probe {
                 delay = 10; step = Step.VERIFY;
             }
             case VERIFY -> {
-                if (screen() != null || hudHidden() != originalHud) throw new AssertionError("HUD not restored");
-                if (full && Files.getLastModifiedTime(CONFIG).equals(beforeOpen))
-                    throw new AssertionError("No save on config close");
-                var config = Class.forName(HALO + "config.Config").getField("Companion").get(null);
-                config.getClass().getMethod("save").invoke(config);
-                config.getClass().getMethod("load").invoke(config);
+                checkClosed();
+                if (screen() != null) throw new AssertionError("Unexpected screen after native close");
+                if (!edit) { step = Step.DONE; return; }
+                if (!openMenu("kotlinmcuibackend")) throw new AssertionError("Missing KotlinMCUI list");
+                delay = 32; step = Step.LIST;
+            }
+            case LIST -> {
+                if (!"DSL Entry".equals(title())) throw new AssertionError("Wrong list screen");
+                capture("entries.png");
+                delay = 12; step = Step.SELECT;
+            }
+            case SELECT -> {
+                beforeOpen = Files.getLastModifiedTime(CONFIG);
+                selectHalo();
+                delay = 32; step = Step.CHILD;
+            }
+            case CHILD -> {
+                checkPage();
+                System.out.println("FMLPROBE list opened Halo row=" + entryRow);
+                click(95, 215);
+                delay = 18; step = Step.SPECIAL;
+            }
+            case SPECIAL -> {
+                checkPage();
+                checkCache(true);
+                capture("before.png");
+                delay = 10; step = Step.APPLY;
+            }
+            case APPLY -> {
+                click(400, 65);
+                delay = 18; step = Step.PREVIEW;
+            }
+            case PREVIEW -> {
+                checkPage();
+                checkCache(false);
+                capture("edited.png");
+                click(96, 286);
+                delay = 24; step = Step.BACK;
+            }
+            case BACK -> {
+                checkPage();
+                capture("preview.png");
+                delay = 18; step = Step.PARENT;
+            }
+            case PARENT -> {
+                if (!Files.isRegularFile(SHOTS.resolve("preview.png"))) return;
+                var pixels = HaloPixels.count(ImageIO.read(SHOTS.resolve("preview.png").toFile()));
+                if (pixels.headLeft() < 100 || pixels.headRight() < 100 || pixels.magenta() < 300)
+                    throw new AssertionError("Missing preview halos");
+                checkPage();
+                closeMenu();
+                delay = 15; step = Step.REOPEN;
+            }
+            case REOPEN -> {
+                checkClosed();
+                if (!"DSL Entry".equals(title())) throw new AssertionError("Lost KotlinMCUI parent");
+                Object companion = config();
+                companion.getClass().getMethod("load").invoke(companion);
+                checkCache(false);
+                beforeOpen = Files.getLastModifiedTime(CONFIG);
+                selectHalo();
+                delay = 30; step = Step.CHECK_SAVED;
+            }
+            case CHECK_SAVED -> {
+                checkPage();
+                checkCache(false);
+                System.out.println("FMLPROBE preview and edit persisted clientCache=false");
+                closeMenu();
+                delay = 12; step = Step.DONE;
+            }
+            case DONE -> {
+                if (edit) {
+                    checkClosed();
+                    if (!"DSL Entry".equals(title())) throw new AssertionError("Missing parent");
+                    closeMenu();
+                    if (screen() != null || hudHidden() != originalHud) throw new AssertionError("List did not close");
+                }
+                Object companion = config();
+                if (!full) companion.getClass().getMethod("save").invoke(companion);
+                companion.getClass().getMethod("load").invoke(companion);
+                checkCache(!edit && !mode.equals("direct"));
                 System.out.println("FMLPROBE saved/reloaded HUD restored");
                 var beacon = ImageIO.read(SHOTS.resolve("beacon.png").toFile());
                 var player = ImageIO.read(SHOTS.resolve("player.png").toFile());
-                if (!HaloPixels.check(beacon, player, false) || !HaloPixels.checkLegacyScene(beacon))
+                boolean visible = HaloPixels.check(beacon, player, shader);
+                if (!shader && (!visible || !HaloPixels.checkLegacyScene(beacon, mode.equals("iris-off"))))
                     throw new AssertionError("Missing halo or incomplete scene");
-                System.out.println("FMLPROBE PASS " + (full ? "full" : "headless"));
+                System.out.println("FMLPROBE " + (visible ? "PASS " : "REVIEW ") + mode);
                 step = Step.STOP;
                 stop();
             }

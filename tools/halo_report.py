@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import fml
 import json
 import sys
 from pathlib import Path
@@ -37,8 +38,10 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
         shots = folder / "screenshots"
-        beacon = sorted(shots.glob("*_beacon.png")) if shots.is_dir() else []
-        player = sorted(shots.glob("*_player.png")) if shots.is_dir() else []
+        native = data.get("scope") == "fml"
+        pattern = "" if native else "*_"
+        beacon = sorted(shots.glob(pattern + "beacon.png")) if shots.is_dir() else []
+        player = sorted(shots.glob(pattern + "player.png")) if shots.is_dir() else []
         status = str(data.get("result", "UNKNOWN")).upper()
         ui = shots / "ui.png"
         backdrop = shots / "0002_backdrop.png"
@@ -48,6 +51,17 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
                 or (ui_only and not (folder / "run.log").is_file())
                 or (data.get("profile") == "full" and (not ui.is_file() or not ui.stat().st_size))):
             status = "REVIEW" if status == "PASS" else status
+        if native and status == "PASS":
+            try:
+                proof = fml.proof(folder, data["mode"], data.get("shader"))
+                installed = {p[5:] for p in proof if p.startswith("mods/")}
+                if (proof != data["proof"] or proof["mods/" + data["jar"]] != data["sha256"]
+                        or installed != {data["jar"], "halo-probe.jar", *data["mods"]}
+                        or fml.MODES[data["mode"]] != data["profile"]
+                        or (data.get("shader") and proof["shaderpacks/" + data["shader"]] != data["shader_sha256"])):
+                    status = "REVIEW"
+            except (KeyError, OSError, TypeError, ValueError):
+                status = "REVIEW"
         if status not in STATUSES:
             status = "UNKNOWN"
         cases.append({"name": folder.relative_to(root).as_posix(), "data": data, "ui_only": ui_only, "status": status,
@@ -102,17 +116,23 @@ def render(root: Path, cases: list[dict]) -> str:
         status = case["status"]
         reason = str(d.get("reason", "—"))
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
-            reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复或缺少日志，不能判定通过"
+            reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复，或日志和安装文件未通过校验，不能判定通过"
         shots = []
-        for title, key in (("信标截图", "beacon"), ("玩家截图", "player"),
-                           ("灰色背景对照（不参与判定）", "backdrop"), ("配置页", "ui")):
+        images = [("信标截图", "beacon"), ("玩家截图", "player"),
+                  ("灰色背景对照（不参与判定）", "backdrop"), ("配置页", "ui")]
+        if d.get("scope") == "fml" and d.get("mode") == "edit":
+            images.extend(zip(("KotlinMCUI 列表", "修改前", "修改后", "预览"), fml.EDIT_SHOTS))
+        for title, key in images:
             if key == "backdrop" and not case.get(key):
                 continue
             if key != "ui" and case.get("ui_only"):
                 continue
             if key == "ui" and d.get("profile") != "full":
                 continue
-            p = case[key]
+            p = case.get(key)
+            if key in fml.EDIT_SHOTS:
+                path = root / case["name"] / "screenshots" / (key + ".png")
+                p = path if path.is_file() else None
             shots.append(f'<div class="shot"><b>{title}</b>' +
                          (f'<a href="{esc(local_url(p, root))}"><img src="{esc(local_url(p, root))}" alt="{esc(title)}"></a>' if p else '<div class="missing">缺失</div>') + '</div>')
         log = case["name"] + "/run.log"
@@ -121,6 +141,8 @@ def render(root: Path, cases: list[dict]) -> str:
             shots = []
             log_link = "未启动客户端"
         title = d.get("shader") or d.get("profile") or case["name"]
+        if d.get("scope") == "fml":
+            title = str(d.get("loader")) + " · " + str(d.get("shader") or d.get("mode"))
         if case.get("ui_only"):
             title += " · 仅配置入口"
         cards.append(f'<section class="case" id="case-{number}"><h2>{esc(d.get("minecraft", ""))} · {esc(title)} <span class="{status.lower()}">{esc(status)}</span></h2>'

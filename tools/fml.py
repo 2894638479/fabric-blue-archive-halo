@@ -1,10 +1,12 @@
 """Offline checks for Native Forge and NeoForge output. No Fabric probe or release approval."""
+import hashlib
 import io
 import json
 import tomllib
 import zipfile
 
 import halo
+import halo_isolated
 
 
 MOD_ID = "blue_archive_halo"
@@ -76,6 +78,8 @@ def inspect_binary(path, version, target, props):
         if annotation not in entry or MOD_ID.encode() not in entry:
             raise ValueError("wrong FML entry annotation")
         mixins = json.loads(jar.read(MIXINS), object_pairs_hook=halo.unique)
+        if not mixins.get("minVersion"):
+            raise ValueError("missing FML mixin minimum version")
         names = mixins["client"]
         declared = {f"{pkg}/mixin/{cls}.class" for cls in names}
         if (mixins["package"] != pkg.replace("/", ".") + ".mixin" or not names or len(names) != len(declared)
@@ -112,3 +116,38 @@ def inspect_binary(path, version, target, props):
         if (f"{owner}{beam}(Lcom/mojang/blaze3d/vertex/PoseStack;"
                 f"Lnet/minecraft/client/renderer/MultiBufferSource;{args})V") not in rules:
             raise ValueError("wrong beacon access transformer")
+
+
+# Production evidence is local-only. A successful smoke test never grants release approval.
+EDIT_SHOTS = ("entries", "before", "edited", "preview")
+MODES = {"edit": "full", "full": "full", "headless": "bare", "direct": "direct",
+         "iris-off": "iris-off", "shader": "shader"}
+
+
+def proof(folder, mode, pack):
+    """Rehash the installed jars, logs, saved config, screenshots and shader, not case.json alone."""
+    if mode not in MODES or bool(pack) != (mode == "shader"):
+        raise ValueError("Invalid FML smoke profile")
+    if pack and (not isinstance(pack, str) or "/" in pack or "\\" in pack or not pack.lower().endswith(".zip")):
+        raise ValueError("Invalid shader name")
+    mods = halo_isolated.hashes(folder)
+    spec = json.loads((folder / "isolated.json").read_bytes())
+    if spec["mods"] != mods or f"-Dhalo.mode={mode}" not in spec["args"]:
+        raise ValueError("FML installed jars or profile differ from the isolated launch")
+    if pack and f"-Dhalo.pack={pack}" not in spec["args"]:
+        raise ValueError("FML shader differs from the isolated launch")
+    files = ["run.log", "config/blue-archive-halo-config.json", "screenshots/player.png", "screenshots/beacon.png"]
+    if MODES[mode] == "full":
+        files.append("screenshots/ui.png")
+    if mode == "edit":
+        files.extend(f"screenshots/{name}.png" for name in EDIT_SHOTS)
+    if pack:
+        files.append("shaderpacks/" + pack)
+    result = {"mods/" + name: sha for name, sha in mods.items()}
+    for rel in files:
+        path = folder / rel
+        if not path.stat().st_size:
+            raise ValueError("Empty FML evidence: " + rel)
+        with path.open("rb") as stream:
+            result[rel] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return result

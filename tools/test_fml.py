@@ -12,6 +12,8 @@ import halo
 import halo_status
 import fml
 import fml_smoke
+import halo_isolated
+import halo_report
 
 
 class FmlTests(unittest.TestCase):
@@ -88,6 +90,65 @@ class FmlTests(unittest.TestCase):
             path.write_text(json.dumps(cfg), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "round trip"):
                 fml_smoke.verify_result(folder, "headless", 0)
+
+    def test_shader_checks_both_captures_and_does_not_pass_on_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "screenshots").mkdir()
+            for name in ("beacon.png", "player.png"):
+                (folder / "screenshots" / name).write_bytes(b"pixels")
+            (folder / "config").mkdir()
+            (folder / "config" / fml_smoke.CONFIG).write_bytes(
+                (halo.ROOT / "src/clientTest/config" / fml_smoke.CONFIG).read_bytes())
+            log = ("HALO ISOLATED Xvfb :142\nOpenAL initialized on device No Output\nHALOTEST CURSOR suppressed\n"
+                   "FMLPROBE GuiEntry count=1\nFMLPROBE nativeMenu=false\n"
+                   "FMLPROBE graphics=beacon.png shaders=true pack=Test.zip\n"
+                   "FMLPROBE graphics=player.png shaders=true pack=Test.zip\n"
+                   "FMLPROBE saved/reloaded HUD restored\nFMLPROBE PASS shader\n")
+            path = folder / "run.log"
+            path.write_text(log, encoding="utf8")
+            self.assertEqual(fml_smoke.verify_result(folder, "shader", 0, "Test.zip"), "PASS")
+            for change in [log.replace("player.png shaders=true", "player.png shaders=false"),
+                           log.replace("Test.zip", "Other.zip"), log.replace("beacon.png", "player.png")]:
+                path.write_text(change, encoding="utf8")
+                with self.assertRaises(ValueError):
+                    fml_smoke.verify_result(folder, "shader", 0, "Test.zip")
+            path.write_text(log.replace("PASS shader", "REVIEW shader"), encoding="utf8")
+            self.assertEqual(fml_smoke.verify_result(folder, "shader", 0, "Test.zip"), "REVIEW")
+
+    def test_native_matrix_binds_jar_provider_profile_and_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            name = "forge-1.20.1"
+            folder = work / "fml" / ("20261226-200000-000000-" + name + "-edit")
+            for sub in ("screenshots", "mods", "config"):
+                (folder / sub).mkdir(parents=True)
+            for shot in ["beacon", "player", "ui", *fml.EDIT_SHOTS]:
+                (folder / "screenshots" / (shot + ".png")).write_bytes(b"pixels")
+            (folder / "mods/halo.jar").write_bytes(b"tested")
+            (folder / "mods/host.jar").write_bytes(b"host")
+            (folder / "mods/halo-probe.jar").write_bytes(b"probe")
+            (folder / "run.log").write_bytes(b"test")
+            (folder / "config" / fml_smoke.CONFIG).write_bytes(b"{}")
+            mods = halo_isolated.hashes(folder)
+            (folder / "isolated.json").write_text(json.dumps({"args": ["-Dhalo.mode=edit"], "mods": mods}))
+            data = dict(result="PASS", runtime="isolated", scope="fml", target=name, mode="edit",
+                        profile="full", minecraft="1.20.1", jar="halo.jar", mods=["host.jar"],
+                        sha256=mods["halo.jar"], proof=fml.proof(folder, "edit", None))
+            (folder / "case.json").write_text(json.dumps(data))
+            jar = dict(binary="PASS", jar="halo.jar", sha256=mods["halo.jar"])
+            rows = halo_status.latest(work, {name: jar, "fabric-1.20.1": jar})
+            self.assertEqual(rows[name][0]["result"], "PASS")
+            self.assertEqual(rows["fabric-1.20.1"], [])
+            self.assertEqual(halo_status.latest(work, {name: dict(jar, sha256="wrong")})[name], [])
+            report = halo_report.render(work / "fml", halo_report.collect(work / "fml"))
+            self.assertIn("preview.png", report)
+            for rel in ("screenshots/edited.png", "mods/host.jar", "run.log", "config/" + fml_smoke.CONFIG):
+                path = folder / rel
+                old = path.read_bytes()
+                path.write_bytes(b"tampered")
+                self.assertEqual(halo_status.latest(work, {name: jar})[name][0]["result"], "REVIEW")
+                path.write_bytes(old)
 
     def test_affected_includes_users_of_the_shared_yarn_family(self):
         def selected(path):

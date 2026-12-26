@@ -4,6 +4,7 @@ import java.io.File;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
@@ -28,11 +29,12 @@ public final class Driver extends Probe {
         Screenshot.m_92295_(new File("."), name, mc().m_91385_(),
                 result -> System.out.println("FMLPROBE shot=" + name));
     }
-    boolean openMenu() {
-        var mod = ModList.get().getModContainerById("blue_archive_halo").orElseThrow();
+    String title() { return mc().f_91080_.m_96636_().getString(); }
+    boolean openMenu(String id) {
+        var mod = ModList.get().getModContainerById(id).orElseThrow();
         var factory = mod.getCustomExtension(ConfigScreenFactory.class);
         if (factory.isEmpty()) return false;
-        var screen = factory.get().screenFunction().apply(mc(), null);
+        var screen = factory.get().screenFunction().apply(mc(), new TitleScreen());
         if (screen == null) throw new AssertionError("Empty config screen");
         mc().m_91152_(screen);
         return true;

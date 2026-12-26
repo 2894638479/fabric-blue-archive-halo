@@ -5,12 +5,13 @@ import re
 import zipfile
 
 import halo
+import fml
 import halo_report
 from halo_report import esc
 
 
 COLUMNS = {"bare": "Headless", "direct": "关闭缓存", "menu": "Headless + Mod Menu",
-           "full": "游戏内配置页", "iris-off": "Iris 关光影", "shader": "光影包"}
+           "full": "游戏内配置页", "iris-off": "Iris / Oculus 关光影", "shader": "光影包"}
 
 
 def binaries(root, targets, candidate=None, sha=None):
@@ -73,6 +74,37 @@ def latest(work, selected):
             results[name][mode, pack, runtime] = dict(
                 profile=mode, pack=pack, result=status, batch=batch.name, runtime=runtime,
                 url=url, folder=case["name"], shader_sha256=data.get("shader_sha256"))
+    native = work / "fml"
+    if native.is_dir() and any(not n.startswith("fabric-") for n in selected):
+        for index, case in enumerate(halo_report.collect(native)):
+            data = case["data"]
+            name, mode = data.get("target"), data.get("mode")
+            if (data.get("scope") != "fml" or not isinstance(name, str) or not isinstance(mode, str)
+                    or mode not in fml.MODES or data.get("runtime") != "isolated"
+                    or not re.fullmatch(r"\d{8}-\d{6}-\d{6}-" + re.escape(name + "-" + mode), case["name"])):
+                continue
+            expected = selected.get(name)
+            if (not expected or expected["binary"] != "PASS" or name.startswith("fabric-")
+                    or not name.endswith("-" + str(data.get("minecraft")))
+                    or data.get("jar") != expected["jar"] or data.get("sha256") != expected["sha256"]):
+                continue
+            # Keep each backend/provider combination separate even when MC and Halo are identical.
+            pack = str(data.get("shader") or "")
+            mods = data.get("mods", [])
+            if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
+                continue
+            report = native / "report.html"
+            url = (halo_report.local_url(report, work) + f"#case-{index}" if report.is_file()
+                   else halo_report.local_url(native / case["name"] / "case.json", work))
+            # Label only the installed Kotlin provider; the game already checked its runtime.
+            provider = next((label for prefix, label in (("kotlinlangforge-", "KLF"),
+                             ("kotlinforforge-", "KFF"), ("kff-", "KFF"))
+                             if any(mod.lower().startswith(prefix) for mod in mods)), "")
+            runtime = " · ".join(part for part in ("isolated", provider, mode if mode == "edit" else "") if part)
+            results[name][mode, pack, tuple(sorted(mods))] = dict(
+                profile=fml.MODES[mode], pack=pack, result=case["status"], batch=case["name"],
+                runtime=runtime, url=url, folder="fml/" + case["name"], mods=mods,
+                shader_sha256=data.get("shader_sha256"))
     return {name: list(records.values()) for name, records in results.items()}
 
 
@@ -113,11 +145,12 @@ def render(data):
             for c in row["cases"]:
                 if c["profile"] != mode:
                     continue
-                tip = c["batch"]
+                tip = " · ".join([c["batch"], *c.get("mods", [])])
                 label = (c["pack"] + " · " if c["pack"] else "") + c["runtime"] + " · " + c["result"]
                 links.append(f'<a class="{esc(c["result"])}" href="{esc(c["url"])}" title="{esc(tip)}">{esc(label)}</a>')
-            unavailable = (row["family"] in halo.FML or (mode == "full" and not row["backend"])
-                           or (mode == "direct" and row["family"] != "fabric-legacy"))
+            unavailable = (mode == "menu" if row["family"] in halo.FML else
+                           (mode == "full" and not row["backend"]) or
+                           (mode == "direct" and row["family"] != "fabric-legacy"))
             cells.append("<td>" + ("<br>".join(links) or ("不适用" if unavailable else "—")) + "</td>")
         digest = row.get("sha256", "")
         if data.get("modrinth") and row["family"] in halo.FML:
