@@ -34,6 +34,7 @@ class TargetTests(unittest.TestCase):
                             ("neoforge-26.2", "builds/neoforge-modern")]:
             with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify, \
                     patch("neo_modern.check_game") as game:
+                run.return_value.returncode = 0
                 run.return_value.stdout = b""
                 halo.build(self.root, name, targets[name])
                 self.assertEqual(self.root / where, run.call_args.kwargs["cwd"])

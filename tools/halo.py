@@ -452,6 +452,7 @@ def gradle(root, name, target, task, offline=False):
             reason, delay = "Kotlin plugin resolution failed", 10
         else:
             result.check_returncode()
+            return
         print(f"::warning::{reason} before any tasks; retrying once in {delay}s", flush=True)
         cmd = [*cmd, "--info"]
         time.sleep(delay)
