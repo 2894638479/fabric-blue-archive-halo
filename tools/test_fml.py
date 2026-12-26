@@ -401,7 +401,8 @@ class FmlTests(unittest.TestCase):
             with zipfile.ZipFile(folder / "mods/halo-probe.jar", "w") as jar:
                 jar.writestr(fml_smoke.STAGE_CLASS, payload[fml_smoke.STAGE_CLASS])
             log = ("HALO ISOLATED Xvfb :142\nOpenAL initialized on device No Output\nHALOTEST CURSOR suppressed\n"
-                   "FMLPROBE Java 21 world\nFMLPROBE PREFLIGHT world and cameras ready\n")
+                   "FMLPROBE Java 21 world\nFMLPROBE fixture sections refreshed\n"
+                   "FMLPROBE fixture ready\nFMLPROBE PREFLIGHT world and cameras ready\n")
             renderer = "FMLPROBE event beacon renderer constructed\n"
             frames = "FMLPROBE one beacon callback per frame\n"
             for missing in (renderer, frames):
@@ -415,13 +416,19 @@ class FmlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             log = ("HALO ISOLATED Xvfb :142\nOpenAL initialized on device No Output\nHALOTEST CURSOR suppressed\n"
-                   "FMLPROBE Java 25 world\nFMLPROBE PREFLIGHT world and cameras ready")
+                   "FMLPROBE Java 25 world\nFMLPROBE fixture sections refreshed\n"
+                   "FMLPROBE fixture ready\nFMLPROBE PREFLIGHT world and cameras ready")
             (folder / "run.log").write_text(log)
             for rel in ["mods/halo-probe.jar", "screenshots/beacon.png", "screenshots/player.png"]:
                 p = folder / rel
                 p.parent.mkdir(exist_ok=True)
                 p.touch()
             fml_smoke.verify_preflight(folder, 0, 25)
+            first, second = "FMLPROBE fixture sections refreshed", "FMLPROBE fixture ready"
+            for changed in [log + "\n" + second, log.replace(first + "\n" + second, second + "\n" + first)]:
+                (folder / "run.log").write_text(changed)
+                with self.assertRaisesRegex(ValueError, "settled fixture"):
+                    fml_smoke.verify_preflight(folder, 0, 25)
             marker = "FMLPROBE loading fixture after title\n"
             for times in (0, 2):
                 (folder / "run.log").write_text(marker * times + log)

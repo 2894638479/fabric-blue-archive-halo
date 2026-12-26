@@ -366,6 +366,8 @@ def compile_probe(folder, target, cp, formats, payload=None):
             else:
                 extra.append(check / "BufferedBeaconsKt.java")
     if defer_world(target) and not official:
+        # Forge 49 renamed LevelRenderer.hasRenderedAllChunks to hasRenderedAllSections.
+        view = adapt_source(folder, view, "m_109825_", "m_294493_")
         extra.append(driver / "StartFromTitle.java")
     if official:
         extra.append(PROBE / "official/OfficialProbe.java")
@@ -520,6 +522,9 @@ def verify_preflight(folder, code, java, payload=None, *, after_title=False):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     required = (halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
+    markers = ["FMLPROBE fixture sections refreshed", "FMLPROBE fixture ready"]
+    if any(log.count(s) != 1 for s in markers) or log.index(markers[0]) > log.index(markers[1]):
+        raise ValueError(f"Expected one settled fixture before capture; see {folder / 'run.log'}")
     if after_title and log.count("FMLPROBE loading fixture after title") != 1:
         raise ValueError(f"Expected one launch after title; see {folder / 'run.log'}")
     if payload:

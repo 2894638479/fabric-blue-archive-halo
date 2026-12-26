@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import javax.imageio.ImageIO;
+import net.minecraft.core.BlockPos;
 import org.lwjgl.glfw.GLFW;
 
 /** Runs only in an isolated client with a disposable world. No Kotlin on the test classpath. */
@@ -19,16 +20,23 @@ abstract class Probe {
     // Fixed 960x540 client, GUI scale 2, English labels. Fail on a changed list
     // layout rather than treating an unrelated page as a successful navigation.
     private int entryRow;
-    private int ticks, delay;
+    private static final BlockPos BEACON = new BlockPos(0, 196, 0);
+    private static final BlockPos FLOOR = new BlockPos(0, 210, 25);
+    private int ticks, delay, readyTicks;
+    private String waitingFor;
     private boolean originalHud;
     private FileTime beforeOpen;
-    private enum Step { WORLD, TERRAIN, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
+    private enum Step { WORLD, TERRAIN, UPLOAD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
         CHILD, SPECIAL, APPLY, PREVIEW, BACK, PARENT, REOPEN, CHECK_SAVED, DONE, STOP }
     private Step step = Step.WORLD;
 
     void openFixtureIfReady() {}
     abstract boolean inWorld();
     abstract boolean hasChunk(int x, int z);
+    abstract boolean isAir(BlockPos pos);
+    abstract boolean activeBeam(BlockPos pos);
+    abstract void refreshSection(int x, int y, int z);
+    abstract boolean uploadsDone();
     abstract Object screen();
     abstract boolean hudHidden();
     abstract void command(String text);
@@ -121,11 +129,34 @@ abstract class Probe {
             throw new AssertionError("No save on config close");
     }
 
+    // Never inspect Halo or framebuffer pixels to decide when to capture.
+    private String pendingTerrain() {
+        if (!inWorld() || isAir(FLOOR)) return "camera floor";
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                if (isAir(new BlockPos(x, 195, z))) return "iron base";
+        if (isAir(new BlockPos(0, 197, 0)) || !activeBeam(BEACON)) return "active beam";
+        if (!uploadsDone()) return "terrain uploads";
+        return null;
+    }
+
+    private boolean terrainReady() {
+        String pending = pendingTerrain();
+        if (pending != null) {
+            if (!pending.equals(waitingFor)) System.out.println("FMLPROBE waiting for " + pending);
+            waitingFor = pending;
+            readyTicks = 0;
+            return false;
+        }
+        waitingFor = null;
+        return ++readyTicks >= 3;
+    }
+
     final void tick() {
         if (step == Step.STOP) return;
         try {
             if (ticks % 200 == 0) System.out.println("FMLPROBE step=" + step + " screen=" + screen());
-            if (++ticks > 2400) throw new AssertionError("Timeout: " + step);
+            if (++ticks > 2400) throw new AssertionError("Timeout: " + step + " waiting for " + waitingFor);
             if (delay > 0) { delay--; return; }
             runStep();
         } catch (Throwable failure) {
@@ -160,18 +191,30 @@ abstract class Probe {
             case TERRAIN -> {
                 // The iron base crosses four chunks. A successful server /fill doesn't
                 // mean that the client has received all four terrain packets yet.
-                if (!inWorld() || !hasChunk(-1, -1) || !hasChunk(-1, 0)
+                if (!inWorld() || isAir(FLOOR) || !hasChunk(-1, -1) || !hasChunk(-1, 0)
                         || !hasChunk(0, -1) || !hasChunk(0, 0)) return;
                 System.out.println("FMLPROBE beacon chunks ready");
                 command("fill -1 195 -1 1 195 1 iron_block");
                 command("setblock 0 196 0 beacon");
                 command("setblock 0 197 0 cyan_stained_glass");
-                // 26.x no longer reads the old sendCommandFeedback rule from level.dat.
-                // Wait for command feedback to fade so it cannot cover the iron platform.
-                delay = 240;
+                delay = 155;
+                step = Step.UPLOAD;
+            }
+            case UPLOAD -> {
+                if (!terrainReady()) return;
+                // Newly populated air sections can still have an empty mesh. Requeue
+                // the fixture and its neighbors once, before either screenshot.
+                refreshSection(0, 195 >> 4, 0);
+                refreshSection(0, 210 >> 4, 25 >> 4);
+                System.out.println("FMLPROBE fixture sections refreshed");
+                readyTicks = 0;
+                // Keep the full 240 ticks so setup chat has faded even on 26.x.
+                delay = 85;
                 step = Step.BEACON;
             }
             case BEACON -> {
+                if (!terrainReady()) return;
+                System.out.println("FMLPROBE fixture ready");
                 scene("beacon.png");
                 delay = 10; step = Step.TURN;
             }
