@@ -315,6 +315,8 @@ def main():
     commands.add_parser("list")
     commands.add_parser("check")
     status = commands.add_parser("status", help="summarize the latest matrix evidence for matching jars")
+    status.add_argument("--modrinth", nargs=2, type=Path, metavar=("HEADLESS", "BUNDLE"),
+                        help="check public Fabric metadata for the two pinned Headless jars and nested Core")
     status.add_argument("--candidate", type=Path, help="verified release directory instead of local builds")
     status.add_argument("--sha", help="required full commit SHA with --candidate")
     run = commands.add_parser("build")

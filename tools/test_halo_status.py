@@ -80,6 +80,23 @@ class StatusTests(unittest.TestCase):
         self.assertIn("仅构建", html)
         self.assertNotIn("可列候选", html)
 
+    def test_public_coverage_does_not_change_release_approval(self):
+        targets = {self.target: dict(minecraft="26.1.1", family="fabric-modern", releaseReady=False)}
+        public = {k: dict(id=k, minecraft=["26.1.1"]) for k in ("core", "headless", "bundle")}
+        (self.work / "gradle.properties").touch()
+        with patch.object(status, "binaries", return_value=self.selected), patch(
+                "halo_coverage.coverage", return_value=public) as lookup:
+            local = status.summary(self.work, targets)
+            lookup.assert_not_called()
+            self.assertIsNone(local["modrinth"])
+            report = status.summary(self.work, targets, modrinth=["split", "bundle"])
+            self.assertEqual(report["targets"][self.target]["missing"], [])
+            self.assertFalse(report["targets"][self.target]["releaseReady"])
+            public["headless"]["minecraft"] = ["26.1.10"]
+            report = status.summary(self.work, targets, modrinth=["split", "bundle"])
+            self.assertEqual(report["targets"][self.target]["missing"], ["headless"])
+            self.assertIn("缺 headless", status.render(report))
+
     def test_candidate_requires_verified_sha_and_limits_targets(self):
         with self.assertRaises(ValueError):
             status.binaries(self.work, {}, self.work)

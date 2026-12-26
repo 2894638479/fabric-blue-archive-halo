@@ -76,19 +76,35 @@ def latest(work, selected):
     return {name: list(records.values()) for name, records in results.items()}
 
 
-def summary(root, targets, candidate=None, sha=None):
+def summary(root, targets, candidate=None, sha=None, modrinth=None):
     selected = binaries(root, targets, candidate, sha)
     evidence = latest(root / "build/production-test", selected)
+    public = None
+    if modrinth:
+        import halo_coverage
+        public = halo_coverage.coverage(halo.properties(root / "gradle.properties"), *modrinth)
     rows = {}
     for name, binary in selected.items():
         t = targets[name]
         rows[name] = dict(**binary, cases=evidence[name], releaseReady=t["releaseReady"],
                           backend=t.get("backend"), family=t["family"])
-    return dict(source="candidate" if candidate else "local", commit=sha, targets=rows)
+        if public:
+            rows[name]["missing"] = [role for role, artifact in public.items()
+                                     if t["minecraft"] not in artifact["minecraft"]]
+    return dict(source="candidate" if candidate else "local", commit=sha, targets=rows, modrinth=public)
 
 
 def render(data):
     headers = "".join(f"<th>{label}</th>" for label in COLUMNS.values())
+    note = ""
+    if data.get("modrinth"):
+        headers += "<th>Modrinth 覆盖</th>"
+        refs = []
+        for role, artifact in data["modrinth"].items():
+            slug = "kotlinmcui" if role == "core" else "kotlinmcui-backend"
+            url = f'https://modrinth.com/mod/{slug}/version/{esc(artifact["id"])}'
+            refs.append(f'<a href="{url}">{esc(role)}</a>')
+        note = "<p>按文件哈希查询 " + " / ".join(refs) + " 的 Fabric 版本标注，不代表实测、发布授权或 CurseForge 支持。</p>"
     rows = []
     for name, row in data["targets"].items():
         cells = []
@@ -104,6 +120,9 @@ def render(data):
                            or (mode == "direct" and row["family"] != "fabric-legacy"))
             cells.append("<td>" + ("<br>".join(links) or ("不适用" if unavailable else "—")) + "</td>")
         digest = row.get("sha256", "")
+        if data.get("modrinth"):
+            missing = row["missing"]
+            cells.append("<td>" + ("缺 " + esc(", ".join(missing)) if missing else "齐全") + "</td>")
         gate = "可列候选" if row["releaseReady"] else "仅构建"
         rows.append(f'<tr><th>{esc(name)}</th><td title="{esc(row.get("error") or digest)}">'
                     f'{esc(row["binary"])}<br><code>{digest[:12]}</code></td>{"".join(cells)}<td>{gate}</td></tr>')
@@ -115,20 +134,25 @@ table{{border-collapse:collapse;width:100%}}td,th{{padding:.65rem;border:1px sol
 th{{background:#eef6fb;white-space:nowrap}}.PASS{{color:#076549}}.FAIL{{color:#a11822}}
 .BLOCKED,.REVIEW{{color:#915407}}code{{font-size:12px}}
 </style><h1>Halo · 版本验证</h1><p>{esc(source)}。按 jar 的 SHA-256 分别汇总各运行环境、测试模式和光影包名的最近一次检查，点击结果查看原报告。
-— 表示缺少匹配证据。产物校验不判断源码是否已重新构建；发布资格仅来自审核配置，不表示已经发布。</p>
+— 表示缺少匹配证据。产物校验不判断源码是否已重新构建；发布资格仅来自审核配置，不表示已经发布。</p>{note}
 <table><thead><tr><th>目标</th><th>产物校验</th>{headers}<th>发布资格</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table></html>"""
 
 
 def run(root, targets, args):
-    data = summary(root, targets, args.candidate, args.sha)
+    data = summary(root, targets, args.candidate, args.sha, args.modrinth)
     work = root / "build/production-test"
     work.mkdir(parents=True, exist_ok=True)
     stem = "status-" + args.sha if args.sha else "status"
+    if args.modrinth:
+        stem += "-modrinth"
     (work / (stem + ".json")).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf8")
     path = work / (stem + ".html")
     path.write_text(render(data), encoding="utf8")
     for name, row in data["targets"].items():
         cases = ", ".join(f'{c["pack"] or c["profile"]}@{c["runtime"]}={c["result"]}' for c in row["cases"])
-        print(name, row["binary"], "eligible" if row["releaseReady"] else "build-only", cases or "untested")
+        public = ""
+        if args.modrinth:
+            public = "MR missing: " + ",".join(row["missing"]) if row["missing"] else "MR covered"
+        print(name, row["binary"], "eligible" if row["releaseReady"] else "build-only", cases or "untested", public)
     print(path)
