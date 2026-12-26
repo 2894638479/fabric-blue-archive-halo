@@ -39,6 +39,7 @@ class FmlTests(unittest.TestCase):
                 majors = {"forge-1.20.1": "47", "forge-1.20.4": "49", "forge-1.20.6": "50",
                           "forge-1.21.1": "52", "forge-1.21.3": "53", "forge-1.21.4": "54",
                           "forge-1.21.5": "55", "forge-1.21.6": "56", "forge-1.21.7": "57", "forge-1.21.8": "58",
+                          "forge-1.21.9": "59", "forge-1.21.10": "60", "forge-1.21.11": "61",
                           "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
                           "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
                           "neoforge-1.21.5": "7"}
@@ -101,11 +102,17 @@ class FmlTests(unittest.TestCase):
             self.assertEqual(t["forgeBootstrap"], "srg" if major == 17 else "official")
             self.assertEqual(halo_isolated.game_java(mc), major)
             jars = [dict(name=f"net.minecraftforge:forge:{mc}-{v}:{kind}") for kind in ("universal", "client")]
+            if int(t["fmlMajor"]) >= 60:
+                jars.append(dict(name="io.github.llamalad7:mixinextras-forge:0.5.3"))
+            self.assertTrue(fml.bundles_extras(t))
             game = ["--launchTarget", "forge_client"]
             jvm = ["-Djava.net.preferIPv6Addresses=system"]
             info = dict(id=f"{mc}-forge-{v}", mainClass=fml_smoke.FORGE_MAIN, inheritsFrom=mc,
                         arguments=dict(jvm=jvm, game=game), libraries=jars)
             self.assertEqual((jvm, game), fml_smoke.forge_args(info, t))
+            if len(jars) == 3:
+                with self.assertRaisesRegex(ValueError, "MixinExtras"):
+                    fml_smoke.forge_args({**info, "libraries": jars[:2]}, t)
             for change in [dict(libraries=jars[:1]), dict(id="other"), dict(libraries=jars * 2),
                            dict(mainClass=fml_smoke.MAIN), dict(arguments=dict(game=game, jvm=["-p"]))]:
                 with self.subTest(mc=mc, change=change), self.assertRaisesRegex(ValueError, "ForgeBootstrap"):
@@ -215,6 +222,35 @@ class FmlTests(unittest.TestCase):
                 with self.subTest(mc=mc, token=token), self.assertRaises(ValueError):
                     forge_client.validate(text.replace(token, "changed"), t)
 
+    def test_queued_forge_client_needs_distinct_extraction_and_submission(self):
+        from forge_client import CAMERA, FRUSTUM, LEVEL, POSE, STORAGE, STATE, COLLECTOR, CAMERA_STATE, PIPELINE, FOG
+
+        def method(name, signature):
+            return f"  public void {name}();\n    descriptor: {signature}\n"
+
+        extract = "(" + CAMERA + "F" + LEVEL + FRUSTUM + ")V"
+        submit = "(" + POSE + LEVEL + STORAGE + ")V"
+        call = "// Method submitBlockEntities:" + submit
+        text = (method("renderLevel", "()V") + "// Method extractVisibleBlockEntities:" + extract + "\n\n"
+                + method("extractVisibleBlockEntities", extract)
+                + "net/minecraft/client/renderer/chunk/SectionMesh.getRenderableBlockEntities:()Ljava/util/List;\n\n"
+                + "// Method submitEntities:()V\n" + call + "\n\n" + method("submitBlockEntities", submit)
+                + method("submit", "(" + STATE + POSE + COLLECTOR + CAMERA_STATE + ")V")
+                + method("submitBeaconBeam", "(" + POSE + COLLECTOR + "FFIII)V")
+                + method("register", "(" + PIPELINE + ")" + PIPELINE) + "RenderPipeline$Snippet DEBUG_FILLED_SNIPPET;\n")
+        for n in (9, 10, 11):
+            t = self.native[f"forge-1.21.{n}"]
+            fog = "(" + CAMERA + ("I" if n == 11 else "IZ") + FOG
+            valid = text + method("setupFog", fog)
+            forge_client.validate(valid, t)
+            for token in (FRUSTUM, "getRenderableBlockEntities", call, CAMERA_STATE, "FFIII", fog):
+                with self.subTest(n=n, token=token), self.assertRaises(ValueError):
+                    forge_client.validate(valid.replace(token, "changed"), t)
+            with self.assertRaisesRegex(ValueError, "submission"):
+                forge_client.validate(valid + call, t)
+            with self.assertRaisesRegex(ValueError, "levelStage"):
+                halo.check_sources(halo.ROOT / "src", dict(t, levelStage="pass"))
+
     def test_forge_pass_requires_a_boolean_return_callback(self):
         body = ("Lnet/minecraft/client/renderer/LevelRenderer; renderBlockEntities HEAD ("
                 + forge_client.PASS_ARGS + "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V"
@@ -265,6 +301,15 @@ class FmlTests(unittest.TestCase):
             fml_smoke.verify_preflight(folder, 0, 25, payload)
             with self.assertRaisesRegex(ValueError, "verified beacon mixin"):
                 fml_smoke.verify_preflight(folder, 0, 25, {fml.FORGE_PASS: b"other"})
+            section = f"{halo.PACKAGE}/mixin/WorldRendererMixin.class"
+            payload[section] = b"original"
+            with zipfile.ZipFile(folder / "mods/halo-probe.jar", "a") as jar:
+                jar.writestr(section, b"original")
+            with self.assertRaises(ValueError):
+                fml_smoke.verify_preflight(folder, 0, 25, payload)
+            with (folder / "run.log").open("a") as out:
+                out.write("\nFMLPROBE section filter installed once")
+            fml_smoke.verify_preflight(folder, 0, 25, payload)
             (folder / "run.log").write_text(log)
             with self.assertRaises(ValueError):
                 fml_smoke.verify_result(folder, "headless", 0)
@@ -335,9 +380,9 @@ class FmlTests(unittest.TestCase):
                 continue
             is_typed = name in {"neoforge-1.21.6", "neoforge-1.21.7", "neoforge-1.21.8"}
             with self.subTest(name=name):
-                fml.check_neo_stage(t["levelStage"], typed if is_typed else enum)
+                fml.check_level_stage(t["levelStage"], typed if is_typed else enum)
                 with self.assertRaisesRegex(ValueError, "beacon stage"):
-                    fml.check_neo_stage(t["levelStage"], enum if is_typed else typed)
+                    fml.check_level_stage(t["levelStage"], enum if is_typed else typed)
         for v, stage in [("8", "other"), ("8", "queued"), ("9", "typed")]:
             with self.assertRaisesRegex(ValueError, "levelStage"):
                 halo.check_sources(halo.ROOT / "src", dict(self.targets["neoforge-1.21." + v], levelStage=stage))
@@ -388,15 +433,15 @@ class FmlTests(unittest.TestCase):
                  b"(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/state/LevelRenderState;"
                  b"Lnet/minecraft/client/renderer/SubmitNodeStorage;"
                  b"Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
-        fml.check_neo_stage("queued", listener, mixin)
+        fml.check_level_stage("queued", listener, mixin)
         for broken in (None, mixin.replace(b"SubmitNodeStorage", b"SubmitNodeCollector"),
                        mixin.replace(b"submitBlockEntities", b"extractVisibleBlockEntities")):
             with self.assertRaisesRegex(ValueError, "submission"):
-                fml.check_neo_stage("queued", listener, broken)
+                fml.check_level_stage("queued", listener, broken)
         with self.assertRaisesRegex(ValueError, "registration"):
-            fml.check_neo_stage("queued", listener + b"renderCachedBeacons", mixin)
+            fml.check_level_stage("queued", listener + b"renderCachedBeacons", mixin)
         with self.assertRaisesRegex(ValueError, "unexpected queued"):
-            fml.check_neo_stage("typed", listener, mixin)
+            fml.check_level_stage("typed", listener, mixin)
 
     def test_queued_beam_uses_the_collector_and_no_world_time(self):
         rule = ("public net.minecraft.client.renderer.blockentity.BeaconRenderer "
@@ -530,8 +575,10 @@ class FmlTests(unittest.TestCase):
         self.assertEqual(yarn, selected("src/loaders/fml/kotlin/common.kt"))
         events = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
         passes = {f"forge-1.21.{i}" for i in range(3, 9)}
-        self.assertEqual(events | passes, selected("src/loaders/forge/kotlin/Entry.kt"))
-        newer = {f"forge-1.21.{i}" for i in (6, 7, 8)}
+        queued = {f"forge-1.21.{i}" for i in range(9, 12)}
+        self.assertEqual(events | passes | queued, selected("src/loaders/forge/kotlin/Entry.kt"))
+        newer = queued | {f"forge-1.21.{i}" for i in (6, 7, 8)}
+        self.assertEqual(queued, selected("src/loaders/forge/stages/queued/yarn.tiny"))
         self.assertEqual(newer, selected("src/loaders/forge/bus/typed/kotlin/ForgeEvents.kt"))
         self.assertEqual((events | passes) - newer, selected("src/loaders/forge/bus/classic/kotlin/ForgeEvents.kt"))
         self.assertEqual(events, selected("src/loaders/forge/stages/event/kotlin/BeaconStage.kt"))
@@ -540,7 +587,7 @@ class FmlTests(unittest.TestCase):
         self.assertEqual(yarn, set(self.native) & selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
         for hook, owners in [("entity", events | {"neoforge-1.21.1", "neoforge-1.20.6"}),
                              ("state", passes | {f"neoforge-1.21.{i}" for i in range(2, 9)}),
-                             ("queued", {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
+                             ("queued", queued | {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
             self.assertEqual(set(self.native) & affected, owners)
 

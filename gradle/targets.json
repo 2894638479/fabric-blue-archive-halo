@@ -401,6 +401,45 @@
     "releaseReady": false,
     "levelStage": "enum"
   },
+  "forge-1.21.11": {
+    "family": "forge-yarn",
+    "minecraft": "1.21.11",
+    "loader": "forge",
+    "adapter": "1.21.11",
+    "renderHook": "queued-setup",
+    "yarn": "1.21.11+build.4",
+    "loaderVersion": "61.2.6",
+    "fmlMajor": "61",
+    "levelStage": "queued",
+    "releaseReady": false,
+    "forgeBootstrap": "official"
+  },
+  "forge-1.21.10": {
+    "family": "forge-yarn",
+    "minecraft": "1.21.10",
+    "loader": "forge",
+    "adapter": "1.21.9",
+    "renderHook": "queued",
+    "yarn": "1.21.10+build.2",
+    "loaderVersion": "60.1.18",
+    "fmlMajor": "60",
+    "levelStage": "queued",
+    "releaseReady": false,
+    "forgeBootstrap": "official"
+  },
+  "forge-1.21.9": {
+    "family": "forge-yarn",
+    "minecraft": "1.21.9",
+    "loader": "forge",
+    "adapter": "1.21.9",
+    "renderHook": "queued",
+    "yarn": "1.21.9+build.1",
+    "loaderVersion": "59.0.5",
+    "fmlMajor": "59",
+    "levelStage": "queued",
+    "releaseReady": false,
+    "forgeBootstrap": "official"
+  },
   "forge-1.21.8": {
     "family": "forge-yarn",
     "minecraft": "1.21.8",

@@ -237,11 +237,13 @@ class MatrixTests(unittest.TestCase):
         enum = {"neoforge-1.20.6"} | {f"neoforge-1.21.{i}" for i in range(1, 6)}
         forge_pipeline = {f"forge-1.21.{i}" for i in range(5, 9)}
         typed = {f"neoforge-1.21.{i}" for i in (6, 7, 8)}
-        queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}
+        neo_queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}
+        queued = neo_queued | {f"forge-1.21.{i}" for i in (9, 10, 11)}
+        self.assertEqual(set(affected(targets, ["src/loaders/fml/queued/kotlin/RenderHooks.kt"])), queued)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/typed/kotlin/X.kt"])), typed)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/enum/kotlin/X.kt"])),
                          enum)
-        self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/queued/kotlin/X.kt"])), queued)
+        self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/queued/kotlin/X.kt"])), neo_queued)
         self.assertEqual(set(affected(targets, ["src/loaders/fml/buffered/kotlin/X.kt"])),
                          typed | enum | forge | forge_pipeline)
         self.assertEqual(set(affected(targets, ["src/loaders/fml/phase.accesswidener"])),
@@ -256,8 +258,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(affected(targets, [queued_hook + "java/X.java"])), fabric_queued | queued)
         self.assertEqual(set(affected(targets, [queued_hook + "fabric/kotlin/X.kt"])), fabric_queued)
         self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/fog-1217/java/X.java"])),
-                         {f"{loader}-1.21.{i}" for loader in ("fabric", "neoforge") for i in range(6, 11)}
-                         | {f"forge-1.21.{i}" for i in range(6, 9)})
+                         {f"{loader}-1.21.{i}" for loader in ("fabric", "neoforge", "forge") for i in range(6, 11)})
         self.assertEqual(affected(targets, ["docs/release.md", "readme.md"]), [])
         for path in ["src/common/a.kt", "gradle/targets.json", "src/adapters/deleted/kotlin/x.kt"]:
             self.assertEqual(affected(targets, [path]), list(targets))

@@ -72,12 +72,20 @@ def check_sources(src, target):
             bus = loader / "bus" / forge_bus(target)
             roots.append(bus)
             required.append(bus / "kotlin" / PACKAGE / "ForgeEvents.kt")
-            stages = ("event",) if target.get("renderHook") in {"entity", "entity-120"} else ("pass",)
+            profile = target.get("renderHook")
+            if profile in {"entity", "entity-120"}:
+                stages = ("event",)
+            elif profile in {"queued", "queued-setup"}:
+                stages = ("queued",)
+            else:
+                stages = ("pass",)
         if target.get("levelStage") not in stages:
             raise ValueError(f"missing or unknown {target['loader']} levelStage")
         stage = loader / "stages" / target["levelStage"]
         roots.append(stage)
         required.append(stage / "kotlin" / PACKAGE / "BeaconStage.kt")
+        if target["loader"] == "forge" and target["levelStage"] == "queued":
+            required.append(stage / "yarn.tiny")
         if target["levelStage"] == "pass":
             required += [stage / "java" / PACKAGE / "mixin/BeaconPassMixin.java",
                          stage / "resources/bahalo-pass.json"]
@@ -105,10 +113,10 @@ def check_sources(src, target):
         if fml:
             if (target.get("levelStage") == "queued") != ("queued" in parts):
                 raise ValueError("levelStage must match queued rendering")
-            if "queued" not in parts:
-                buffered = src / "loaders/fml/buffered"
-                roots.append(buffered)
-                required.append(buffered / "kotlin" / PACKAGE / "BufferedBeacons.kt")
+            queued = "queued" in parts
+            support = src / "loaders/fml" / ("queued" if queued else "buffered")
+            roots.append(support)
+            required.append(support / "kotlin" / PACKAGE / ("RenderHooks.kt" if queued else "BufferedBeacons.kt"))
         if "argb" in parts:
             # A wrong or missing world hook can silently drop cached beacons.
             if len({"buffered", "queued"}.intersection(parts)) != 1:
@@ -241,7 +249,9 @@ def check(root):
                        "1.20.6": ("50", "official"), "1.21.1": ("52", "official"),
                        "1.21.3": ("53", "official"), "1.21.4": ("54", "official"),
                        "1.21.5": ("55", "official"), "1.21.6": ("56", "official"),
-                       "1.21.7": ("57", "official"), "1.21.8": ("58", "official")}
+                       "1.21.7": ("57", "official"), "1.21.8": ("58", "official"),
+                       "1.21.9": ("59", "official"), "1.21.10": ("60", "official"),
+                       "1.21.11": ("61", "official")}
             major, naming = runtime.get(target["minecraft"], (None, None))
             if (not major or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
                     or not re.fullmatch(major + r"\.\d+\.\d+", str(target.get("loaderVersion")))
@@ -252,8 +262,7 @@ def check(root):
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
-            profiles = ({"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
-                        if loader == "neoforge" else {"entity-120", "entity", "state", "pipeline", "pipeline-fog"})
+            profiles = {"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
             if not legacy:
                 mc = target["minecraft"]
                 prefix = mc + (".0" if mc.count(".") == 1 else "")
@@ -365,8 +374,9 @@ def affected(targets, changed, root=ROOT):
                       and (parts[3:5] != ["client", "fabric"] or t["loader"] == "fabric")]
         elif path == "src/loaders/fml/phase.accesswidener":
             owners = [n for n, t in targets.items() if requires_phase_rules(t)]
-        elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
-            owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
+        elif parts[:3] == ["src", "loaders", "fml"] and len(parts) > 3 and parts[3] in {"buffered", "queued"}:
+            owners = [n for n, t in targets.items() if t["family"] in FML_YARN
+                      and (t.get("levelStage") == "queued") == (parts[3] == "queued")]
         elif parts[:4] == ["src", "loaders", "forge", "bus"] and len(parts) > 4:
             owners = [n for n, t in targets.items() if t["loader"] == "forge" and forge_bus(t) == parts[4]]
         elif (parts[:2] == ["src", "loaders"] and len(parts) > 4

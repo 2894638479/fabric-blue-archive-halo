@@ -157,7 +157,7 @@ abstract class Probe {
                 command("setblock 0 197 0 cyan_stained_glass");
                 // 26.x no longer reads the old sendCommandFeedback rule from level.dat.
                 // Wait for command feedback to fade so it cannot cover the iron platform.
-                delay = Runtime.version().feature() == 25 ? 240 : 180;
+                delay = 240;
                 step = Step.BEACON;
             }
             case BEACON -> {

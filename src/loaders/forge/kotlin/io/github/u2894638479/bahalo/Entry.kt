@@ -22,10 +22,10 @@ class HaloMod(context: FMLJavaModLoadingContext) {
 
 private object Client {
     fun register(context: FMLJavaModLoadingContext) {
-        registerBeaconStage()
+        registerBeaconStage(context)
         // KotlinMCUI may install its host after mod construction. Headless has no screen.
         var registered = false
-        registerForgeEvents(context) {
+        registerForgeEvents {
             endClientTick()
             if (!registered && GuiEntry.canCreateScreen) {
                 val container = ModList.get().getModContainerById("blue_archive_halo").orElseThrow()

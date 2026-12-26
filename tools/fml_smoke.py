@@ -36,6 +36,10 @@ def forge_args(info, target):
     names = [d["name"] for d in info["libraries"] if d["name"].startswith("net.minecraftforge:forge:")]
     if sorted(names) != [prefix + "client", prefix + "universal"]:
         raise ValueError("Wrong ForgeBootstrap client or universal jar")
+    extras = [d["name"] for d in info["libraries"] if d["name"].startswith("io.github.llamalad7:mixinextras-forge:")]
+    expected = 1 if int(target["fmlMajor"]) >= 60 else 0
+    if len(extras) != expected:
+        raise ValueError("Wrong ForgeBootstrap MixinExtras provider")
     return jvm, game
 
 
@@ -67,14 +71,28 @@ def profile_id(target):
 
 
 def pass_payload(target):
-    """Allowlist just the production Java injector and its config, never a mod or backend."""
-    if target["loader"] != "forge" or target.get("levelStage") != "pass":
+    """Isolate the verified Java injectors, never the full mod or backend."""
+    if target["loader"] != "forge" or target.get("levelStage") not in {"pass", "queued"}:
         raise ValueError("Pass check needs a Forge block entity pass")
     name = "forge-" + target["minecraft"]
     path, version = halo.binary_path(ROOT, name, target)
     halo.inspect_binary(ROOT, path, version, target)
     with zipfile.ZipFile(path) as jar:
-        return {n: jar.read(n) for n in (fml.FORGE_PASS, f"{halo.PACKAGE}/mixin/BeaconPassMixin.class")}
+        if target["levelStage"] == "pass":
+            return {n: jar.read(n) for n in (fml.FORGE_PASS, f"{halo.PACKAGE}/mixin/BeaconPassMixin.class")}
+        # QueuedWorldMixin shares its config with renderers needing Kotlin. Keep
+        # both Java injectors but leave out every other renderer and the Kotlin entry.
+        config = json.loads(jar.read(fml.MIXINS))
+        keep = ["WorldRendererMixin", "QueuedWorldMixin"]
+        if not set(keep).issubset(config["client"]):
+            raise ValueError("Missing queued injector")
+        config["client"] = keep
+        classes = [f"{halo.PACKAGE}/mixin/{cls}.class" for cls in config["client"]]
+        if fml.bundles_extras(target):
+            # Use exactly the verified JarJar dependency, not a replacement from the test host.
+            classes.append("META-INF/jarjar/metadata.json")
+            classes.extend(n for n in jar.namelist() if n.endswith(".jar"))
+        return {fml.FORGE_PASS: json.dumps(config).encode(), **{n: jar.read(n) for n in classes}}
 
 
 def runtime(folder, instance, cache, target, offline, payload=None):
@@ -207,7 +225,11 @@ def compile_probe(folder, target, cp, payload=None):
     if target["loader"] == "forge":
         extra.append(driver / halo.forge_bus(target) / "Ticks.java")
     if payload:
-        extra.extend([driver / "pass/FrameMixin.java", driver / "pass/BufferedBeaconsKt.java"])
+        check = driver / "pass"
+        sink = "BufferedBeaconsKt.java" if target["levelStage"] == "pass" else "queued/ClientCacheBeaconsRenderer.java"
+        extra.extend([check / "FrameMixin.java", check / "BeaconFrames.java", check / sink])
+        if target["levelStage"] == "queued":
+            extra.append(check / "queued/FilterCheck.java")
     if defer_world(target):
         extra.append(driver / "StartFromTitle.java")
     if official:
@@ -306,8 +328,9 @@ def main():
     if bool(args.pack) != (args.mode == "shader"):
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
-    if args.check_pass and (args.mode != "preflight" or target.get("levelStage") != "pass"):
-        p.error("--check-pass needs a Forge pass preflight")
+    if args.check_pass and (args.mode != "preflight" or target["loader"] != "forge"
+                            or target.get("levelStage") not in {"pass", "queued"}):
+        p.error("--check-pass needs a Forge pass or queued preflight")
     if args.mode == "preflight":
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
             p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
@@ -350,6 +373,8 @@ def verify_preflight(folder, code, java, payload=None):
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
     if payload:
         required += ("FMLPROBE one beacon callback per frame",)
+        if f"{halo.PACKAGE}/mixin/WorldRendererMixin.class" in payload:
+            required += ("FMLPROBE section filter installed once",)
         with zipfile.ZipFile(folder / "mods/halo-probe.jar") as probe:
             if any(probe.read(n) != body for n, body in payload.items()):
                 raise ValueError("Probe did not use the verified beacon mixin")
@@ -424,6 +449,10 @@ def launch(folder, args, target, binary, payload=None):
     opts = runtime(folder, args.instance, args.cache, target, args.offline, payload)
     if args.pack:
         opts.insert(0, "-Dhalo.pack=" + args.pack.name)
+    if payload and target["levelStage"] == "queued":
+        # Only the target class, only in the private temporary Linux workdir.
+        opts[:0] = ["-Dmixin.debug.export=true", "-Dmixin.debug.export.decompile=false",
+                    "-Dmixin.debug.export.filter=net.minecraft.client.renderer.LevelRenderer"]
     opts.insert(0, "-Dhalo.mode=" + args.mode)
     isolated = halo_isolated.Settings(args.wsl_distro, args.linux_root, args.offline)
     return halo_isolated.launch(folder, opts, isolated, 360)

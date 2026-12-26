@@ -83,7 +83,7 @@ def check_render_hooks(profile, world, player, *, neo=False, forge=None):
     # These are the remapped @Mixin owners and @Inject target strings. 1.21.2+
     # split block-entity rendering and have two render overloads; only hook the typed one.
     if profile in QUEUED:
-        # Only the NeoForge overload with a frustum calls the section getter.
+        # Both FML loaders iterate section meshes in the frustum-aware overload.
         render = ("extractVisibleBlockEntities(Lnet/minecraft/client/Camera;"
                   "FLnet/minecraft/client/renderer/state/LevelRenderState;"
                   "Lnet/minecraft/client/renderer/culling/Frustum;)V")
@@ -146,11 +146,11 @@ def check_forge_pass(body):
         raise ValueError("wrong Forge block entity pass")
 
 
-def check_neo_stage(stage, listener, queued_world=None):
+def check_level_stage(stage, listener, queued_world=None):
     event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
     if stage == "queued":
         # The queue must be submitted exactly once, not again via AfterEntities.
-        if (event in listener or b"registerBlockEntityRenderer" not in listener
+        if (b"/event/RenderLevelStageEvent" in listener or b"registerBlockEntityRenderer" not in listener
                 or b"renderCachedBeacons" in listener):
             raise ValueError("wrong queued beacon registration")
         callback = (b"(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/state/LevelRenderState;"
@@ -187,6 +187,10 @@ def check_pipeline(profile, fog, rules):
         renderer, method = b"Lnet/minecraft/client/renderer/FogRenderer;", b"setupFog"
     if renderer not in fog or method not in fog:
         raise ValueError("wrong FML fog mixin target")
+
+
+def bundles_extras(target):
+    return target["family"] == "forge-yarn"
 
 
 def inspect_binary(path, version, target, props):
@@ -245,9 +249,10 @@ def inspect_binary(path, version, target, props):
             if configs != [expected]:
                 raise ValueError("missing Forge mixin registration")
         bundled = {name for name in files if name.endswith(".jar")}
-        if neo and bundled:
-            raise ValueError("unexpected nested jars in NeoForge build")
-        if not neo:
+        if not bundles_extras(target):
+            if bundled or "META-INF/jarjar/metadata.json" in files:
+                raise ValueError("unexpected nested jars in native build")
+        else:
             metadata = json.loads(jar.read("META-INF/jarjar/metadata.json"), object_pairs_hook=halo.unique)
             extras = [dep for dep in metadata["jars"] if dep["identifier"] ==
                       {"group": "io.github.llamalad7", "artifact": "mixinextras-forge"}]
@@ -272,7 +277,7 @@ def inspect_binary(path, version, target, props):
         if bootstrap:
             if forge_pass:
                 check_forge_pass(jar.read(f"{pkg}/mixin/BeaconPassMixin.class"))
-            else:
+            elif target.get("levelStage") == "event":
                 check_forge_stage(bootstrap, jar.read(f"{pkg}/BeaconStageKt.class"))
             expected = 65 if bootstrap == "official" else 61
             if int.from_bytes(entry[6:8], "big") != expected:
@@ -281,21 +286,22 @@ def inspect_binary(path, version, target, props):
                            jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo, forge=bootstrap)
         listener = jar.read(f"{pkg}/Client.class")
         events = f"{pkg}/ForgeEventsKt.class"
-        if not neo and (bootstrap or events in files or b"registerForgeEvents" in listener):
-            if events not in files or b"registerForgeEvents" not in listener:
-                raise ValueError("incomplete Forge events")
-            check_forge_events(halo.forge_bus(target), jar.read(events))
         stage = f"{pkg}/BeaconStageKt.class"
+        if not neo and (bootstrap or events in files or b"registerForgeEvents" in listener):
+            if events not in files or stage not in files or b"registerForgeEvents" not in listener:
+                raise ValueError("incomplete Forge events")
+            check_forge_events(halo.forge_bus(target), jar.read(events) + jar.read(stage))
         # alpha.20 registered both loaders' event listeners directly in Client.
         if stage in files or b"registerBeaconStage" in listener or bootstrap:
             if stage not in files or b"registerBeaconStage" not in listener:
                 raise ValueError("incomplete FML beacon stage registration")
             listener = jar.read(stage)
-        if neo:
-            queued = f"{pkg}/mixin/QueuedWorldMixin.class"
-            if (target["renderHook"] in QUEUED) != (target.get("levelStage") == "queued"):
-                raise ValueError("wrong NeoForge render stage for profile")
-            check_neo_stage(target.get("levelStage", "enum"), listener, jar.read(queued) if queued in files else None)
+        queued = f"{pkg}/mixin/QueuedWorldMixin.class"
+        if ((target["renderHook"] in QUEUED) != (target.get("levelStage") == "queued")
+                or (queued in files) != (target["renderHook"] in QUEUED)):
+            raise ValueError("wrong FML render stage for profile")
+        if neo or queued in files:
+            check_level_stage(target.get("levelStage", "enum"), listener, jar.read(queued) if queued in files else None)
         rules = jar.read(AT).decode().splitlines()
         profile = target["renderHook"]
         if profile in QUEUED or profile in {"pipeline", "pipeline-fog"}:

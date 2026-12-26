@@ -49,12 +49,12 @@ def adapter = new File(src, "adapters/${spec.adapter}")
 def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/fml'),
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
-if (!hooks.contains('queued')) roots.add(new File(src, 'loaders/fml/buffered'))
+roots.add(new File(src, hooks.contains('queued') ? 'loaders/fml/queued' : 'loaders/fml/buffered'))
 if (!neo) {
     def bus = spec.fmlMajor.toInteger() >= 56 ? 'typed' : 'classic'
     roots.add(new File(src, "loaders/forge/bus/${bus}"))
 }
-def stages = neo ? ['enum', 'typed', 'queued'] : ['event', 'pass']
+def stages = neo ? ['enum', 'typed', 'queued'] : ['event', 'pass', 'queued']
 if (!(spec.levelStage in stages) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
     throw new GradleException("Unknown or mismatched render stage for ${key}")
 }
@@ -101,10 +101,19 @@ dependencies {
         }
     } else {
         forge "net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}"
-        mappings "net.fabricmc:yarn:${spec.yarn}:v2"
+        if (spec.levelStage == 'queued') {
+            // Yarn names BucketItem.getContent() getFluid(), which is already a Forge method.
+            mappings loom.layered {
+                it.mappings("net.fabricmc:yarn:${spec.yarn}:v2")
+                it.mappings(new File(src, 'loaders/forge/stages/queued/yarn.tiny'))
+            }
+        } else {
+            mappings "net.fabricmc:yarn:${spec.yarn}:v2"
+        }
         compileOnly 'org.spongepowered:mixin:0.8.5'
         // Keep the non-mutating ModifyExpressionValue hook without requiring a
-        // separate user install. NeoForge already supplies MixinExtras.
+        // separate user install. Declaring it is still necessary on Forge 60/61:
+        // the classpath copy alone did not install our section filter.
         compileOnly 'io.github.llamalad7:mixinextras-common:0.5.0'
         include 'io.github.llamalad7:mixinextras-forge:0.5.0'
     }
