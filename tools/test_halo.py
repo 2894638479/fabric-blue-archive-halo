@@ -16,7 +16,8 @@ class TargetTests(unittest.TestCase):
         self.root = Path(temp.name)
         # Mutate a private source snapshot, never a working tree or a Gradle cache.
         shutil.copytree(halo.ROOT / "src", self.root / "src")
-        for path in ["gradle.properties", "gradle/targets.json", "build.gradle", "builds/fabric-legacy/build.gradle"]:
+        for path in ["gradle.properties", "gradle/targets.json", "build.gradle", "builds/fabric-legacy/build.gradle",
+                     "builds/forge/build.gradle", "builds/neoforge/build.gradle"]:
             to = self.root / path
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(halo.ROOT / path, to)
@@ -28,7 +29,8 @@ class TargetTests(unittest.TestCase):
 
     def test_build_routing(self):
         targets = halo.check(self.root)
-        for name, where in [("fabric-26.2", "."), ("fabric-1.21.1", "builds/fabric-legacy")]:
+        for name, where in [("fabric-26.2", "."), ("fabric-1.21.1", "builds/fabric-legacy"),
+                            ("forge-1.20.1", "builds/forge"), ("neoforge-1.21.1", "builds/neoforge")]:
             with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify:
                 run.return_value.stdout = b""
                 halo.build(self.root, name, targets[name])

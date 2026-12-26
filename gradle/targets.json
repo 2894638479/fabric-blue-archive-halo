@@ -204,5 +204,27 @@
     "backend": "1.0.0-alpha.35.1",
     "releaseReady": true,
     "widenerSha256": "a01fc04d421f5ee6a12883bf79dd2bdd7b16b00a54870ed93accc28cf84f6ab7"
+  },
+  "neoforge-1.21.1": {
+    "family": "neoforge-yarn",
+    "minecraft": "1.21.1",
+    "loader": "neoforge",
+    "adapter": "1.21.1",
+    "renderHook": "entity",
+    "yarn": "1.21.1+build.3",
+    "loaderVersion": "21.1.219",
+    "kotlinForForge": "5.12.0",
+    "releaseReady": false
+  },
+  "forge-1.20.1": {
+    "family": "forge-yarn",
+    "minecraft": "1.20.1",
+    "loader": "forge",
+    "adapter": "1.20.1",
+    "renderHook": "entity-120",
+    "yarn": "1.20.1+build.10",
+    "loaderVersion": "47.4.6",
+    "kotlinForForge": "4.12.0",
+    "releaseReady": false
   }
 }

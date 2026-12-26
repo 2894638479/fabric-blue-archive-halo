@@ -13,13 +13,14 @@ python tools/halo.py check
 python tools/halo.py build fabric-26.2
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
+python tools/halo.py build neoforge-1.21.1 forge-1.20.1
 python tools/halo.py build --all --plan
 python tools/halo.py build --affected
 python tools/halo.py verify --affected HEAD~1 --plan
 python tools/halo.py verify --all --plan
 ```
 
-`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对 UI 库的直接导入。`build` 先做这些检查，再调用对应工程，执行几何、像素分类、分享与持久化回归，并核对最终 jar 的版本、依赖和 UI 入口。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
+`check` 不启动 Gradle。它会核对目标、映射、适配器、GUI 发现文件，并拒绝同一目标中重复的源码路径和非 GUI 源码对 UI 库的直接导入。`build` 先做这些检查，再调用对应工程，核对最终 jar 的版本、依赖和 UI 入口。Fabric 构建还会执行几何、像素分类、分享与持久化回归。缓存完整时可加 `--offline`。这些步骤都不启动 Minecraft。
 
 | 目标 | 工程 / 映射 | 渲染适配器 | 游戏内后端 | 当前范围 |
 | --- | --- | --- | --- | --- |
@@ -33,16 +34,31 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
+| neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF 待实装 | 仅构建 |
+| forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF 待实装 | 仅构建 |
 
 `backend` 列只表示游戏内图形后端。根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
 
-产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
+产物：`build/targets/<目标>/libs/*+<加载器>.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
 ```text
 ./gradlew -PhaloTarget=fabric-26.1.2 -PhaloHeadless=/path/to/KotlinMCUI-backend-1.0.0-alpha.35.1+headless+fabric.jar checkHaloClient
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 build
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
+
+## Forge 与 NeoForge（只构建）
+
+两个目标沿用历史 2.0 分支的 Kotlin for Forge（KFF）入口，使用同一套 Architectury Loom + Yarn 构建，不读取旧分支。保留原 FML 模组 ID `blue_archive_halo`，资源和 JSON 文件仍使用 `blue-archive-halo`。旧的两个 ServiceLoader 文件不随包分发，使用 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Halo 编译依赖 Core，不把 Core 或具体后端打入 jar。
+
+| 目标 | 构建基线 | 编译的渲染源码 | 待实装的图形组合包 |
+| --- | --- | --- | --- |
+| `neoforge-1.21.1` | Java 21 / NeoForge 21.1.219 / KFF 5.12.0 | 1.21.1 + entity | [NeoForge KFF 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) |
+| `forge-1.20.1` | Java 17 / Forge 47.4.6 / KFF 4.12.0 | 1.20.1 + entity-120 | [Forge KFF 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) |
+
+- `src/loaders` 提供配置目录、客户端注册和菜单入口。带 `fabric/kotlin` 的源码子目录仅被 Fabric 选取。KFF 复用 `families/fabric-legacy` 里的 Yarn 代码、缓存维护、玩家注入和顶点提交；场景渲染从各自的 AFTER_ENTITIES 事件进入。Forge 的额外渲染常量访问规则只参与 Forge 合并，不改动原 Fabric 映射指纹。Forge 自带嵌套的 MixinExtras；NeoForge 由环境提供。
+- `tools/kff.py` 检查 jar 内的加载器和依赖、类引用、配置页入口、原生 Mixin 命名空间和信标访问转换规则。它不是实装测试。现有 `verify` 只启动 Fabric；指定 FML 目标时拒绝启动；按 `--all` 或 `--affected` 选择时会列出跳过项。现有 `status --modrinth` 只检查 Fabric 依赖，不把相同游戏版本的结果套用到 FML。
+- 两个目标均未开放发布。验收需分别确认启动、双入口、编辑保存、预览、HUD 恢复、缓存和直绘及光影开关。不得用 Fabric 的 Mod Menu 或 Headless 包代替对应加载器。尤其是 [Forge Headless 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) 的声明为 KLF，并非当前 Halo 的 KFF 基线，不推荐混装两种 Kotlin 加载器。[NeoForge Headless 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo) 还需核对嵌套 Kotlin 运行时与 KFF 的组合。
 
 ## 改动放在哪里
 
@@ -87,7 +103,7 @@ python tools/halo.py verify --all --plan
 | 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11（已接入） | — | `RenderLayer.of` 改用 `RenderSetup`；`FogRenderer.applyFog` 少了布尔参数，转换后的方块视距从局部变量槽 9 改为 8 |
 
-Forge / NeoForge 单独评估加载器入口和验证方式，不复制核心代码。
+Forge / NeoForge 先复用现有 Yarn 适配器，单独评估加载器事件、映射补丁及验证方式，不复制核心代码。
 
 
 ## 核对访问声明

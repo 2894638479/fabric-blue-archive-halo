@@ -1,0 +1,36 @@
+modLoader="kotlinforforge"
+loaderVersion="[${kotlinForForge},)"
+license="MIT"
+issueTrackerURL="https://github.com/2894638479/fabric-blue-archive-halo/issues"
+
+[[mods]]
+modId="blue_archive_halo"
+version="${version}"
+displayName="Blue Archive Halo"
+authors="2894638479"
+description="Customizable player and beacon halos."
+logoFile="assets/blue-archive-halo/icon.png"
+
+[[dependencies.blue_archive_halo]]
+modId="neoforge"
+type="required"
+versionRange="[${loaderVersion},)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.blue_archive_halo]]
+modId="minecraft"
+type="required"
+versionRange="[${minecraft}]"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.blue_archive_halo]]
+modId="kotlinmcui"
+type="required"
+versionRange="[${core}]"
+ordering="NONE"
+side="CLIENT"
+
+[[mixins]]
+config="blue-archive-halo-client.mixin.json"

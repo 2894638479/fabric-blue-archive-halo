@@ -28,6 +28,17 @@ class MatrixTests(unittest.TestCase):
         self.targets = {"fabric-26.2": self.modern,
                         "fabric-1.21.1": {**self.modern, "family": "fabric-legacy", "minecraft": "1.21.1"}}
 
+    def test_fabric_runtime_never_launches_a_native_target(self):
+        native = {"family": "forge-yarn", "loader": "forge", "minecraft": "1.20.1"}
+        targets = {**self.targets, "forge-1.20.1": native}
+        with self.assertRaisesRegex(ValueError, "Fabric client probe"):
+            matrix.plan(options("forge-1.20.1"), targets)
+        log = io.StringIO()
+        with redirect_stdout(log):
+            plan = matrix.plan(options("--all"), targets)
+        self.assertEqual(set(plan), set(self.targets))
+        self.assertIn("SKIP: Fabric client probe cannot test forge-1.20.1", log.getvalue())
+
     def test_plan_is_per_target_and_ensures_control(self):
         targets = {**self.targets, "fabric-26.1": {**self.modern, "backend": None}}
         jobs = matrix.plan(options("--all", "--pack", "test.zip", "--graphics-for", "fabric-26.2"), targets)
@@ -90,6 +101,11 @@ class MatrixTests(unittest.TestCase):
         props["kotlinmcui_headless_sha256"] = prod.digest(headless)
         with patch.object(prod, "cached_mod", side_effect=lambda _, group, name, version: name + ":" + version):
             for target in targets.values():
+                if target["loader"] != "fabric":
+                    for mode in ("bare", "menu", "full"):
+                        with self.assertRaisesRegex(ValueError, "Fabric host"):
+                            prod.ui_mods(self.root, target, props, mode, headless)
+                    continue
                 for mode in ("bare", "direct", "iris-off", "shader"):
                     self.assertEqual([core, headless], prod.ui_mods(self.root, target, props, mode, headless))
                 menu = "modmenu:" + target["modMenu"]

@@ -86,6 +86,8 @@ sourceSets {
     client.kotlin.setSrcDirs([new File(src, 'core/kotlin'), new File(src, 'common/kotlin'),
                               new File(family, 'kotlin'), new File(adapter, 'client/kotlin')])
     client.kotlin.srcDir new File(src, 'gui/kotlin')
+    client.kotlin.srcDir new File(src, 'loaders/fabric/kotlin')
+    client.kotlin.srcDir new File(adapter, 'client/fabric/kotlin')
     client.output.resourcesDir = layout.buildDirectory.dir('resources/client-ui').get().asFile
     client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources'),
                                  new File(src, 'gui/resources')])
@@ -99,6 +101,7 @@ sourceSets {
             def hooks = new File(family.parentFile, "hooks/${part}")
             client.java.srcDir new File(hooks, 'java')
             client.kotlin.srcDir new File(hooks, 'kotlin')
+            client.kotlin.srcDir new File(hooks, 'fabric/kotlin')
             client.resources.srcDir new File(hooks, 'resources')
         }
     }

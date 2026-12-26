@@ -1,0 +1,99 @@
+"""Offline checks for Native Forge and NeoForge output. No Fabric probe or release approval."""
+import io
+import json
+import tomllib
+import zipfile
+
+import halo
+
+
+MOD_ID = "blue_archive_halo"
+MIXINS = "blue-archive-halo-client.mixin.json"
+AT = "META-INF/accesstransformer.cfg"
+FORGE_TOML = "META-INF/mods.toml"
+NEO_TOML = "META-INF/neoforge.mods.toml"
+
+
+def descriptor(data, target, props):
+    loader = target["loader"]
+    neo = loader == "neoforge"
+    mods = data["mods"]
+    if (data["modLoader"] != "kotlinforforge" or data["loaderVersion"] != f"[{target['kotlinForForge']},)"
+            or len(mods) != 1 or mods[0]["modId"] != MOD_ID or mods[0]["version"] != props["mod_version"]):
+        raise ValueError("wrong FML mod identity or Kotlin loader")
+    expected = {loader: f"[{target['loaderVersion']},)", "minecraft": f"[{target['minecraft']}]",
+                "kotlinmcui": f"[{props['kotlinmcui_version']}]"}
+    deps = data["dependencies"][MOD_ID]
+    if (len(deps) != len(expected) or {d["modId"]: d["versionRange"] for d in deps} != expected
+            or not all(d["side"] == "CLIENT" and (d.get("type") == "required" if neo
+                                                   else d.get("mandatory") is True) for d in deps)):
+        raise ValueError("wrong FML dependency set or version range")
+    if neo and data.get("mixins") != [{"config": MIXINS}]:
+        raise ValueError("missing NeoForge mixin registration")
+
+
+def inspect_binary(path, version, target, props):
+    neo = target["loader"] == "neoforge"
+    descriptor_name = NEO_TOML if neo else FORGE_TOML
+    pkg = halo.PACKAGE
+    if version != f"{props['mod_version']}+{target['minecraft']}+{target['loader']}":
+        raise ValueError("wrong FML binary version")
+    with zipfile.ZipFile(path) as jar:
+        files = set(jar.namelist())
+        required = {descriptor_name, AT, MIXINS, halo.UI_MARKER,
+                    "assets/blue-archive-halo/lang/zh_cn.json", "assets/blue-archive-halo/icon.png",
+                    "assets/blue-archive-halo/textures/pure_white.png",
+                    *(f"{pkg}/{cls}.class" for cls in ("Entry", "Client", "GuiEntry", "config/RingShare",
+                                                        "render/BeaconHaloRenderer", "KffClientKt"))}
+        forbidden = {FORGE_TOML if neo else NEO_TOML, "fabric.mod.json", "bahalo.accesswidener",
+                     halo.LEGACY_MARKER, f"{pkg}/ModMenuEntry.class"}
+        if (not required <= files or forbidden & files or len(files) != len(jar.namelist()) or jar.testzip()
+                or any(n.startswith(("test/", "META-INF/services/io.github.u2894638479.kotlinmcui.")) for n in files)):
+            raise ValueError("missing, duplicate, corrupt or foreign FML entries")
+        descriptor(tomllib.loads(jar.read(descriptor_name).decode()), target, props)
+        if jar.read(halo.UI_MARKER).decode().split() != [pkg.replace("/", ".") + ".GuiEntry", "client"]:
+            raise ValueError("wrong KotlinMCUI GUI entry")
+        illegal = (b"net/fabricmc/", b"com/terraformersmc/", b"net/minecraftforge/" if neo else b"net/neoforged/")
+        for name in files:
+            if name.endswith(".class") and name.startswith(pkg + "/"):
+                body = jar.read(name)
+                if any(lib in body for lib in illegal):
+                    raise ValueError(f"foreign loader reference in {name}")
+        entry = jar.read(f"{pkg}/Entry.class")
+        annotation = b"net/neoforged/fml/common/Mod;" if neo else b"net/minecraftforge/fml/common/Mod;"
+        if annotation not in entry or MOD_ID.encode() not in entry:
+            raise ValueError("wrong FML entry annotation")
+        mixins = json.loads(jar.read(MIXINS), object_pairs_hook=halo.unique)
+        names = mixins["client"]
+        declared = {f"{pkg}/mixin/{cls}.class" for cls in names}
+        if (mixins["package"] != pkg.replace("/", ".") + ".mixin" or not names or len(names) != len(declared)
+                or {n for n in files if n.startswith(f"{pkg}/mixin/") and n.endswith(".class")} != declared):
+            raise ValueError("incomplete FML mixin set")
+        if not neo and f"MixinConfigs: {MIXINS}" not in jar.read("META-INF/MANIFEST.MF").decode():
+            raise ValueError("missing Forge mixin registration")
+        if not neo:
+            metadata = json.loads(jar.read("META-INF/jarjar/metadata.json"), object_pairs_hook=halo.unique)
+            extras = [dep for dep in metadata["jars"] if dep["identifier"] ==
+                      {"group": "io.github.llamalad7", "artifact": "mixinextras-forge"}]
+            if len(extras) != 1 or extras[0]["path"] not in files:
+                raise ValueError("Forge needs its bundled MixinExtras")
+            with zipfile.ZipFile(io.BytesIO(jar.read(extras[0]["path"]))) as nested:
+                inner = json.loads(nested.read("META-INF/jarjar/metadata.json"))["jars"]
+                if len(inner) != 1:
+                    raise ValueError("invalid MixinExtras runtime")
+                with zipfile.ZipFile(io.BytesIO(nested.read(inner[0]["path"]))) as runtime:
+                    if "com/llamalad7/mixinextras/injector/ModifyExpressionValue.class" not in runtime.namelist():
+                        raise ValueError("missing bundled ModifyExpressionValue")
+        # Loom statically remaps these injectors; a class file alone isn't evidence
+        # that the strings embedded in its annotations were remapped.
+        mapping = (("renderLevel", "getRenderableBlockEntities") if neo else ("m_109599_", "m_112773_"))
+        world = jar.read(f"{pkg}/mixin/WorldRendererMixin.class")
+        if any(symbol.encode() not in world for symbol in mapping):
+            raise ValueError("wrong FML world mixin namespace")
+        rules = jar.read(AT).decode().splitlines()
+        owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
+        beam = "renderBeaconBeam" if neo else "m_112176_"
+        args = "FJIII" if neo else "FJII[F"
+        if (f"{owner}{beam}(Lcom/mojang/blaze3d/vertex/PoseStack;"
+                f"Lnet/minecraft/client/renderer/MultiBufferSource;{args})V") not in rules:
+            raise ValueError("wrong beacon access transformer")

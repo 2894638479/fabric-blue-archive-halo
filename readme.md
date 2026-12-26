@@ -1,6 +1,6 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖 Fabric 26.x、1.21.4、1.21.1 和 1.20.1。Forge、NeoForge 的历史版本仍在各自分支。
+这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的开发构建。构建目标不等同于已发布版本。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
@@ -94,7 +94,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-未列入已发布表的 Fabric 目标仍在验证。NeoForge 1.21.1 和 Forge 1.20.1 的 2.0 代码仍在原分支中，尚未接入。
+未列入已发布表的 Fabric 目标仍在验证。NeoForge 1.21.1 和 Forge 1.20.1 仍处于构建验证阶段，不能用 Fabric 的安装说明或依赖包代替。
 
 ## 光影适配
 如果看不到环，先尝试在特殊设置中增加 `Extra Far Plane`、关闭光影的边界雾（Border Fog），或提高光环的不透明度。不同光影对信标透明度和雾效的处理不同。

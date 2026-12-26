@@ -1,6 +1,7 @@
 package io.github.u2894638479.bahalo
 
-import io.github.u2894638479.bahalo.cache.registerBeaconCacheMaintenance
+import io.github.u2894638479.bahalo.cache.maintainBeaconCache
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
 import io.github.u2894638479.bahalo.render.ClientCacheBeaconsRenderer
@@ -27,7 +28,7 @@ object Entry: ClientModInitializer {
             BlockEntityType.BEACON,
             ::BeaconHaloRenderer
         )
-        registerBeaconCacheMaintenance()
+        ClientTickEvents.END_CLIENT_TICK.register(::maintainBeaconCache)
         WorldRenderEvents.AFTER_ENTITIES.register {
             val consumers = it.consumers() ?: return@register
             val matrices = it.matrixStack() ?: return@register

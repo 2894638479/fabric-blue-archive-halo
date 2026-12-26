@@ -95,6 +95,8 @@ def default_modes(target):
 
 
 def ui_mods(cache, target, props, mode, headless=None):
+    if target.get("loader") != "fabric":
+        raise ValueError("Cannot install a Fabric host on another loader")
     group = "com.github.2894638479"
     if mode == "full":
         if not target.get("backend"):

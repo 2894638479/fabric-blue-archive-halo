@@ -1,0 +1,104 @@
+import groovy.json.JsonSlurper
+
+// Build native Forge/NeoForge jars from the same Yarn adapters as Fabric.
+def repo = file('../..')
+def src = new File(repo, 'src')
+def loader = project.property('loom.platform')
+def neo = loader == 'neoforge'
+def key = providers.gradleProperty('haloTarget').getOrElse(neo ? 'neoforge-1.21.1' : 'forge-1.20.1')
+def spec = new JsonSlurper().parse(new File(repo, 'gradle/targets.json'))[key]
+if (!spec || spec.loader != loader || spec.family != "${loader}-yarn" ||
+        key != "${loader}-${spec.minecraft}" || spec.releaseReady != false || project.hasProperty('publishTag')) {
+    throw new GradleException("Expected a build-only ${loader} target")
+}
+def common = new Properties()
+new File(repo, 'gradle.properties').withInputStream { common.load(it) }
+group = common.maven_group
+version = "${common.mod_version}+${spec.minecraft}+${loader}"
+base.archivesName = common.archives_base_name
+layout.buildDirectory.set(new File(repo, "build/targets/${key}"))
+def level = neo ? 21 : 17
+java {
+    sourceCompatibility = JavaVersion.toVersion(level)
+    targetCompatibility = JavaVersion.toVersion(level)
+}
+tasks.withType(JavaCompile).configureEach { options.release.set(level) }
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://thedarkcolour.github.io/KotlinForForge/' }
+    maven { url = 'https://maven.neoforged.net/releases/' }
+    maven { url = 'https://repo.spongepowered.org/maven' }
+    exclusiveContent {
+        forRepository { maven { url = 'https://jitpack.io' } }
+        filter { includeModule('com.github.2894638479', 'KotlinMCUI') }
+    }
+}
+
+def legacy = new File(src, 'families/fabric-legacy')
+def hooks = new JsonSlurper().parse(new File(legacy, 'hooks.json'))[spec.renderHook]
+def adapter = new File(src, "adapters/${spec.adapter}")
+def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/kff'),
+             new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
+
+sourceSets.main {
+    java.setSrcDirs(roots.collect { new File(it, 'java') })
+    kotlin.setSrcDirs((roots + ['core', 'common', 'gui'].collect { new File(src, it) }).collect { new File(it, 'kotlin') })
+    resources.setSrcDirs((roots + [new File(src, 'common'), new File(src, 'gui')])
+            .collect { new File(it, 'resources') })
+}
+
+def rules = new File(adapter, 'main/resources/bahalo.accesswidener')
+if (!neo) {
+    // Loom needs the complete input during configuration, before any tasks run.
+    def extra = new File(src, 'loaders/forge/phase.accesswidener')
+    def combined = rules.getText('UTF-8').trim() + '\n' + extra.getText('UTF-8')
+    rules = file(".gradle/halo/${key}/bahalo.accesswidener")
+    rules.parentFile.mkdirs()
+    if (!rules.isFile() || rules.getText('UTF-8') != combined) rules.setText(combined, 'UTF-8')
+}
+loom {
+    accessWidenerPath = rules
+    if (!neo) {
+        forge {
+            convertAccessWideners = true
+            mixinConfig 'blue-archive-halo-client.mixin.json'
+        }
+    }
+}
+if (neo) {
+    tasks.named('remapJar') { atAccessWideners.add('bahalo.accesswidener') }
+}
+
+dependencies {
+    minecraft "net.minecraft:minecraft:${spec.minecraft}"
+    if (neo) {
+        neoForge "net.neoforged:neoforge:${spec.loaderVersion}"
+        mappings loom.layered {
+            it.mappings("net.fabricmc:yarn:${spec.yarn}:v2")
+            it.mappings('dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6')
+        }
+        implementation "thedarkcolour:kotlinforforge-neoforge:${spec.kotlinForForge}"
+    } else {
+        forge "net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}"
+        mappings "net.fabricmc:yarn:${spec.yarn}:v2"
+        implementation "thedarkcolour:kotlinforforge:${spec.kotlinForForge}"
+        compileOnly 'org.spongepowered:mixin:0.8.5'
+        // Keep the non-mutating ModifyExpressionValue hook without requiring a
+        // separate user install. NeoForge already supplies MixinExtras.
+        compileOnly 'io.github.llamalad7:mixinextras-common:0.5.0'
+        include 'io.github.llamalad7:mixinextras-forge:0.5.0'
+    }
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
+    implementation "com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"
+}
+
+def metadata = [version: common.mod_version, minecraft: spec.minecraft, loaderVersion: spec.loaderVersion,
+                kotlinForForge: spec.kotlinForForge, core: common.kotlinmcui_version]
+processResources {
+    inputs.properties(metadata)
+    from(rules)
+    filesMatching('META-INF/*.toml') { expand(metadata) }
+    from(new File(src, 'main/resources')) { include 'assets/blue-archive-halo/icon.png' }
+}
+jar { from(new File(repo, 'LICENSE')) { rename { "LICENSE_${common.archives_base_name}" } } }

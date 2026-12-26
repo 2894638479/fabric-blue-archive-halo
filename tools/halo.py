@@ -12,7 +12,9 @@ import zipfile
 import widener
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy"}
+KFF = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
+BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy",
+          **{family: "builds/" + loader for family, loader in KFF.items()}}
 PACKAGE = "io/github/u2894638479/bahalo"
 UI_MARKER = "META-INF/kotlinmcui/entries"
 LEGACY_MARKER = "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui"
@@ -33,14 +35,24 @@ def unique(pairs):
 
 
 def check_sources(src, target):
-    family = src / "families" / target["family"] / "client"
+    kff = target["family"] in KFF
+    family = src / "families" / ("fabric-legacy" if kff else target["family"]) / "client"
+    loader = src / "loaders" / target["loader"]
     adapter = src / "adapters" / target["adapter"]
     roots = [src / "core", src / "common", family, adapter / "client"]
     required = [src / "core" / "kotlin" / PACKAGE / "config/RingShare.kt",
                 src / "core" / "kotlin" / PACKAGE / "render/RingGeometry.kt",
                 src / "common" / "kotlin" / PACKAGE / "config/Config.kt",
                 adapter / "main/resources/bahalo.accesswidener"]
-    if target["family"] == "fabric-legacy":
+    roots.append(loader)
+    if kff:
+        roots.append(src / "loaders/kff")
+        descriptor = "neoforge.mods.toml" if target["loader"] == "neoforge" else "mods.toml"
+        required.extend([loader / "resources/META-INF" / descriptor,
+                         src / "loaders/kff/kotlin" / PACKAGE / "KffClient.kt"])
+    else:
+        required.extend([loader / "kotlin" / PACKAGE / name for name in ("ModMenuEntry.kt", "ConfigDirectory.kt")])
+    if kff or target["family"] == "fabric-legacy":
         profiles = json.loads((family.parent / "hooks.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
         profile = target.get("renderHook")
         if not isinstance(profile, str) or not re.fullmatch("[a-z0-9-]+", profile) or profile not in profiles:
@@ -62,8 +74,10 @@ def check_sources(src, target):
                 raise ValueError(f"expected one render output in {profile}")
             if "queued" in parts:
                 required.append(family.parent / "hooks/queued/java" / PACKAGE / "mixin/QueuedWorldMixin.java")
-            else:
-                required.append(family.parent / "hooks/buffered/kotlin" / PACKAGE / "BufferedWorld.kt")
+            elif not kff:
+                required.append(family.parent / "hooks/buffered/fabric/kotlin" / PACKAGE / "BufferedWorld.kt")
+        if not kff:
+            roots += [root / "fabric" for root in roots if (root / "fabric").is_dir()]
         legacy_sources = [
             f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
             f"kotlin/{PACKAGE}/ChunkPass.kt", f"kotlin/{PACKAGE}/RingLayer.kt",
@@ -81,7 +95,7 @@ def check_sources(src, target):
     if not any((root / "resources/blue-archive-halo-client.mixin.json").is_file() for root in roots):
         raise ValueError(f"missing mixin configuration for {target['family']}")
     gui = src / "gui"
-    required += [gui / "kotlin" / PACKAGE / name for name in ("GuiEntry.kt", "ModMenuEntry.kt")]
+    required.append(gui / "kotlin" / PACKAGE / "GuiEntry.kt")
     required.append(gui / "resources" / UI_MARKER)
     for path in required:
         if not path.is_file():
@@ -94,6 +108,8 @@ def check_sources(src, target):
             if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
                 continue
             relative = path.relative_to(root).as_posix()
+            if relative.startswith("fabric/"):
+                continue  # loader-specific roots are added separately for Fabric only
             if relative in owners:
                 raise ValueError(f"duplicate source: {owners[relative]} and {path}")
             owners[relative] = path
@@ -102,7 +118,9 @@ def check_sources(src, target):
             body = path.read_text(encoding="utf-8")
             if root == src / "core" and re.search(r"(?m)^\s*import (net\.|com\.mojang\.)", body):
                 raise ValueError(f"game dependency in core: {path}")
-            if root != gui and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
+            if kff and re.search(r"(?m)^\s*import (net\.fabricmc|com\.terraformersmc)\.", body):
+                raise ValueError(f"Fabric dependency in KFF target: {path}")
+            if root != gui and path != loader / "kotlin" / PACKAGE / "ModMenuEntry.kt" and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
                 raise ValueError(f"GUI dependency outside GUI: {path}")
 
 
@@ -144,20 +162,28 @@ def check(root):
         if not isinstance(target, dict):
             raise ValueError(f"invalid target: {name}")
         family = target.get("family")
-        if (not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", name) or target.get("loader") != "fabric"
-                or name != f"fabric-{target.get('minecraft')}" or family not in BUILDS):
+        loader = KFF.get(family, "fabric")
+        if (not re.fullmatch(loader + r"-[0-9]+(?:\.[0-9]+)+", name) or target.get("loader") != loader
+                or name != f"{loader}-{target.get('minecraft')}" or family not in BUILDS):
             raise ValueError(f"inconsistent target: {name}")
         if not (root / BUILDS[family] / "build.gradle").is_file():
             raise ValueError(f"{name}: missing build for {family}")
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", "")):
             raise ValueError(f"{name}: invalid adapter")
-        legacy = family == "fabric-legacy"
+        legacy = family != "fabric-modern"
         yarn = target.get("yarn")
         if legacy != bool(yarn) or (legacy and not str(yarn).startswith(target["minecraft"] + "+")):
             raise ValueError(f"{name}: wrong mappings for {family}")
         if {"uiAdapter", "uiCore", "uiLoader", "uiFabricKotlin"}.intersection(target):
             raise ValueError(f"{name}: per-target UI overrides are obsolete")
         required = ["fabricApi", "modMenu"]
+        if family in KFF:
+            required = ["loaderVersion", "kotlinForForge"]
+            base = targets.get("fabric-" + target["minecraft"], {})
+            if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
+                    or target.get("renderHook") not in {"entity-120", "entity"}
+                    or any(key in target for key in ("fabricApi", "modMenu", "backend"))):
+                raise ValueError(f"{name}: invalid KFF adapter or loader dependencies")
         if "backend" in target:
             required.append("backend")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
@@ -184,6 +210,9 @@ def check_jar(root, name, target):
 def inspect_binary(root, path, version, target):
     """Build, candidate assembly and candidate revalidation must agree on the binary."""
     props = properties(root / "gradle.properties")
+    if target.get("family") in KFF:
+        import kff
+        return kff.inspect_binary(path, version, target, props)
     with zipfile.ZipFile(path) as jar:
         files = set(jar.namelist())
         meta = json.loads(jar.read("fabric.mod.json"), object_pairs_hook=unique)
@@ -241,6 +270,11 @@ def affected(targets, changed, root=ROOT):
             owners = [n for n, t in targets.items() if t["adapter"] == parts[2]]
         elif parts[:4] == ["src", "families", "fabric-legacy", "hooks"] and len(parts) > 4:
             owners = [n for n, t in targets.items() if parts[4] in hooks.get(t.get("renderHook"), [])]
+        elif parts[:3] == ["src", "families", "fabric-legacy"]:
+            owners = [n for n, t in targets.items() if t["family"] != "fabric-modern"]
+        elif parts[:2] == ["src", "loaders"] and len(parts) > 2:
+            owners = [n for n, t in targets.items() if t["loader"] == parts[2]
+                      or (parts[2] == "kff" and t["family"] in KFF)]
         elif parts[:2] == ["src", "families"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["family"] == parts[2]]
         elif path.startswith("builds/fabric-legacy/"):

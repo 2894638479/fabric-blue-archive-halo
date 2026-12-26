@@ -1,6 +1,7 @@
 package io.github.u2894638479.bahalo
 
-import io.github.u2894638479.bahalo.cache.registerBeaconCacheMaintenance
+import io.github.u2894638479.bahalo.cache.maintainBeaconCache
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import io.github.u2894638479.bahalo.config.Config
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents
@@ -18,7 +19,7 @@ object Entry: ClientModInitializer {
             if (entity is AbstractClientPlayerEntity) Config.instance.roster.encounter(entity.name.string)
         }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> Config.instance.roster.disconnect() }
-        registerBeaconCacheMaintenance()
+        ClientTickEvents.END_CLIENT_TICK.register(::maintainBeaconCache)
         registerBeaconRenderers()
     }
 

@@ -88,7 +88,7 @@ def summary(root, targets, candidate=None, sha=None, modrinth=None):
         t = targets[name]
         rows[name] = dict(**binary, cases=evidence[name], releaseReady=t["releaseReady"],
                           backend=t.get("backend"), family=t["family"])
-        if public:
+        if public and t["family"] not in halo.KFF:
             rows[name]["missing"] = [role for role, artifact in public.items()
                                      if t["minecraft"] not in artifact["minecraft"]]
     return dict(source="candidate" if candidate else "local", commit=sha, targets=rows, modrinth=public)
@@ -116,11 +116,13 @@ def render(data):
                 tip = c["batch"]
                 label = (c["pack"] + " · " if c["pack"] else "") + c["runtime"] + " · " + c["result"]
                 links.append(f'<a class="{esc(c["result"])}" href="{esc(c["url"])}" title="{esc(tip)}">{esc(label)}</a>')
-            unavailable = ((mode == "full" and not row["backend"])
+            unavailable = (row["family"] in halo.KFF or (mode == "full" and not row["backend"])
                            or (mode == "direct" and row["family"] != "fabric-legacy"))
             cells.append("<td>" + ("<br>".join(links) or ("不适用" if unavailable else "—")) + "</td>")
         digest = row.get("sha256", "")
-        if data.get("modrinth"):
+        if data.get("modrinth") and row["family"] in halo.KFF:
+            cells.append("<td>非 Fabric，未核验</td>")
+        elif data.get("modrinth"):
             missing = row["missing"]
             cells.append("<td>" + ("缺 " + esc(", ".join(missing)) if missing else "齐全") + "</td>")
         gate = "可列候选" if row["releaseReady"] else "仅构建"
@@ -152,7 +154,9 @@ def run(root, targets, args):
     for name, row in data["targets"].items():
         cases = ", ".join(f'{c["pack"] or c["profile"]}@{c["runtime"]}={c["result"]}' for c in row["cases"])
         public = ""
-        if args.modrinth:
+        if args.modrinth and row["family"] in halo.KFF:
+            public = "MR not checked (non-Fabric)"
+        elif args.modrinth:
             public = "MR missing: " + ",".join(row["missing"]) if row["missing"] else "MR covered"
         print(name, row["binary"], "eligible" if row["releaseReady"] else "build-only", cases or "untested", public)
     print(path)

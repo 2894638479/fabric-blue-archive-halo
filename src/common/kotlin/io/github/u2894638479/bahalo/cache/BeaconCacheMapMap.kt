@@ -3,7 +3,7 @@ package io.github.u2894638479.bahalo.cache
 import io.github.u2894638479.bahalo.Entry
 import io.github.u2894638479.bahalo.Entry.logger
 import io.github.u2894638479.bahalo.config.JsonFile
-import net.fabricmc.loader.api.FabricLoader
+import io.github.u2894638479.bahalo.haloConfigDir
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -19,7 +19,7 @@ value class BeaconCacheMapMap(
             ignoreUnknownKeys = true
             allowStructuredMapKeys = true
         }
-        val file get() = FabricLoader.getInstance().configDir.resolve("${Entry.id}-beacon-cache.json").toFile()
+        val file get() = haloConfigDir.resolve("${Entry.id}-beacon-cache.json").toFile()
 
         private val storage = JsonFile(file, json, serializer()) { message, error -> logger.error(message, error) }
 
