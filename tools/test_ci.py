@@ -15,6 +15,12 @@ FAILURE = (b"Plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.4.0', "
            b"- Plugin Repositories (could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0')")
 
 
+RATE_LIMIT = (b"A problem occurred configuring root project 'halo-forge'.\n"
+              b"> Could not resolve all artifacts for configuration 'classpath'.\n"
+              b"   > Could not GET 'https://repo.maven.apache.org/maven2/group/name/1/name-1.pom'. "
+              b"Received status code 429 from server: Too Many Requests")
+
+
 class PluginResolutionTests(unittest.TestCase):
     def test_plugin_cache_cannot_be_a_candidate_input(self):
         jobs = yaml.safe_load((halo.ROOT / ".github/workflows/build.yml").read_bytes())["jobs"]
@@ -60,6 +66,25 @@ class PluginResolutionTests(unittest.TestCase):
             self.assertNotIn("--info", run.call_args_list[0].args[0])
             if len(outputs) > 1:
                 self.assertIn("--info", run.call_args_list[1].args[0])
+
+    def test_central_throttling_during_configuration(self):
+        self.assertTrue(halo.central_rate_limit(RATE_LIMIT))
+        fabric = RATE_LIMIT.replace(b"artifacts", b"files").replace(b"GET", b"HEAD")
+        self.assertTrue(halo.central_rate_limit(fabric.replace(b"\n", b"\r\n")))
+        for bad in (b"> Task :compileKotlin FAILED\n" + RATE_LIMIT, b"Execution failed for task " + RATE_LIMIT,
+                    RATE_LIMIT.replace(b"429", b"404"), RATE_LIMIT.replace(b"429", b"500"),
+                    RATE_LIMIT.replace(b"repo.maven.apache.org", b"another.repo"),
+                    RATE_LIMIT.replace(b"GET", b"PUT"), RATE_LIMIT.split(b"\n")[-1]):
+            with self.subTest(bad=bad):
+                self.assertFalse(halo.central_rate_limit(bad))
+                self.run_build(bad)
+        self.run_build(fabric, b"")
+        self.run_build(RATE_LIMIT, RATE_LIMIT)
+        self.run_build(FAILURE, RATE_LIMIT)
+        self.run_build(RATE_LIMIT, b"compilation failed")
+        self.run_build(RATE_LIMIT, actions="false")
+        self.run_build(RATE_LIMIT, offline=True)
+        self.run_build(RATE_LIMIT, task="prepareHaloProduction")
 
     def test_retry_only_once_in_online_ci_build(self):
         self.run_build(FAILURE, b"")

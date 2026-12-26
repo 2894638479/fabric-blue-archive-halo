@@ -4,9 +4,9 @@
 
 ## 怎么构建
 
-各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前从 Maven Central 解析一次，不启动 Loom。将两个 Loom 系列需要的 `kotlin-metadata-jvm` 分开解析，以免 Gradle 版本仲裁丢掉旧版。升级 Loom 时需复查这两个版本。构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
+各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前预下载 Kotlin 标准库、序列化运行库和 Architectury Loom 插件的依赖，不应用 Loom 或解析游戏。Forge / NeoForge 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)，每个版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时需复查两个 `kotlin-metadata-jvm` 版本。构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
 
-仅 GitHub Actions 的在线 `build` 遇到任务执行前的 Kotlin 插件解析失败时，保留原始日志，等 10 秒后以 `--info` 重试一次。不会重试编译、测试、上传或发布。
+仅 GitHub Actions 的在线 `build` 可在 Gradle 任务执行前重试。Kotlin 插件解析失败等 10 秒，明确的 Maven Central 配置期下载 HTTP 429 则随机等 20～45 秒，错开矩阵请求。保留原始日志，两类失败合计最多以 `--info` 重试一次。不会重试编译、测试、上传或发布。
 
 仓库根目录，使用 JDK 25 和 Python 3.12。构建入口只依赖 Python 标准库和仓库内的 Gradle Wrapper；运行完整工具测试还需安装 `tools/requirements-release.txt`。
 

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import random
 import re
 import subprocess
 import sys
@@ -407,6 +408,16 @@ def kotlin_plugin_failure(output):
             is not None and b"could not resolve plugin artifact 'org.jetbrains.kotlin" in output)
 
 
+def central_rate_limit(output):
+    """Only Gradle configuration-time downloads from the canonical Central repository."""
+    return (b"> Task " not in output and b"Execution failed for task" not in output
+            and b"A problem occurred configuring root project " in output
+            and re.search(rb"(?m)^\s*> Could not resolve all (?:files|artifacts) for configuration ", output)
+            is not None
+            and re.search(rb"(?m)^\s*> Could not (?:GET|HEAD) 'https://repo\.maven\.apache\.org/maven2/[^'\r\n]+'"
+                          rb"\. Received status code 429 from server:", output) is not None)
+
+
 def gradle(root, name, target, task, offline=False):
     java_home = os.environ.get("JAVA_HOME")
     java = str(Path(java_home) / "bin/java") if java_home else "java"
@@ -424,12 +435,19 @@ def gradle(root, name, target, task, offline=False):
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         sys.stdout.buffer.write(result.stdout)
         sys.stdout.buffer.flush()
-        if attempt or not retry or not result.returncode or not kotlin_plugin_failure(result.stdout):
+        if attempt or not retry or not result.returncode:
             result.check_returncode()
             return
-        print("::warning::Kotlin plugin resolution failed before any tasks; retrying once in 10s", flush=True)
+        if central_rate_limit(result.stdout):
+            # Avoid a simultaneous second wave from the matrix.
+            reason, delay = "Maven Central HTTP 429", random.randint(20, 45)
+        elif kotlin_plugin_failure(result.stdout):
+            reason, delay = "Kotlin plugin resolution failed", 10
+        else:
+            result.check_returncode()
+        print(f"::warning::{reason} before any tasks; retrying once in {delay}s", flush=True)
         cmd = [*cmd, "--info"]
-        time.sleep(10)
+        time.sleep(delay)
 
 
 def build(root, name, target, offline=False):

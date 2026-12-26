@@ -1,6 +1,7 @@
 // One pin for all four game builds and the CI dependency warm-up.
 // Don't ask Minecraft repositories for Kotlin markers or Kotlin transitive dependencies.
 def kotlinVersion = '2.4.0'
+gradle.ext.haloKotlinVersion = kotlinVersion
 def kotlinPlugins = [
     'org.jetbrains.kotlin.jvm': 'kotlin-gradle-plugin',
     'org.jetbrains.kotlin.plugin.serialization': 'kotlin-serialization'

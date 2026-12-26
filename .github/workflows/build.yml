@@ -108,7 +108,7 @@ jobs:
       - uses: actions/setup-java@v4
         if: inputs.mode != 'publish'
         with: { java-version: '25', distribution: microsoft }
-      - name: Resolve Kotlin plugins and Loom metadata once for this matrix
+      - name: Warm Kotlin and Loom dependencies once for this matrix
         if: inputs.mode != 'publish'
         id: warm
         continue-on-error: true

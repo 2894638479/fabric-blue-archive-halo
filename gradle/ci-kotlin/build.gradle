@@ -4,19 +4,36 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.serialization' apply false
 }
 
-repositories { mavenCentral() }
+apply from: file('../halo-architectury.gradle')
+loomRepositories(repositories)
+def common = new Properties()
+file('../../gradle.properties').withInputStream { common.load(it) }
 
-// Legacy Fabric Loom 1.13.6 and modern/Architectury Loom 1.17 use different
-// kotlin-metadata-jvm versions. One configuration would evict the older one.
-def metadata = ['2.0.21', '2.3.20'].collect { v ->
-    configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-metadata-jvm:${v}"))
-        .incoming.artifactView { lenient = true }.artifacts
+// Separate configurations avoid version conflict resolution evicting the older
+// Kotlin metadata/stdlib. Resolve Loom as data, never apply it or load a game.
+def coordinates = [
+    'org.jetbrains.kotlin:kotlin-metadata-jvm:2.0.21',
+    'org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.20',
+    "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",
+    "org.jetbrains.kotlin:kotlin-stdlib:${common.fabric_kotlin_version.split('kotlin[.]').last()}",
+    "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}",
+    "dev.architectury:architectury-loom:${architecturyLoomVersion}"
+]
+def warmup = coordinates.collect { coordinate ->
+    def config = configurations.detachedConfiguration(dependencies.create(coordinate))
+    // tiny-remapper ships both standalone and shadowed variants.
+    config.attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+    }
+    config.incoming.artifactView { lenient = true }.artifacts
 }
 tasks.register('warmLoomMetadata') {
     doLast {
-        metadata.each { artifacts ->
+        warmup.each { artifacts ->
             artifacts.artifacts.each { logger.lifecycle("Cached ${it.id.componentIdentifier}") }
-            artifacts.failures.each { logger.warn("Loom cache miss; game builds will resolve normally: ${it.message}") }
+            artifacts.failures.each { logger.warn("Cache miss; game builds will resolve normally: ${it.message}") }
         }
     }
 }
