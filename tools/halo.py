@@ -49,7 +49,7 @@ def check_sources(src, target):
     if fml:
         roots.append(src / "loaders/fml")
         if target["loader"] == "neoforge":
-            if target.get("levelStage") not in ("enum", "typed"):
+            if target.get("levelStage") not in ("enum", "typed", "queued"):
                 raise ValueError("missing or unknown NeoForge levelStage")
             stage = loader / "stages" / target["levelStage"]
             roots.append(stage)
@@ -75,12 +75,21 @@ def check_sources(src, target):
             if not hooks.is_dir():
                 raise ValueError(f"missing renderHook part: {part}")
             roots.append(hooks)
+        if fml:
+            if (target.get("levelStage") == "queued") != ("queued" in parts):
+                raise ValueError("levelStage must match queued rendering")
+            if "queued" not in parts:
+                buffered = src / "loaders/fml/buffered"
+                roots.append(buffered)
+                required.append(buffered / "kotlin" / PACKAGE / "BufferedBeacons.kt")
         if "argb" in parts:
             # A wrong or missing world hook can silently drop cached beacons.
             if len({"buffered", "queued"}.intersection(parts)) != 1:
                 raise ValueError(f"expected one render output in {profile}")
             if "queued" in parts:
                 required.append(family.parent / "hooks/queued/java" / PACKAGE / "mixin/QueuedWorldMixin.java")
+                if not fml:
+                    required.append(family.parent / "hooks/queued/fabric/kotlin" / PACKAGE / "QueuedWorld.kt")
             elif not fml:
                 required.append(family.parent / "hooks/buffered/fabric/kotlin" / PACKAGE / "BufferedWorld.kt")
         if not fml:
@@ -117,7 +126,8 @@ def check_sources(src, target):
             if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
                 continue
             relative = path.relative_to(root).as_posix()
-            if relative.startswith("fabric/") or (root == loader and relative.startswith("stages/")):
+            if (relative.startswith("fabric/") or (root == loader and relative.startswith("stages/"))
+                    or (root == src / "loaders/fml" and relative.startswith("buffered/"))):
                 continue  # only selected loader-specific roots are compiled
             if relative in owners:
                 raise ValueError(f"duplicate source: {owners[relative]} and {path}")
@@ -193,8 +203,10 @@ def check(root):
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
+            profiles = ({"entity", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
+                        if loader == "neoforge" else {"entity-120"})
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
-                    or target.get("renderHook") not in ({"entity", "state", "pipeline", "pipeline-fog"} if loader == "neoforge" else {"entity-120"})
+                    or target.get("renderHook") not in profiles
                     or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
                     or {"fabricApi", "modMenu", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)):
                 raise ValueError(f"{name}: invalid FML adapter or loader dependencies")
@@ -287,6 +299,8 @@ def affected(targets, changed, root=ROOT):
                       and (parts[5:6] != ["fabric"] or t["loader"] == "fabric")]
         elif parts[:3] == ["src", "families", "fabric-legacy"]:
             owners = [n for n, t in targets.items() if t["family"] != "fabric-modern"]
+        elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
+            owners = [n for n, t in targets.items() if t["family"] in FML and t.get("levelStage") != "queued"]
         elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:
             owners = [n for n, t in targets.items() if t.get("levelStage") == parts[4]]
         elif parts[:2] == ["src", "loaders"] and len(parts) > 2:

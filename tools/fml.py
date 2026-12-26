@@ -71,10 +71,19 @@ def check_classes(jar, neo):
             raise ValueError(f"foreign loader reference in {name}")
 
 
+QUEUED = {"queued", "queued-setup"}
+
+
 def check_render_hooks(profile, world, player):
     # These are the remapped @Mixin owners and @Inject target strings. 1.21.2+
     # split block-entity rendering and have two render overloads; only hook the typed one.
-    if profile == "entity-120":
+    if profile in QUEUED:
+        # Only the NeoForge overload with a frustum calls the section getter.
+        render = ("extractVisibleBlockEntities(Lnet/minecraft/client/Camera;"
+                  "FLnet/minecraft/client/renderer/state/LevelRenderState;"
+                  "Lnet/minecraft/client/renderer/culling/Frustum;)V")
+        getter, method = "getRenderableBlockEntities", "submit"
+    elif profile == "entity-120":
         render, getter, method = "m_109599_", "m_112773_", "m_7392_"
     elif profile in {"entity", "state", "pipeline", "pipeline-fog"}:
         render = "renderLevel" if profile == "entity" else "renderBlockEntities"
@@ -82,7 +91,7 @@ def check_render_hooks(profile, world, player):
     else:
         raise ValueError("unknown FML render profile")
     chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" else "SectionRenderDispatcher$CompiledSection"
-    if profile == "pipeline-fog":
+    if profile in QUEUED or profile == "pipeline-fog":
         chunk = "SectionMesh"
     target = f"Lnet/minecraft/client/renderer/chunk/{chunk};{getter}()Ljava/util/List;"
     if render.encode() not in world or target.encode() not in world:
@@ -90,14 +99,30 @@ def check_render_hooks(profile, world, player):
     state = profile not in {"entity", "entity-120"}
     owner = "LivingEntityRenderer" if state else "player/PlayerRenderer"
     param = "renderer/entity/state/LivingEntityRenderState;" if state else "player/AbstractClientPlayer;FF"
+    output = ("SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;" if profile in QUEUED
+              else "MultiBufferSource;I")
     signature = (f"{method}(Lnet/minecraft/client/{param}Lcom/mojang/blaze3d/vertex/PoseStack;"
-                 "Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+                 f"Lnet/minecraft/client/renderer/{output})V")
     if f"Lnet/minecraft/client/renderer/entity/{owner};".encode() not in player or signature.encode() not in player:
         raise ValueError("wrong FML player mixin overload")
 
 
-def check_neo_stage(stage, listener):
+def check_neo_stage(stage, listener, queued_world=None):
     event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
+    if stage == "queued":
+        # The queue must be submitted exactly once, not again via AfterEntities.
+        if (event in listener or b"registerBlockEntityRenderer" not in listener
+                or b"renderCachedBeacons" in listener):
+            raise ValueError("wrong queued beacon registration")
+        callback = (b"(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/state/LevelRenderState;"
+                    b"Lnet/minecraft/client/renderer/SubmitNodeStorage;"
+                    b"Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
+        if (not queued_world or b"submitBlockEntities" not in queued_world or callback not in queued_world
+                or b"ClientCacheBeaconsRenderer" not in queued_world):
+            raise ValueError("wrong queued beacon submission")
+        return
+    if queued_world is not None:
+        raise ValueError("unexpected queued world mixin")
     if stage == "enum":
         markers = (event + b"$Stage;", b"AFTER_ENTITIES")
     elif stage == "typed":
@@ -114,9 +139,10 @@ def check_pipeline(profile, fog, rules):
     if (owner + "DEBUG_FILLED_SNIPPET" not in rules
             or f"{owner}register({pipeline}){pipeline}" not in rules):
         raise ValueError("missing render pipeline access transformer")
-    if profile == "pipeline-fog":
+    if profile == "pipeline-fog" or profile in QUEUED:
         renderer = b"Lnet/minecraft/client/renderer/fog/FogRenderer;"
-        method = (b"setupFog(Lnet/minecraft/client/Camera;IZLnet/minecraft/client/DeltaTracker;"
+        distance = b"I" if profile == "queued-setup" else b"IZ"
+        method = (b"setupFog(Lnet/minecraft/client/Camera;" + distance + b"Lnet/minecraft/client/DeltaTracker;"
                   b"FLnet/minecraft/client/multiplayer/ClientLevel;)Lorg/joml/Vector4f;")
     else:
         renderer, method = b"Lnet/minecraft/client/renderer/FogRenderer;", b"setupFog"
@@ -192,17 +218,29 @@ def inspect_binary(path, version, target, props):
                 if stage not in files or b"registerBeaconStage" not in listener:
                     raise ValueError("incomplete NeoForge beacon stage registration")
                 listener = jar.read(stage)
-            check_neo_stage(target.get("levelStage", "enum"), listener)
+            queued = f"{pkg}/mixin/QueuedWorldMixin.class"
+            if (target["renderHook"] in QUEUED) != (target.get("levelStage") == "queued"):
+                raise ValueError("wrong NeoForge render stage for profile")
+            check_neo_stage(target.get("levelStage", "enum"), listener, jar.read(queued) if queued in files else None)
         rules = jar.read(AT).decode().splitlines()
-        owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
-        beam = "renderBeaconBeam" if neo else "m_112176_"
-        args = "FJIII" if neo else "FJII[F"
-        if target["renderHook"] in {"pipeline", "pipeline-fog"}:
-            check_pipeline(target["renderHook"], jar.read(f"{pkg}/mixin/BackgroundRendererMixin.class"), rules)
-            args = "FFJIII"
-        if (f"{owner}{beam}(Lcom/mojang/blaze3d/vertex/PoseStack;"
-                f"Lnet/minecraft/client/renderer/MultiBufferSource;{args})V") not in rules:
-            raise ValueError("wrong beacon access transformer")
+        profile = target["renderHook"]
+        if profile in QUEUED or profile in {"pipeline", "pipeline-fog"}:
+            check_pipeline(profile, jar.read(f"{pkg}/mixin/BackgroundRendererMixin.class"), rules)
+        check_beam_rule(profile, rules)
+
+
+def check_beam_rule(profile, rules):
+    owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
+    if profile in QUEUED:
+        beam, output, args = "submitBeaconBeam", "SubmitNodeCollector", "FFIII"
+    elif profile == "entity-120":
+        beam, output, args = "m_112176_", "MultiBufferSource", "FJII[F"
+    else:
+        beam, output = "renderBeaconBeam", "MultiBufferSource"
+        args = "FFJIII" if profile in {"pipeline", "pipeline-fog"} else "FJIII"
+    if (f"{owner}{beam}(Lcom/mojang/blaze3d/vertex/PoseStack;"
+            f"Lnet/minecraft/client/renderer/{output};{args})V") not in rules:
+        raise ValueError("wrong beacon access transformer")
 
 
 # Production evidence is local-only. A successful smoke test never grants release approval.

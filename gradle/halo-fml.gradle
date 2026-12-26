@@ -40,8 +40,11 @@ def adapter = new File(src, "adapters/${spec.adapter}")
 def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/fml'),
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
+if (!hooks.contains('queued')) roots.add(new File(src, 'loaders/fml/buffered'))
 if (neo) {
-    if (!(spec.levelStage in ['enum', 'typed'])) throw new GradleException("Unknown render stage for ${key}")
+    if (!(spec.levelStage in ['enum', 'typed', 'queued']) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
+        throw new GradleException("Unknown or mismatched render stage for ${key}")
+    }
     roots.add(new File(src, "loaders/neoforge/stages/${spec.levelStage}"))
 }
 

@@ -1,14 +1,10 @@
 package io.github.u2894638479.bahalo
 
 import io.github.u2894638479.bahalo.config.Config
-import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
-import net.minecraft.block.entity.BlockEntityType
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
-import net.neoforged.neoforge.client.event.EntityRenderersEvent
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
 import net.neoforged.fml.ModList
 import net.neoforged.fml.common.Mod
-import net.neoforged.fml.loading.FMLEnvironment
 import net.neoforged.fml.loading.FMLPaths
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.neoforge.client.event.ClientTickEvent
@@ -20,21 +16,18 @@ internal fun irisInstalled() = ModList.get().isLoaded("iris")
 
 internal val haloConfigDir get() = FMLPaths.CONFIGDIR.get()
 
-@Mod("blue_archive_halo")
+@Mod(value = "blue_archive_halo", dist = [Dist.CLIENT])
 class HaloMod(modBus: IEventBus) {
     init {
-        if (FMLEnvironment.dist == Dist.CLIENT) Client.register(modBus)
+        Client.register(modBus)
     }
 }
 
 private object Client {
     fun register(modBus: IEventBus) {
-        modBus.addListener { event: EntityRenderersEvent.RegisterRenderers ->
-            event.registerBlockEntityRenderer(BlockEntityType.BEACON, ::BeaconHaloRenderer)
-        }
         EVENT_BUS.addListener { event: EntityJoinLevelEvent -> encounter(event.entity) }
         EVENT_BUS.addListener { _: ClientPlayerNetworkEvent.LoggingOut -> Config.instance.roster.disconnect() }
-        registerBeaconStage()
+        registerBeaconStage(modBus)
         // KotlinMCUI may install its host after mod construction. Headless has no screen.
         var registered = false
         EVENT_BUS.addListener { event: ClientTickEvent.Post ->

@@ -34,7 +34,7 @@ class FmlTests(unittest.TestCase):
             with self.subTest(target=name):
                 fml.descriptor(data, t, self.props)
                 self.assertEqual({"entity-120": "47", "entity": "4", "state": "6",
-                                  "pipeline": "7", "pipeline-fog": "9"}[t["renderHook"]], t["fmlMajor"])
+                                  "pipeline": "7", "pipeline-fog": "9", "queued": "10", "queued-setup": "10"}[t["renderHook"]], t["fmlMajor"])
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
@@ -73,13 +73,17 @@ class FmlTests(unittest.TestCase):
         for name, t in self.native.items():
             if t["loader"] != "neoforge":
                 continue
-            is_typed = name == "neoforge-1.21.8"
+            if t["renderHook"].startswith("queued"):
+                self.assertEqual(t["levelStage"], "queued")
+                continue
+            is_typed = name in {"neoforge-1.21.6", "neoforge-1.21.7", "neoforge-1.21.8"}
             with self.subTest(name=name):
                 fml.check_neo_stage(t["levelStage"], typed if is_typed else enum)
                 with self.assertRaisesRegex(ValueError, "beacon stage"):
                     fml.check_neo_stage(t["levelStage"], enum if is_typed else typed)
-        with self.assertRaisesRegex(ValueError, "levelStage"):
-            halo.check_sources(halo.ROOT / "src", dict(self.targets["neoforge-1.21.8"], levelStage="other"))
+        for v, stage in [("8", "other"), ("8", "queued"), ("9", "typed")]:
+            with self.assertRaisesRegex(ValueError, "levelStage"):
+                halo.check_sources(halo.ROOT / "src", dict(self.targets["neoforge-1.21." + v], levelStage=stage))
 
     def test_pipeline_requires_matching_fog_and_access_rules(self):
         owner = "public net.minecraft.client.renderer.RenderPipelines "
@@ -89,7 +93,10 @@ class FmlTests(unittest.TestCase):
         new = (b"Lnet/minecraft/client/renderer/fog/FogRenderer; "
                b"setupFog(Lnet/minecraft/client/Camera;IZLnet/minecraft/client/DeltaTracker;"
                b"FLnet/minecraft/client/multiplayer/ClientLevel;)Lorg/joml/Vector4f;")
-        for mc, fog, wrong in [("1.21.5", old, new), ("1.21.8", new, old)]:
+        latest = new.replace(b"IZL", b"IL")
+        for mc, fog, wrong in [("1.21.5", old, new), ("1.21.6", new, old), ("1.21.7", new, old),
+                               ("1.21.8", new, old), ("1.21.9", new, latest), ("1.21.10", new, latest),
+                               ("1.21.11", latest, new)]:
             t = self.native["neoforge-" + mc]
             self.assertFalse(t["releaseReady"])
             self.assertFalse(halo.release_enabled(dict(t, releaseReady=True), self.props))
@@ -101,6 +108,47 @@ class FmlTests(unittest.TestCase):
                 fml.check_pipeline(profile, fog, rules[:1])
         with self.assertRaisesRegex(ValueError, "fog mixin"):
             fml.check_pipeline("pipeline-fog", new.replace(b"IZL", b"IL"), rules)
+
+    def test_queued_render_hooks_reject_the_vanilla_forwarder_and_player_bridge(self):
+        frustum = b"Lnet/minecraft/client/renderer/culling/Frustum;"
+        world = (b"extractVisibleBlockEntities(Lnet/minecraft/client/Camera;"
+                 b"FLnet/minecraft/client/renderer/state/LevelRenderState;" + frustum + b")V "
+                 b"Lnet/minecraft/client/renderer/chunk/SectionMesh;getRenderableBlockEntities()Ljava/util/List;")
+        player = (b"Lnet/minecraft/client/renderer/entity/LivingEntityRenderer; "
+                  b"submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;"
+                  b"Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;"
+                  b"Lnet/minecraft/client/renderer/state/CameraRenderState;)V")
+        for profile in ("queued", "queued-setup"):
+            fml.check_render_hooks(profile, world, player)
+            with self.assertRaisesRegex(ValueError, "world"):
+                fml.check_render_hooks(profile, world.replace(frustum, b""), player)
+            with self.assertRaisesRegex(ValueError, "overload"):
+                fml.check_render_hooks(profile, world, player.replace(b"LivingEntityRenderState", b"EntityRenderState"))
+
+    def test_queued_cache_is_submitted_without_a_second_event_pass(self):
+        listener = b"registerBlockEntityRenderer"
+        mixin = (b"submitBlockEntities ClientCacheBeaconsRenderer "
+                 b"(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/state/LevelRenderState;"
+                 b"Lnet/minecraft/client/renderer/SubmitNodeStorage;"
+                 b"Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
+        fml.check_neo_stage("queued", listener, mixin)
+        for broken in (None, mixin.replace(b"SubmitNodeStorage", b"SubmitNodeCollector"),
+                       mixin.replace(b"submitBlockEntities", b"extractVisibleBlockEntities")):
+            with self.assertRaisesRegex(ValueError, "submission"):
+                fml.check_neo_stage("queued", listener, broken)
+        with self.assertRaisesRegex(ValueError, "registration"):
+            fml.check_neo_stage("queued", listener + b"renderCachedBeacons", mixin)
+        with self.assertRaisesRegex(ValueError, "unexpected queued"):
+            fml.check_neo_stage("typed", listener, mixin)
+
+    def test_queued_beam_uses_the_collector_and_no_world_time(self):
+        rule = ("public net.minecraft.client.renderer.blockentity.BeaconRenderer "
+                "submitBeaconBeam(Lcom/mojang/blaze3d/vertex/PoseStack;"
+                "Lnet/minecraft/client/renderer/SubmitNodeCollector;FFIII)V")
+        for profile in ("queued", "queued-setup"):
+            fml.check_beam_rule(profile, [rule])
+            with self.assertRaisesRegex(ValueError, "access transformer"):
+                fml.check_beam_rule(profile, [rule.replace("FFIII", "FFJIII")])
 
     def test_no_provider_linkage_or_shaded_runtime(self):
         for neo in (True, False):
@@ -225,7 +273,9 @@ class FmlTests(unittest.TestCase):
         self.assertEqual({"forge-1.20.1"}, selected("src/loaders/forge/kotlin/Entry.kt"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
         self.assertTrue(set(self.native) <= selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
-        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}), ("state", {"neoforge-1.21.4", "neoforge-1.21.5", "neoforge-1.21.8"})]:
+        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}),
+                             ("state", {f"neoforge-1.21.{i}" for i in range(4, 9)}),
+                             ("queued", {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
             self.assertEqual(set(self.native) & affected, owners)
 
