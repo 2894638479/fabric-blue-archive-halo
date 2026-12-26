@@ -72,9 +72,11 @@ public final class HaloPixelsTest {
         check(HaloPixels.checkLegacyScene(scene), "complete legacy scene");
         for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0);
         check(!HaloPixels.checkLegacyScene(scene), "missing beam rejected");
+        check(!HaloPixels.checkVanillaFixture(scene), "fixture requires beam");
         for (int y=20; y<170; y++) for (int x=478; x<482; x++) scene.setRGB(x,y,0xff208888);
         for (int y=300; y<330; y++) for (int x=310; x<340; x++) scene.setRGB(x,y,0);
         check(!HaloPixels.checkLegacyScene(scene), "missing half of inner ring rejected");
+        check(HaloPixels.checkVanillaFixture(scene), "clean fixture does not require Halo");
         System.out.println("HaloPixels synthetic tests PASS");
     }
 }

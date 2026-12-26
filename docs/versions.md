@@ -20,7 +20,8 @@ python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
 python tools/halo.py build neoforge-1.21.11 neoforge-1.21.10 neoforge-1.21.9
 python tools/halo.py build neoforge-1.21.8 neoforge-1.21.7 neoforge-1.21.6 neoforge-1.21.5
-python tools/halo.py build neoforge-1.21.4 neoforge-1.21.1 forge-1.20.1
+python tools/halo.py build neoforge-1.21.4 neoforge-1.21.3 neoforge-1.21.2 neoforge-1.21.1
+python tools/halo.py build neoforge-1.20.6 forge-1.20.1
 python tools/halo.py build --all --plan
 python tools/halo.py build --affected
 python tools/halo.py verify --affected HEAD~1 --plan
@@ -47,8 +48,9 @@ python tools/halo.py verify --all --plan
 | neoforge-1.21.9、neoforge-1.21.10 | builds/neoforge / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
 | neoforge-1.21.6、neoforge-1.21.7、neoforge-1.21.8 | builds/neoforge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
 | neoforge-1.21.5 | builds/neoforge / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
-| neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
+| neoforge-1.21.2、neoforge-1.21.3、neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
+| neoforge-1.20.6 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
 
 `backend` 列只表示游戏内图形后端。对 Fabric，根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
@@ -78,15 +80,30 @@ python tools/halo.py verify --all --plan
 
 - 不使用 Yarn。由适配器的 `official` access widener 生成原生 `META-INF/accesstransformer.cfg`，构建和打包共用，拒绝未知规则。开发构建和 CI 都使用二进制补丁，不反编译整套游戏。
 - 用 `python tools/halo.py build` 而不是只运行 Gradle：[校验器](../tools/neo_modern.py)还会对照 NeoForge 打过补丁的游戏字节码检查渲染重载、构造器和雾效调用点。
-- 这些目标尚未通过公开依赖和实装验收，禁止进入候选包。Fabric 的 26.x 探针和旧 NeoForge Java 21 探针都不能替代对应的 Java 25 原生探针。
+- 这些目标尚未通过公开依赖和实装验收，禁止进入候选包。原生 Java 25 探针与发布条件分开，见下文。
 
-### Forge 1.20.1 与 NeoForge 1.21.x
+#### Java 25 原生环境预检
 
-NeoForge 1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
+用官方安装器为表中的确切 NeoForge 版本准备一个独立的客户端目录，包含 `versions/neoforge-<版本>/neoforge-<版本>.json` 和 `libraries/`。和旧版探针一样，还需要对应版本的 Fabric Loom 客户端、资源索引和 Linux 原生库缓存。只读取可信实例的安装资料，不读取账号、存档和 mods。使用隔离的 Linux/Xvfb，Windows 经 WSL；无桌面回退。
+
+```text
+python tools/fml_smoke.py neoforge-26.2 preflight --instance <独立客户端目录> --offline
+```
+
+- FML 11 从 `net.neoforged.fml.startup.Client` 启动，使用安装器生成的 `minecraft-client-patched` 与 NeoForge universal，不复用旧版 SRG 分包或 BootstrapLauncher。独立测试世界写入 `Version.Id` 和 `data/minecraft/world_gen_settings.dat`。26.1 与 26.2 的屏幕、HUD 和截图差异仅在 [View](../tools/fml-test/neoforge) 中处理。
+- `preflight` **不装 Halo 或 KotlinMCUI**。只检查 Java 25、进世界、静音、鼠标保护、信标光柱和铁块底座、两种视角及截图。原图和日志在 `build/production-test/preflight/`；不写入 Halo 测试矩阵或发布证据。禁止传入 `--mod` 和候选包。
+- 有对应依赖后再使用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 走实际 Halo 验收。无原生配置文件时 `--all` 跳过，显式点名则报错。不得用 1.21.1 后端替代。
+
+### Forge 1.20.1 与 NeoForge 1.20.6、1.21.x
+
+NeoForge 1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
 
 | MC | NeoForge / FML | levelStage | 重点检查 |
 | --- | --- | --- | --- |
+| 1.20.6 | 20.6.144 / 3 | enum | 原生方法名、RGB 浮点数组、直接传入部分刻 |
 | 1.21.1 | 21.1.219 / 4 | enum | `renderLevel`、玩家实体 |
+| 1.21.2 | 21.2.1-beta / 4 | enum | 共享 state 渲染适配器 |
+| 1.21.3 | 21.3.100 / 5 | enum | 同 1.21.2 |
 | 1.21.4 | 21.4.161 / 6 | enum | `renderBlockEntities`、`LivingEntityRenderState` 重载 |
 | 1.21.5 | 21.5.101 / 7 | enum | `CompiledSection`、新信标参数、管线访问规则 |
 | 1.21.6 | 21.6.20-beta / 9 | typed | `SectionMesh`、新 `fog.FogRenderer.setupFog` 签名 |
@@ -98,9 +115,9 @@ NeoForge 1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代�
 
 - `enum` 过滤 `Stage.AFTER_ENTITIES`，`typed` 订阅 `RenderLevelStageEvent.AfterEntities`，两者和 Forge 使用 `loaders/fml/buffered` 直接提交缓存。
 - `queued` 只注册信标渲染器，缓存由共享的 `QueuedWorldMixin` 在原版队列分发前提交一次，不再注册第二个世界渲染事件。信标去重的目标方法由各加载器单独指定，详见[渲染检查](render-check.md)。
-- `--affected` 只选使用相应入口的目标。NeoForge 只在客户端加载 Halo，FML 4～10 统一使用 `@Mod` 的 `dist` 限定，避免引用已变化的 `FMLEnvironment.dist` 字段。
+- `--affected` 只选使用相应入口的目标。NeoForge 只在客户端加载 Halo，FML 3～10 统一使用 `@Mod` 的 `dist` 限定，避免引用已变化的 `FMLEnvironment.dist` 字段。
 
-KotlinMCUI 35.1 的 NeoForge Headless 包仅支持 1.21.1，不跨版本复用。其余目标只验证源码、编译和最终 jar，不视为已完成客户端验收。1.21.6、1.21.7、1.21.9 使用 NeoForge 的 beta 构建，不放宽发布校验。
+KotlinMCUI 35.1 的 NeoForge Headless 包仅支持 1.21.1，不跨版本复用。其余目标只验证源码、编译和最终 jar，不视为已完成客户端验收。1.21.2、1.21.6、1.21.7、1.21.9 使用 NeoForge 的 beta 构建，不放宽发布校验。
 
 Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
 
@@ -111,7 +128,7 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 | Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
-`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 1.20.1 与 NeoForge 1.20.6 共用渲染常量访问规则，只有 Forge 嵌套 MixinExtras。NeoForge 1.20.6 使用 [1.20.6 映射补丁](https://maven.architectury.dev/dev/architectury/yarn-mappings-patch-neoforge/)，误用 1.21 补丁会出现 renderHotbar 映射冲突。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
 
 ### 隔离客户端回归
 
@@ -214,7 +231,7 @@ python tools/halo.py verify --native build/native.json --candidate <候选目录
 | 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11（已接入） | — | `RenderLayer.of` 改用 `RenderSetup`；`FogRenderer.applyFog` 少了布尔参数，转换后的方块视距从局部变量槽 9 改为 8 |
 
-Forge / NeoForge 先复用现有 Yarn 适配器，单独评估加载器事件、映射补丁及验证方式，不复制核心代码。
+Forge / NeoForge 优先复用相同 MC 的渲染适配器，单独评估加载器事件、映射补丁及验证方式，不复制核心代码。参见 [Forge 下一批评估](forge-matrix.md)。
 
 
 ## 核对访问声明

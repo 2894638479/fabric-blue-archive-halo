@@ -55,6 +55,15 @@ public final class HaloPixels {
     }
 
     public static boolean checkLegacyScene(BufferedImage image, boolean sodium) {
+        return checkScene(image, sodium, true);
+    }
+
+    /** Only for a clean loader preflight. Not evidence that Halo renders. */
+    public static boolean checkVanillaFixture(BufferedImage image) {
+        return checkScene(image, false, false);
+    }
+
+    private static boolean checkScene(BufferedImage image, boolean sodium, boolean rings) {
         int base = 0, beam = 0, left = 0, right = 0;
         int ironLeft = 0, ironRight = 0;
         for (int y = 20; y < 416; y++) {
@@ -83,7 +92,7 @@ public final class HaloPixels {
         System.out.printf("HALOPROBE SCENE PIXELS base=%d beam=%d inner=%d/%d%n", base, beam, left, right);
         if (sodium) System.out.printf("HALOPROBE IRON shoulders=%d/%d%n", ironLeft, ironRight);
         boolean platform = base >= 350 || (sodium && base >= 150 && ironLeft >= 150 && ironRight >= 150);
-        return platform && beam >= 300 && left >= 500 && right >= 500;
+        return platform && beam >= 300 && (!rings || (left >= 500 && right >= 500));
     }
 
     // Bloom can lift the outer ring's green channel above 140. Only accept that

@@ -47,13 +47,6 @@ def plan(args, targets):
         names = list(native)
     else:
         names = halo.selected_names(args, targets, default="fabric-26.2")
-    unsupported = [n for n in names if targets[n]["family"] == "neoforge-modern"]
-    if unsupported:
-        message = "No Java 25 NeoForge probe: " + ", ".join(unsupported)
-        if args.targets or args.candidate or set(args.graphics_for).intersection(unsupported):
-            raise ValueError(message)
-        print("SKIP:", message)
-        names = [n for n in names if n not in unsupported]
     missing = [n for n in names if targets[n]["family"] in halo.FML and n not in native]
     if missing:
         message = "Fabric client probe cannot test " + ", ".join(missing) + "; supply --native or use tools/fml_smoke.py"

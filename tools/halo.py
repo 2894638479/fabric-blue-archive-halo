@@ -52,6 +52,8 @@ def check_sources(src, target):
     roots.append(loader)
     if fml:
         if not modern:
+            if target.get("renderHook") == "entity-120":
+                required.append(src / "loaders/fml/phase.accesswidener")
             roots.append(src / "loaders/fml")
             required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
         if target["loader"] == "neoforge":
@@ -219,7 +221,7 @@ def check(root):
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
-            profiles = ({"entity", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
+            profiles = ({"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
                         if loader == "neoforge" else {"entity-120"})
             if not legacy:
                 mc = target["minecraft"]
@@ -330,6 +332,8 @@ def affected(targets, changed, root=ROOT):
         elif parts[:3] == ["src", "families", "fabric-modern"]:
             owners = [n for n, t in targets.items() if t["family"] in MODERN
                       and (parts[3:5] != ["client", "fabric"] or t["loader"] == "fabric")]
+        elif path == "src/loaders/fml/phase.accesswidener":
+            owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("renderHook") == "entity-120"]
         elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
         elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:

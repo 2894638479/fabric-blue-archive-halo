@@ -45,7 +45,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 ## 2.0 渲染适配边界
 
 `ringGeometry` 先按角度采样颜色，返回给提交回调的写入函数可以稍后执行。不要把采样移到提交后。
-各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 1.x 实装用[原生探针](release.md)而非 Fabric 探针；NeoForge 26.x 仅验证构建和打过补丁的游戏方法：
+各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 1.x 实装用[原生探针](release.md)而非 Fabric 探针；NeoForge 26.x 使用 [Java 25 原生探针](versions.md#java-25-原生环境预检)，预检仅验证空载客户端，不算 Halo 实装：
 
 | 分支 | 顶点提交 |
 | --- | --- |

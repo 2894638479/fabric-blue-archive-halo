@@ -34,9 +34,13 @@ class FmlTests(unittest.TestCase):
             data = tomllib.loads(text)
             with self.subTest(target=name):
                 fml.descriptor(data, t, self.props)
-                self.assertEqual({"entity-120": "47", "entity": "4", "state": "6",
-                                  "pipeline": "7", "pipeline-fog": "9", "queued": "10", "queued-setup": "10",
-                                  "modern": "11"}[t.get("renderHook", "modern")], t["fmlMajor"])
+                # The same render adapter can span multiple FML generations.
+                majors = {"forge-1.20.1": "47", "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
+                          "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
+                          "neoforge-1.21.5": "7"}
+                by_hook = {"pipeline-fog": "9", "queued": "10", "queued-setup": "10", "modern": "11"}
+                expected = majors[name] if name in majors else by_hook[t.get("renderHook", "modern")]
+                self.assertEqual(expected, t["fmlMajor"])
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
@@ -78,6 +82,49 @@ class FmlTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fog setup"):
                 check("26.2")
 
+    def test_installed_java25_profiles_reject_bootstrap_and_mismatches(self):
+        for name, target in self.native.items():
+            if target["family"] != "neoforge-modern":
+                continue
+            mc = target["minecraft"]
+            game = ["--fml.neoForgeVersion", target["loaderVersion"], "--fml.mcVersion", mc,
+                    "--fml.neoFormVersion", "2" if mc == "26.2" else "1"]
+            jvm = ["-Djava.net.preferIPv6Addresses=system", "-DlibraryDirectory=${library_directory}",
+                   "--add-opens", "java.base/java.lang.invoke=ALL-UNNAMED",
+                   "--add-exports", "jdk.naming.dns/com.sun.jndi.dns=java.naming"]
+            profile = dict(id=fml_smoke.profile_id(target), inheritsFrom=mc,
+                           mainClass=fml_smoke.MODERN_MAIN, arguments=dict(game=game, jvm=jvm))
+            opts, actual = fml_smoke.modern_args(profile, target)
+            self.assertEqual(actual, game)
+            self.assertIn("-DlibraryDirectory=fml-libraries", opts)
+            for change in (dict(mainClass=fml_smoke.MAIN), dict(inheritsFrom="1.21.1"),
+                           dict(arguments=dict(game=game + ["--launchTarget", "forgeclient"], jvm=jvm)),
+                           dict(arguments=dict(game=game, jvm=jvm + ["-p", "other"]))):
+                with self.subTest(name=name, change=change), self.assertRaises(ValueError):
+                    fml_smoke.modern_args({**profile, **change}, target)
+
+    def test_preflight_is_not_halo_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            log = ("HALO ISOLATED Xvfb :142\nOpenAL initialized on device No Output\nHALOTEST CURSOR suppressed\n"
+                   "FMLPROBE Java 25 world\nFMLPROBE PREFLIGHT world and cameras ready")
+            (folder / "run.log").write_text(log)
+            for rel in ["mods/halo-probe.jar", "screenshots/beacon.png", "screenshots/player.png"]:
+                p = folder / rel
+                p.parent.mkdir(exist_ok=True)
+                p.touch()
+            fml_smoke.verify_preflight(folder, 0)
+            with self.assertRaises(ValueError):
+                fml_smoke.verify_result(folder, "headless", 0)
+            for line in log.splitlines():
+                (folder / "run.log").write_text(log.replace(line, ""))
+                with self.assertRaises(ValueError):
+                    fml_smoke.verify_preflight(folder, 0)
+            (folder / "run.log").write_text(log)
+            (folder / "mods/extra.jar").touch()
+            with self.assertRaises(ValueError):
+                fml_smoke.verify_preflight(folder, 0)
+
     def test_neo_render_state_uses_the_typed_overload_and_its_own_pass(self):
         t = self.targets["neoforge-1.21.4"]
         self.assertFalse(t["releaseReady"])
@@ -97,6 +144,28 @@ class FmlTests(unittest.TestCase):
             fml.check_render_hooks("state", world.replace(b"renderBlockEntities", b"renderLevel"), player)
         with self.assertRaisesRegex(ValueError, "overload"):
             fml.check_render_hooks("state", world, player.replace(b"LivingEntityRenderState", b"EntityRenderState"))
+
+    def test_neo_1206_has_float_array_colors_but_not_forge_srg_names(self):
+        t = self.native["neoforge-1.20.6"]
+        profile = t["renderHook"]
+        self.assertEqual(profile, "entity-120")
+        self.assertFalse(t["releaseReady"])
+        world = (b"renderLevel Lnet/minecraft/client/renderer/chunk/"
+                 b"SectionRenderDispatcher$CompiledSection;getRenderableBlockEntities()Ljava/util/List;")
+        player = (b"Lnet/minecraft/client/renderer/entity/player/PlayerRenderer; "
+                  b"render(Lnet/minecraft/client/player/AbstractClientPlayer;FF"
+                  b"Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+        rules = ["public net.minecraft.client.renderer.blockentity.BeaconRenderer "
+                 "renderBeaconBeam(Lcom/mojang/blaze3d/vertex/PoseStack;"
+                 "Lnet/minecraft/client/renderer/MultiBufferSource;FJII[F)V"]
+        fml.check_render_hooks(profile, world, player, neo=True)
+        fml.check_beam_rule(profile, rules, neo=True)
+        with self.assertRaisesRegex(ValueError, "world"):
+            fml.check_render_hooks(profile, world, player)
+        with self.assertRaisesRegex(ValueError, "beacon"):
+            fml.check_beam_rule(profile, rules)
+        with self.assertRaisesRegex(ValueError, "beacon"):
+            fml.check_beam_rule("entity", rules, neo=True)
 
     def test_neo_stage_selection_and_registration(self):
         event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
@@ -310,8 +379,8 @@ class FmlTests(unittest.TestCase):
         self.assertEqual({"forge-1.20.1"}, selected("src/loaders/forge/kotlin/Entry.kt"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
         self.assertEqual(yarn, set(self.native) & selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
-        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}),
-                             ("state", {f"neoforge-1.21.{i}" for i in range(4, 9)}),
+        for hook, owners in [("entity", {"neoforge-1.21.1", "neoforge-1.20.6", "forge-1.20.1"}),
+                             ("state", {f"neoforge-1.21.{i}" for i in range(2, 9)}),
                              ("queued", {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
             self.assertEqual(set(self.native) & affected, owners)

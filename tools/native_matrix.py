@@ -32,8 +32,6 @@ def load(path, targets):
     for name, cfg in installs.items():
         if name not in targets or targets[name]["family"] not in halo.FML:
             raise ValueError(f"Unknown or non-native target in --native: {name}")
-        if targets[name]["family"] == "neoforge-modern":
-            raise ValueError(f"{name}: 26.x needs a Java 25 native probe, not the legacy Java 21 driver")
         if not isinstance(cfg, dict) or set(cfg) - {"instance", "bare", "split", "edit", "graphics"}:
             raise ValueError(f"{name}: invalid native profile keys")
     return installs

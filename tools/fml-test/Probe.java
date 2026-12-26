@@ -12,6 +12,7 @@ abstract class Probe {
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private static final Path SHOTS = Path.of("screenshots");
     private final String mode = System.getProperty("halo.mode");
+    private final boolean preflight = "preflight".equals(mode);
     private final boolean shader = "shader".equals(mode);
     private final boolean edit = "edit".equals(mode);
     private final boolean full = edit || "full".equals(mode);
@@ -137,9 +138,15 @@ abstract class Probe {
         switch (step) {
             case WORLD -> {
                 if (!inWorld() || screen() != null) return;
-                checkRegistry();
-                checkCache(!mode.equals("direct"));
-                System.out.println("FMLPROBE initialCache=" + !mode.equals("direct"));
+                if (preflight) {
+                    if (Runtime.version().feature() != 25 || getClass().getResource("/io/github/u2894638479/bahalo/HaloMod.class") != null)
+                        throw new AssertionError("Expected Java 25 without Halo");
+                    System.out.println("FMLPROBE Java 25 world");
+                } else {
+                    checkRegistry();
+                    checkCache(!mode.equals("direct"));
+                    System.out.println("FMLPROBE initialCache=" + !mode.equals("direct"));
+                }
                 command("gamemode creative @s");
                 command("time set noon");
                 command("weather clear");
@@ -148,7 +155,10 @@ abstract class Probe {
                 command("fill -1 195 -1 1 195 1 iron_block");
                 command("setblock 0 196 0 beacon");
                 command("setblock 0 197 0 cyan_stained_glass");
-                delay = 180; step = Step.BEACON;
+                // 26.x no longer reads the old sendCommandFeedback rule from level.dat.
+                // Wait for command feedback to fade so it cannot cover the iron platform.
+                delay = Runtime.version().feature() == 25 ? 240 : 180;
+                step = Step.BEACON;
             }
             case BEACON -> {
                 scene("beacon.png");
@@ -163,6 +173,25 @@ abstract class Probe {
                 delay = 15; step = Step.MENU;
             }
             case MENU -> {
+                if (preflight) {
+                    // Check the actual vanilla beam, not Halo's ring criteria. Never emit a Halo PASS.
+                    var first = ImageIO.read(SHOTS.resolve("beacon.png").toFile());
+                    var third = ImageIO.read(SHOTS.resolve("player.png").toFile());
+                    if (first.getWidth() != 960 || first.getHeight() != 540
+                            || third.getWidth() != 960 || third.getHeight() != 540)
+                        throw new AssertionError("Unexpected framebuffer");
+                    if (!HaloPixels.checkVanillaFixture(first))
+                        throw new AssertionError("Incomplete vanilla scene");
+                    int changed = 0;
+                    for (int y = 245; y < 410; y++)
+                        for (int x = 432; x < 528; x++)
+                            if (third.getRGB(x, y) != first.getRGB(x, y)) changed++;
+                    if (changed < 1000) throw new AssertionError("Third-person frame missing");
+                    System.out.println("FMLPROBE PREFLIGHT world and cameras ready");
+                    step = Step.STOP;
+                    stop();
+                    return;
+                }
                 beforeOpen = Files.getLastModifiedTime(CONFIG);
                 originalHud = hudHidden();
                 if (openMenu("blue_archive_halo") != full) throw new AssertionError("Wrong native config extension");

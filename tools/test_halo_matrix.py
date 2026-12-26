@@ -30,8 +30,14 @@ class MatrixTests(unittest.TestCase):
 
     def test_no_legacy_or_fabric_probe_for_java25_neo(self):
         modern = {"neoforge-26.2": dict(family="neoforge-modern", loader="neoforge", minecraft="26.2")}
-        with self.assertRaisesRegex(ValueError, "Java 25"):
+        with self.assertRaisesRegex(ValueError, "Fabric client probe"):
             matrix.plan(options("neoforge-26.2"), modern)
+        cfg = self.root / "modern.json"
+        cfg.write_text(json.dumps({"neoforge-26.2": dict(instance="neo", bare=["bundle.jar"])}))
+        jobs = matrix.plan(options("--native", str(cfg)), modern)
+        self.assertEqual(["headless", "direct"], [c.mode for c in jobs["neoforge-26.2"]])
+        with self.assertRaisesRegex(ValueError, "isolated"):
+            matrix.plan(options("--native", str(cfg), "--runtime", "windows"), modern)
         with redirect_stdout(io.StringIO()):
             self.assertEqual(set(matrix.plan(options("--all"), {**self.targets, **modern})), set(self.targets))
 
@@ -226,14 +232,17 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/fabric/kotlin/X.kt"])), fabric)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/modern/kotlin/X.kt"])), neo)
         self.assertEqual(set(affected(targets, ["builds/neoforge-modern/build.gradle"])), neo)
+        enum = {"neoforge-1.20.6"} | {f"neoforge-1.21.{i}" for i in range(1, 6)}
         typed = {f"neoforge-1.21.{i}" for i in (6, 7, 8)}
         queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/typed/kotlin/X.kt"])), typed)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/enum/kotlin/X.kt"])),
-                         {"neoforge-1.21.1", "neoforge-1.21.4", "neoforge-1.21.5"})
+                         enum)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/queued/kotlin/X.kt"])), queued)
         self.assertEqual(set(affected(targets, ["src/loaders/fml/buffered/kotlin/X.kt"])),
-                         typed | {"forge-1.20.1", "neoforge-1.21.1", "neoforge-1.21.4", "neoforge-1.21.5"})
+                         typed | enum | {"forge-1.20.1"})
+        self.assertEqual(set(affected(targets, ["src/loaders/fml/phase.accesswidener"])),
+                         {"forge-1.20.1", "neoforge-1.20.6"})
         pipeline = "src/families/fabric-legacy/hooks/pipeline/"
         shared = set(affected(targets, [pipeline + "kotlin/X.kt"]))
         fabric = set(affected(targets, [pipeline + "fabric/kotlin/X.kt"]))

@@ -31,7 +31,7 @@ def world_version(client, mc):
     return version
 
 
-def create_world(folder, data_version):
+def create_world(folder, data_version, *, version_name=None):
     """Minimal level.dat for Quick Play. No player saves, accounts or GUI automation."""
     def utf(value):
         data = value.encode()
@@ -63,8 +63,18 @@ def create_world(folder, data_version):
     data = (number("DataVersion", data_version) + number("version", 19133) + text("LevelName", "HaloTest")
             + number("GameType", 1) + flag("allowCommands", 1) + flag("initialized", 1)
             + number("SpawnX", 0) + number("SpawnY", 211) + number("SpawnZ", 25)
-            + obj("GameRules", text("sendCommandFeedback", "false")) + obj("DragonFight", b"")
-            + obj("WorldGenSettings", settings + obj("dimensions", dims)))
+            + obj("GameRules", text("sendCommandFeedback", "false")) + obj("DragonFight", b""))
+    world_gen = settings + obj("dimensions", dims)
+    if version_name:
+        storage = world / "data/minecraft"
+        storage.mkdir(parents=True)
+        payload = number("DataVersion", data_version) + obj("data", world_gen)
+        (storage / "world_gen_settings.dat").write_bytes(gzip.compress(obj("", payload)))
+        # 26.x checks Version.Id separately for file migrations before Quick Play.
+        data += obj("Version", number("Id", data_version) + text("Name", version_name)
+                    + text("Series", "main") + flag("Snapshot", 0))
+    else:
+        data += obj("WorldGenSettings", world_gen)
     (world / "level.dat").write_bytes(gzip.compress(obj("", obj("Data", data))))
 
 

@@ -74,7 +74,7 @@ def check_classes(jar, neo):
 QUEUED = {"queued", "queued-setup"}
 
 
-def check_render_hooks(profile, world, player):
+def check_render_hooks(profile, world, player, *, neo=False):
     # These are the remapped @Mixin owners and @Inject target strings. 1.21.2+
     # split block-entity rendering and have two render overloads; only hook the typed one.
     if profile in QUEUED:
@@ -83,6 +83,8 @@ def check_render_hooks(profile, world, player):
                   "FLnet/minecraft/client/renderer/state/LevelRenderState;"
                   "Lnet/minecraft/client/renderer/culling/Frustum;)V")
         getter, method = "getRenderableBlockEntities", "submit"
+    elif profile == "entity-120" and neo:
+        render, getter, method = "renderLevel", "getRenderableBlockEntities", "render"
     elif profile == "entity-120":
         render, getter, method = "m_109599_", "m_112773_", "m_7392_"
     elif profile in {"entity", "state", "pipeline", "pipeline-fog"}:
@@ -90,7 +92,7 @@ def check_render_hooks(profile, world, player):
         getter, method = "getRenderableBlockEntities", "render"
     else:
         raise ValueError("unknown FML render profile")
-    chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" else "SectionRenderDispatcher$CompiledSection"
+    chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" and not neo else "SectionRenderDispatcher$CompiledSection"
     if profile in QUEUED or profile == "pipeline-fog":
         chunk = "SectionMesh"
     target = f"Lnet/minecraft/client/renderer/chunk/{chunk};{getter}()Ljava/util/List;"
@@ -217,7 +219,7 @@ def inspect_binary(path, version, target, props):
         # Loom statically remaps these injectors; a class file alone isn't evidence
         # that the strings embedded in its annotations were remapped.
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
-                           jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"))
+                           jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo)
         if neo:
             listener = jar.read(f"{pkg}/Client.class")
             stage = f"{pkg}/BeaconStageKt.class"
@@ -234,15 +236,15 @@ def inspect_binary(path, version, target, props):
         profile = target["renderHook"]
         if profile in QUEUED or profile in {"pipeline", "pipeline-fog"}:
             check_pipeline(profile, jar.read(f"{pkg}/mixin/BackgroundRendererMixin.class"), rules)
-        check_beam_rule(profile, rules)
+        check_beam_rule(profile, rules, neo=neo)
 
 
-def check_beam_rule(profile, rules):
+def check_beam_rule(profile, rules, *, neo=False):
     owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
     if profile in QUEUED:
         beam, output, args = "submitBeaconBeam", "SubmitNodeCollector", "FFIII"
     elif profile == "entity-120":
-        beam, output, args = "m_112176_", "MultiBufferSource", "FJII[F"
+        beam, output, args = "renderBeaconBeam" if neo else "m_112176_", "MultiBufferSource", "FJII[F"
     else:
         beam, output = "renderBeaconBeam", "MultiBufferSource"
         args = "FFJIII" if profile in {"pipeline", "pipeline-fog"} else "FJIII"

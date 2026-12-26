@@ -341,6 +341,30 @@
     "releaseReady": false,
     "levelStage": "enum"
   },
+  "neoforge-1.21.3": {
+    "family": "neoforge-yarn",
+    "minecraft": "1.21.3",
+    "loader": "neoforge",
+    "adapter": "1.21.1",
+    "renderHook": "state",
+    "yarn": "1.21.3+build.2",
+    "loaderVersion": "21.3.100",
+    "fmlMajor": "5",
+    "releaseReady": false,
+    "levelStage": "enum"
+  },
+  "neoforge-1.21.2": {
+    "family": "neoforge-yarn",
+    "minecraft": "1.21.2",
+    "loader": "neoforge",
+    "adapter": "1.21.1",
+    "renderHook": "state",
+    "yarn": "1.21.2+build.1",
+    "loaderVersion": "21.2.1-beta",
+    "fmlMajor": "4",
+    "releaseReady": false,
+    "levelStage": "enum"
+  },
   "neoforge-1.21.1": {
     "family": "neoforge-yarn",
     "minecraft": "1.21.1",
@@ -363,6 +387,18 @@
         "71db27e59394510469006efcf5e0746ea3fb70d5299c9cd55b46d05903a95eba"
       ]
     },
+    "levelStage": "enum"
+  },
+  "neoforge-1.20.6": {
+    "family": "neoforge-yarn",
+    "minecraft": "1.20.6",
+    "loader": "neoforge",
+    "adapter": "1.20.1",
+    "renderHook": "entity-120",
+    "yarn": "1.20.6+build.3",
+    "loaderVersion": "20.6.144",
+    "fmlMajor": "3",
+    "releaseReady": false,
     "levelStage": "enum"
   },
   "forge-1.20.1": {

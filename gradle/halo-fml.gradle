@@ -56,9 +56,9 @@ sourceSets.main {
 }
 
 def rules = new File(adapter, 'main/resources/bahalo.accesswidener')
-if (!neo) {
+if (spec.renderHook == 'entity-120') {
     // Loom needs the complete input during configuration, before any tasks run.
-    def extra = new File(src, 'loaders/forge/phase.accesswidener')
+    def extra = new File(src, 'loaders/fml/phase.accesswidener')
     def combined = rules.getText('UTF-8').trim() + '\n' + extra.getText('UTF-8')
     rules = file(".gradle/halo/${key}/bahalo.accesswidener")
     rules.parentFile.mkdirs()
@@ -83,7 +83,8 @@ dependencies {
         neoForge "net.neoforged:neoforge:${spec.loaderVersion}"
         mappings loom.layered {
             it.mappings("net.fabricmc:yarn:${spec.yarn}:v2")
-            it.mappings('dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6')
+            def patch = spec.minecraft == '1.20.6' ? '1.20.6' : '1.21'
+            it.mappings("dev.architectury:yarn-mappings-patch-neoforge:${patch}+build.6")
         }
     } else {
         forge "net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}"

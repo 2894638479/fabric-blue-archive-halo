@@ -1,0 +1,21 @@
+# Forge 适配顺序
+
+范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**除 1.20.1 外均为评估，不是构建或安装支持声明。** 不自动跟随 latest。
+
+| 优先级 | MC → Forge 调研版本 | 可复用部分 | 必须先验证的部分 |
+| --- | --- | --- | --- |
+| 已发 | 1.20.1 → 47.4.6（项目锁定） | Java 17、entity-120、现有 Forge 入口 | 保持已发布依赖和测试基线，不随其他目标改锁 |
+| 1 | [1.21.1 → 52.1.22](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.1.html) | entity、ARGB 信标、玩家实体，已有同版本 NeoForge 对照 | Forge Java 21 构建、JavaFML 构造器、Mixin 命名空间、事件及生产启动参数 |
+| 2 | [1.20.6 → 50.2.17](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.6.html)；1.20.4 → 49.2.13 | entity-120、RGB 浮点数组、缓冲提交 | 1.20.6 用 Java 21、1.20.4 用 Java 17；逐版确认区块类、矩阵栈和渲染常量，不能套用 1.20.1 SRG 签名 |
+| 3 | 1.21.3 → 53.1.16；1.21.4 → 54.1.22 | state | 锁定玩家状态重载与区块实体过滤入口 |
+| 4 | 1.21.5 → 55.1.18；1.21.6 → 56.0.9*；1.21.7 → 57.0.3*；1.21.8 → 58.1.26 | pipeline、pipeline-fog | 管线注册、雾效签名、SectionMesh 和信标阶段 |
+| 5 | 1.21.9 → 59.0.5*；1.21.10 → 60.1.18；1.21.11 → 61.2.6 | queued、queued-setup | 以 Forge 补丁后的实际提取重载为准，确保缓存只提交一次 |
+| 独立验证 | [26.2 → 65.1.10](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.2.html)；26.1.2 → 64.1.8；26.1.1 → 63.0.2*；26.1 → 62.0.9* | 26.x 共享渲染、官方类名、Java 25 测试世界 | 先验证 Forge 构建工具、加载器入口、补丁和安装器配置；不要把 NeoForge 的 FML 11 启动器当成 Forge 启动器 |
+| 暂不排期 | 1.21.2 | 有共用 state 代码 | 两个官方索引均未列对应 Forge 版本，不借 1.21.1 或 1.21.3 的版本号 |
+
+## 每批的验收条件
+
+1. 从安装器和 Maven 产物核对实际 Java、加载器和映射。先用一版编译，检查最终 jar 中的入口、依赖与注入签名，再扩展同族，不复制渲染代码。
+2. 只给已编译验证的目标登记 `releaseReady: false`。用独立实例和私有显示器校验加载器、信标底座与光柱；该预检不代表 Halo 通过。
+3. 检查 [KotlinMCUI 后端公开版本](https://modrinth.com/mod/kotlinmcui-backend/versions) 对 MC、加载器及运行时的精确覆盖。没有匹配包时不发版，不给 Halo 新增 KFF/KLF 硬依赖来掩盖缺口。
+4. 以原生 Halo 包实测缓存、直绘、双视角、两种 UI 入口、编辑预览和 HUD 恢复；有光影组合的目标另测关闭/开启。候选包仍按[发布流程](release.md)按哈希复验。
