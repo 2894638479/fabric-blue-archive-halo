@@ -39,6 +39,15 @@ def unique(pairs):
     return result
 
 
+def forge_bus(t):
+    return "typed" if int(t["fmlMajor"]) >= 56 else "classic"
+
+
+def requires_phase_rules(t):
+    return (t["family"] in FML_YARN and (t.get("renderHook") == "entity-120"
+            or (t["loader"] == "forge" and t.get("renderHook") in {"entity", "state"})))
+
+
 def check_sources(src, target):
     fml = target["family"] in FML
     modern = target["family"] in MODERN
@@ -53,14 +62,17 @@ def check_sources(src, target):
     roots.append(loader)
     if fml:
         if not modern:
-            if target.get("renderHook") == "entity-120" or target["loader"] == "forge":
+            if requires_phase_rules(target):
                 required.append(src / "loaders/fml/phase.accesswidener")
             roots.append(src / "loaders/fml")
             required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
         if target["loader"] == "neoforge":
             stages = ("modern",) if modern else ("enum", "typed", "queued")
         else:
-            stages = ("pass",) if target.get("renderHook") == "state" else ("event",)
+            bus = loader / "bus" / forge_bus(target)
+            roots.append(bus)
+            required.append(bus / "kotlin" / PACKAGE / "ForgeEvents.kt")
+            stages = ("event",) if target.get("renderHook") in {"entity", "entity-120"} else ("pass",)
         if target.get("levelStage") not in stages:
             raise ValueError(f"missing or unknown {target['loader']} levelStage")
         stage = loader / "stages" / target["levelStage"]
@@ -150,7 +162,7 @@ def check_sources(src, target):
             if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
                 continue
             relative = path.relative_to(root).as_posix()
-            if (relative.startswith("fabric/") or (root == loader and relative.startswith("stages/"))
+            if (relative.startswith("fabric/") or (root == loader and relative.startswith(("stages/", "bus/")))
                     or (root == src / "loaders/fml" and relative.startswith("buffered/"))):
                 continue  # only selected loader-specific roots are compiled
             if relative in owners:
@@ -227,7 +239,9 @@ def check(root):
         if family == "forge-yarn":
             runtime = {"1.20.1": ("47", None), "1.20.4": ("49", "srg"),
                        "1.20.6": ("50", "official"), "1.21.1": ("52", "official"),
-                       "1.21.3": ("53", "official"), "1.21.4": ("54", "official")}
+                       "1.21.3": ("53", "official"), "1.21.4": ("54", "official"),
+                       "1.21.5": ("55", "official"), "1.21.6": ("56", "official"),
+                       "1.21.7": ("57", "official"), "1.21.8": ("58", "official")}
             major, naming = runtime.get(target["minecraft"], (None, None))
             if (not major or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
                     or not re.fullmatch(major + r"\.\d+\.\d+", str(target.get("loaderVersion")))
@@ -239,7 +253,7 @@ def check(root):
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             profiles = ({"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
-                        if loader == "neoforge" else {"entity-120", "entity", "state"})
+                        if loader == "neoforge" else {"entity-120", "entity", "state", "pipeline", "pipeline-fog"})
             if not legacy:
                 mc = target["minecraft"]
                 prefix = mc + (".0" if mc.count(".") == 1 else "")
@@ -350,10 +364,11 @@ def affected(targets, changed, root=ROOT):
             owners = [n for n, t in targets.items() if t["family"] in MODERN
                       and (parts[3:5] != ["client", "fabric"] or t["loader"] == "fabric")]
         elif path == "src/loaders/fml/phase.accesswidener":
-            owners = [n for n, t in targets.items() if t["family"] == "forge-yarn"
-                      or (t["family"] in FML_YARN and t.get("renderHook") == "entity-120")]
+            owners = [n for n, t in targets.items() if requires_phase_rules(t)]
         elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
+        elif parts[:4] == ["src", "loaders", "forge", "bus"] and len(parts) > 4:
+            owners = [n for n, t in targets.items() if t["loader"] == "forge" and forge_bus(t) == parts[4]]
         elif (parts[:2] == ["src", "loaders"] and len(parts) > 4
               and parts[2] in {"forge", "neoforge"} and parts[3] == "stages"):
             owners = [n for n, t in targets.items() if t["loader"] == parts[2] and t.get("levelStage") == parts[4]]
@@ -419,7 +434,7 @@ def central_rate_limit(output):
     """Only Gradle configuration-time downloads from the canonical Central repository."""
     return (b"> Task " not in output and b"Execution failed for task" not in output
             and b"A problem occurred configuring root project " in output
-            and re.search(rb"(?m)^\s*> Could not resolve all (?:files|artifacts) for configuration ", output)
+            and re.search(rb"(?m)^\s*> Could not resolve all (?:files|artifacts|dependencies) for configuration ", output)
             is not None
             and re.search(rb"(?m)^\s*> Could not (?:GET|HEAD) 'https://repo\.maven\.apache\.org/maven2/[^'\r\n]+'"
                           rb"\. Received status code 429 from server:", output) is not None)

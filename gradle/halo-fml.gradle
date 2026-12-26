@@ -25,6 +25,15 @@ java {
 tasks.withType(JavaCompile).configureEach { options.release.set(level) }
 
 repositories {
+    // Loom may have added Central already; don't probe it for loader distributions.
+    withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url.host == 'repo.maven.apache.org') {
+            repository.content {
+                excludeModule 'net.neoforged', 'neoforge'
+                excludeModule 'net.minecraftforge', 'forge'
+            }
+        }
+    }
     mavenCentral()
     maven { url = 'https://maven.neoforged.net/releases/' }
     maven { url = 'https://repo.spongepowered.org/maven' }
@@ -41,6 +50,10 @@ def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(s
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
 if (!hooks.contains('queued')) roots.add(new File(src, 'loaders/fml/buffered'))
+if (!neo) {
+    def bus = spec.fmlMajor.toInteger() >= 56 ? 'typed' : 'classic'
+    roots.add(new File(src, "loaders/forge/bus/${bus}"))
+}
 def stages = neo ? ['enum', 'typed', 'queued'] : ['event', 'pass']
 if (!(spec.levelStage in stages) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
     throw new GradleException("Unknown or mismatched render stage for ${key}")
@@ -55,7 +68,7 @@ sourceSets.main {
 }
 
 def rules = new File(adapter, 'main/resources/bahalo.accesswidener')
-if (spec.renderHook == 'entity-120' || loader == 'forge') {
+if (spec.renderHook == 'entity-120' || (!neo && hooks.contains('phase'))) {
     // Loom needs the complete input during configuration, before any tasks run.
     def extra = new File(src, 'loaders/fml/phase.accesswidener')
     def combined = rules.getText('UTF-8').trim() + '\n' + extra.getText('UTF-8')

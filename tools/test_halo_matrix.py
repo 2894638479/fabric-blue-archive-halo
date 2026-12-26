@@ -235,6 +235,7 @@ class MatrixTests(unittest.TestCase):
         forge = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1",
                  "forge-1.21.3", "forge-1.21.4"}
         enum = {"neoforge-1.20.6"} | {f"neoforge-1.21.{i}" for i in range(1, 6)}
+        forge_pipeline = {f"forge-1.21.{i}" for i in range(5, 9)}
         typed = {f"neoforge-1.21.{i}" for i in (6, 7, 8)}
         queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/typed/kotlin/X.kt"])), typed)
@@ -242,20 +243,21 @@ class MatrixTests(unittest.TestCase):
                          enum)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/queued/kotlin/X.kt"])), queued)
         self.assertEqual(set(affected(targets, ["src/loaders/fml/buffered/kotlin/X.kt"])),
-                         typed | enum | forge)
+                         typed | enum | forge | forge_pipeline)
         self.assertEqual(set(affected(targets, ["src/loaders/fml/phase.accesswidener"])),
                          forge | {"neoforge-1.20.6"})
         pipeline = "src/families/fabric-legacy/hooks/pipeline/"
         shared = set(affected(targets, [pipeline + "kotlin/X.kt"]))
         fabric = set(affected(targets, [pipeline + "fabric/kotlin/X.kt"]))
         self.assertIn("fabric-1.21.5", fabric)
-        self.assertEqual(shared - fabric, typed | queued | {"neoforge-1.21.5"})
+        self.assertEqual(shared - fabric, forge_pipeline | typed | queued | {"neoforge-1.21.5"})
         queued_hook = "src/families/fabric-legacy/hooks/queued/"
         fabric_queued = {"fabric-1.21.9", "fabric-1.21.10", "fabric-1.21.11"}
         self.assertEqual(set(affected(targets, [queued_hook + "java/X.java"])), fabric_queued | queued)
         self.assertEqual(set(affected(targets, [queued_hook + "fabric/kotlin/X.kt"])), fabric_queued)
         self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/fog-1217/java/X.java"])),
-                         {f"{loader}-1.21.{i}" for loader in ("fabric", "neoforge") for i in range(6, 11)})
+                         {f"{loader}-1.21.{i}" for loader in ("fabric", "neoforge") for i in range(6, 11)}
+                         | {f"forge-1.21.{i}" for i in range(6, 9)})
         self.assertEqual(affected(targets, ["docs/release.md", "readme.md"]), [])
         for path in ["src/common/a.kt", "gradle/targets.json", "src/adapters/deleted/kotlin/x.kt"]:
             self.assertEqual(affected(targets, [path]), list(targets))

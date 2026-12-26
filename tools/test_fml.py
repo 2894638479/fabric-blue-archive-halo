@@ -38,6 +38,7 @@ class FmlTests(unittest.TestCase):
                 # The same render adapter can span multiple FML generations.
                 majors = {"forge-1.20.1": "47", "forge-1.20.4": "49", "forge-1.20.6": "50",
                           "forge-1.21.1": "52", "forge-1.21.3": "53", "forge-1.21.4": "54",
+                          "forge-1.21.5": "55", "forge-1.21.6": "56", "forge-1.21.7": "57", "forge-1.21.8": "58",
                           "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
                           "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
                           "neoforge-1.21.5": "7"}
@@ -90,8 +91,11 @@ class FmlTests(unittest.TestCase):
         self.assertEqual(deferred, {"forge-1.20.4"})
 
     def test_forgebootstrap_checks_version_and_both_installed_jars(self):
-        for mc, major in [("1.20.4", 17), ("1.20.6", 21), ("1.21.1", 21), ("1.21.3", 21), ("1.21.4", 21)]:
-            t = self.native["forge-" + mc]
+        for t in self.native.values():
+            if not t.get("forgeBootstrap"):
+                continue
+            mc = t["minecraft"]
+            major = 17 if mc == "1.20.4" else 21
             v = t["loaderVersion"]
             self.assertFalse(t["releaseReady"])
             self.assertEqual(t["forgeBootstrap"], "srg" if major == 17 else "official")
@@ -173,6 +177,43 @@ class FmlTests(unittest.TestCase):
                 halo.check_sources(halo.ROOT / "src", dict(t, levelStage="event"))
         with self.assertRaises(ValueError):
             fml_smoke.pass_payload(self.native["forge-1.21.1"])
+
+    def test_forge_bus_generation_and_non_cancelling_join(self):
+        common = (b"EntityRenderersEvent$RegisterRenderers registerBlockEntityRenderer "
+                  b"EntityJoinLevelEvent ClientPlayerNetworkEvent$LoggingOut")
+        legacy = b"getModEventBus IEventBus TickEvent$Phase"
+        new = b"getModBusGroup ClientTickEvent$Post bus/CancellableEventBus"
+        for bus, yes, no in [("classic", legacy, new), ("typed", new, legacy)]:
+            fml.check_forge_events(bus, common + yes)
+            for bad in (common + no, common + yes + no, common + yes + b"java/util/function/Predicate", yes):
+                with self.assertRaisesRegex(ValueError, "event bus"):
+                    fml.check_forge_events(bus, bad)
+
+    def test_forge_pipeline_checks_the_mesh_beam_and_fog_abis(self):
+        from forge_client import PASS_ARGS, STATE, STATE_FOG, POSE, BUFFER, FOG, CAMERA, PIPELINE
+
+        def method(name, signature):
+            return f"  public void {name}();\n    descriptor: {signature}\n"
+
+        for mc in ("1.21.5", "1.21.6", "1.21.7", "1.21.8"):
+            t = self.native["forge-" + mc]
+            old = mc == "1.21.5"
+            mesh = "SectionRenderDispatcher$CompiledSection" if old else "SectionMesh"
+            fog = STATE_FOG if old else "(" + CAMERA + "IZ" + FOG
+            self.assertEqual(halo.forge_bus(t), "classic" if old else "typed")
+            self.assertEqual(fml_smoke.official_view(t), "legacy" if old else "scaled")
+            text = ("// Method renderEntities:()V\n// Method renderBlockEntities:(" + PASS_ARGS + ")Z\n\n"
+                    + method("renderBlockEntities", "(" + PASS_ARGS + ")Z")
+                    + "net/minecraft/client/renderer/chunk/" + mesh + ".getRenderableBlockEntities:()Ljava/util/List;\n\n"
+                    + method("render", "(" + STATE + POSE + BUFFER + "I)V")
+                    + method("renderBeaconBeam", "(" + POSE + BUFFER + "FFJIII)V")
+                    + method("setupFog", fog)
+                    + method("register", "(" + PIPELINE + ")" + PIPELINE)
+                    + "RenderPipeline$Snippet DEBUG_FILLED_SNIPPET;")
+            forge_client.validate(text, t)
+            for token in (mesh, "FFJIII", "DEBUG_FILLED_SNIPPET", "register", fog):
+                with self.subTest(mc=mc, token=token), self.assertRaises(ValueError):
+                    forge_client.validate(text.replace(token, "changed"), t)
 
     def test_forge_pass_requires_a_boolean_return_callback(self):
         body = ("Lnet/minecraft/client/renderer/LevelRenderer; renderBlockEntities HEAD ("
@@ -488,8 +529,11 @@ class FmlTests(unittest.TestCase):
         yarn = {n for n, t in self.native.items() if t["family"] in halo.FML_YARN}
         self.assertEqual(yarn, selected("src/loaders/fml/kotlin/common.kt"))
         events = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
-        passes = {"forge-1.21.3", "forge-1.21.4"}
+        passes = {f"forge-1.21.{i}" for i in range(3, 9)}
         self.assertEqual(events | passes, selected("src/loaders/forge/kotlin/Entry.kt"))
+        newer = {f"forge-1.21.{i}" for i in (6, 7, 8)}
+        self.assertEqual(newer, selected("src/loaders/forge/bus/typed/kotlin/ForgeEvents.kt"))
+        self.assertEqual((events | passes) - newer, selected("src/loaders/forge/bus/classic/kotlin/ForgeEvents.kt"))
         self.assertEqual(events, selected("src/loaders/forge/stages/event/kotlin/BeaconStage.kt"))
         self.assertEqual(passes, selected("src/loaders/forge/stages/pass/java/BeaconPassMixin.java"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))

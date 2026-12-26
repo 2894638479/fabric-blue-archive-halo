@@ -79,6 +79,7 @@ class PluginResolutionTests(unittest.TestCase):
                 self.assertFalse(halo.central_rate_limit(bad))
                 self.run_build(bad)
         self.run_build(fabric, b"")
+        self.run_build(RATE_LIMIT.replace(b"artifacts", b"dependencies"), b"")
         self.run_build(RATE_LIMIT, RATE_LIMIT)
         self.run_build(FAILURE, RATE_LIMIT)
         self.run_build(RATE_LIMIT, b"compilation failed")

@@ -1,43 +1,31 @@
 package io.github.u2894638479.bahalo
 
-import io.github.u2894638479.bahalo.config.Config
-import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
-import net.minecraft.block.entity.BlockEntityType
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent
-import net.minecraftforge.client.event.EntityRenderersEvent
-import net.minecraftforge.event.entity.EntityJoinLevelEvent
 import net.minecraftforge.fml.ModList
 import net.minecraftforge.fml.common.Mod
 import net.minecraftforge.fml.loading.FMLEnvironment
 import net.minecraftforge.fml.loading.FMLPaths
 import net.minecraftforge.api.distmarker.Dist
 import net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory
-import net.minecraftforge.common.MinecraftForge.EVENT_BUS
-import net.minecraftforge.event.TickEvent
-import net.minecraftforge.eventbus.api.IEventBus
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext
+
+// Only the pipeline adapters use this. No shader API or mandatory dependency.
+internal fun irisInstalled() = ModList.get().let { it.isLoaded("iris") || it.isLoaded("oculus") }
 
 internal val haloConfigDir get() = FMLPaths.CONFIGDIR.get()
 
 @Mod("blue_archive_halo")
 class HaloMod(context: FMLJavaModLoadingContext) {
     init {
-        if (FMLEnvironment.dist == Dist.CLIENT) Client.register(context.modEventBus)
+        if (FMLEnvironment.dist == Dist.CLIENT) Client.register(context)
     }
 }
 
 private object Client {
-    fun register(modBus: IEventBus) {
-        modBus.addListener { event: EntityRenderersEvent.RegisterRenderers ->
-            event.registerBlockEntityRenderer(BlockEntityType.BEACON, ::BeaconHaloRenderer)
-        }
-        EVENT_BUS.addListener { event: EntityJoinLevelEvent -> encounter(event.entity) }
-        EVENT_BUS.addListener { _: ClientPlayerNetworkEvent.LoggingOut -> Config.instance.roster.disconnect() }
+    fun register(context: FMLJavaModLoadingContext) {
         registerBeaconStage()
         // KotlinMCUI may install its host after mod construction. Headless has no screen.
         var registered = false
-        EVENT_BUS.addListener { event: TickEvent.ClientTickEvent ->
-            if (event.phase != TickEvent.Phase.END) return@addListener
+        registerForgeEvents(context) {
             endClientTick()
             if (!registered && GuiEntry.canCreateScreen) {
                 val container = ModList.get().getModContainerById("blue_archive_halo").orElseThrow()

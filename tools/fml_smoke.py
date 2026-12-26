@@ -181,6 +181,14 @@ def defer_world(target):
     return target["loader"] == "forge" and target["minecraft"] == "1.20.4"
 
 
+def official_view(target):
+    if target["adapter"] == "26.2":
+        return "gui"
+    if target.get("renderHook") in {"pipeline-fog", "queued", "queued-setup"} or target["adapter"] == "26.1":
+        return "scaled"
+    return "legacy"
+
+
 def compile_probe(folder, target, cp, payload=None):
     """Private test mod, compiled against installed SRG/Mojang names without Halo or any Kotlin jar."""
     official = target["loader"] == "neoforge" or target.get("forgeBootstrap") == "official"
@@ -196,13 +204,15 @@ def compile_probe(folder, target, cp, payload=None):
     driver = PROBE / target["loader"]
     view = driver / "View.java"
     extra = []
+    if target["loader"] == "forge":
+        extra.append(driver / halo.forge_bus(target) / "Ticks.java")
     if payload:
         extra.extend([driver / "pass/FrameMixin.java", driver / "pass/BufferedBeaconsKt.java"])
     if defer_world(target):
         extra.append(driver / "StartFromTitle.java")
     if official:
         extra.append(PROBE / "official/OfficialProbe.java")
-        view = driver / target["adapter"] / "View.java" if modern else PROBE / "official/legacy/View.java"
+        view = PROBE / "official" / official_view(target) / "View.java"
     cmd = ["javac", "--release", str(release), "-proc:none", "-encoding", "UTF-8",
            "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver / "Driver.java", view, *extra,
            PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java"]

@@ -8,6 +8,8 @@ apply from: file('../halo-architectury.gradle')
 loomRepositories(repositories)
 def common = new Properties()
 file('../../gradle.properties').withInputStream { common.load(it) }
+def legacy = new Properties()
+file('../../builds/fabric-legacy/gradle.properties').withInputStream { legacy.load(it) }
 
 // Separate configurations avoid version conflict resolution evicting the older
 // Kotlin metadata/stdlib. Resolve Loom as data, never apply it or load a game.
@@ -17,6 +19,8 @@ def coordinates = [
     "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",
     "org.jetbrains.kotlin:kotlin-stdlib:${common.fabric_kotlin_version.split('kotlin[.]').last()}",
     "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}",
+    "fabric-loom:fabric-loom.gradle.plugin:${legacy.loom_version}",
+    "net.fabricmc.fabric-loom:net.fabricmc.fabric-loom.gradle.plugin:${common.loom_version}",
     "dev.architectury:architectury-loom:${architecturyLoomVersion}"
 ]
 def warmup = coordinates.collect { coordinate ->

@@ -115,6 +115,17 @@ def check_render_hooks(profile, world, player, *, neo=False, forge=None):
         raise ValueError("wrong FML player mixin overload")
 
 
+def check_forge_events(bus, body):
+    common = (b"EntityRenderersEvent$RegisterRenderers", b"registerBlockEntityRenderer",
+              b"EntityJoinLevelEvent", b"ClientPlayerNetworkEvent$LoggingOut")
+    classic = (b"getModEventBus", b"IEventBus", b"TickEvent$Phase")
+    typed = (b"getModBusGroup", b"ClientTickEvent$Post", b"bus/CancellableEventBus")
+    expected, other = (typed, classic) if bus == "typed" else (classic, typed)
+    if (bus not in {"classic", "typed"} or not all(token in body for token in common + expected)
+            or any(token in body for token in other + (b"java/util/function/Predicate",))):
+        raise ValueError("wrong Forge event bus registration")
+
+
 def check_forge_stage(bootstrap, client):
     # Forge 49 exposes the current stack. 50/52 pass the view rotation instead.
     pose = b"Lcom/mojang/blaze3d/vertex/PoseStack;"
@@ -269,6 +280,11 @@ def inspect_binary(path, version, target, props):
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
                            jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo, forge=bootstrap)
         listener = jar.read(f"{pkg}/Client.class")
+        events = f"{pkg}/ForgeEventsKt.class"
+        if not neo and (bootstrap or events in files or b"registerForgeEvents" in listener):
+            if events not in files or b"registerForgeEvents" not in listener:
+                raise ValueError("incomplete Forge events")
+            check_forge_events(halo.forge_bus(target), jar.read(events))
         stage = f"{pkg}/BeaconStageKt.class"
         # alpha.20 registered both loaders' event listeners directly in Client.
         if stage in files or b"registerBeaconStage" in listener or bootstrap:
