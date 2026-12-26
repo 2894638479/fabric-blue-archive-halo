@@ -1,0 +1,17 @@
+// Resolve the two declared Kotlin plugins from their implementation modules.
+// Don't ask Minecraft repositories for Kotlin markers or Kotlin transitive dependencies.
+def kotlinPlugins = [
+    'org.jetbrains.kotlin.jvm': 'kotlin-gradle-plugin',
+    'org.jetbrains.kotlin.plugin.serialization': 'kotlin-serialization'
+]
+pluginManagement.resolutionStrategy.eachPlugin { details ->
+    def module = kotlinPlugins[details.requested.id.id]
+    if (module && details.requested.version) {
+        details.useModule("org.jetbrains.kotlin:${module}:${details.requested.version}")
+    }
+}
+pluginManagement.repositories.withType(MavenArtifactRepository).configureEach { repo ->
+    if (repo.url.host in ['maven.fabricmc.net', 'maven.minecraftforge.net']) {
+        repo.content { excludeGroupByRegex 'org[.]jetbrains[.]kotlin([.].*)?' }
+    }
+}

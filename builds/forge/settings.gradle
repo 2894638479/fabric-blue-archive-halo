@@ -9,3 +9,5 @@ pluginManagement {
     }
 }
 rootProject.name = 'halo-forge'
+
+apply from: file('../../gradle/halo-kotlin-plugins.gradle')

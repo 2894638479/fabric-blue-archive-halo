@@ -4,6 +4,8 @@
 
 ## 怎么构建
 
+四个构建工程共用 [Kotlin 插件解析规则](../gradle/halo-kotlin-plugins.gradle)，按声明的插件版本直接解析 Kotlin JVM 和 Serialization 实现模块，不从 Minecraft 仓库查找 Kotlin。仅 GitHub Actions 的在线 `build` 遇到明确的任务执行前 Kotlin 插件解析失败时，保留原始日志并等待 10 秒后重试一次；不会重试编译、测试、上传或发布。
+
 仓库根目录，使用 JDK 25 和 Python 3.12。构建入口只依赖 Python 标准库和仓库内的 Gradle Wrapper；运行完整工具测试还需安装 `tools/requirements-release.txt`。
 
 ```text

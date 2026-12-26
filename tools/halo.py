@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import zipfile
 
 import widener
@@ -325,6 +326,14 @@ def selected_names(args, targets, *, default=None):
     return names
 
 
+def kotlin_plugin_failure(output):
+    """Match the configuration-time plugin resolution diagnostic, never task/test failures."""
+    return (b"> Task " not in output and b"Execution failed for task" not in output
+            and re.search(rb"(?m)^Plugin \[id: 'org\.jetbrains\.kotlin\.(?:jvm|plugin\.serialization)'"
+                          rb", version: '[^']+'[^\r\n]*\] was not found in any of the following sources:", output)
+            is not None and b"could not resolve plugin artifact 'org.jetbrains.kotlin" in output)
+
+
 def gradle(root, name, target, task, offline=False):
     java_home = os.environ.get("JAVA_HOME")
     java = str(Path(java_home) / "bin/java") if java_home else "java"
@@ -335,12 +344,18 @@ def gradle(root, name, target, task, offline=False):
         cmd.extend(["-Pkotlin.compiler.execution.strategy=in-process", "--max-workers=3"])
     if offline:
         cmd.append("--offline")
-    result = subprocess.run(cmd, cwd=root / BUILDS[target["family"]],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sys.stdout.buffer.write(result.stdout)
-    sys.stdout.buffer.flush()
-    result.check_returncode()
+    retry = task == "build" and not offline and os.environ.get("GITHUB_ACTIONS") == "true"
+    for attempt in range(2):
+        result = subprocess.run(cmd, cwd=root / BUILDS[target["family"]],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        sys.stdout.buffer.write(result.stdout)
+        sys.stdout.buffer.flush()
+        if attempt or not retry or not result.returncode or not kotlin_plugin_failure(result.stdout):
+            result.check_returncode()
+            return
+        print("::warning::Kotlin plugin resolution failed before any tasks; retrying once in 10s", flush=True)
+        time.sleep(10)
 
 
 def build(root, name, target, offline=False):

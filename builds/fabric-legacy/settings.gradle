@@ -9,3 +9,5 @@ pluginManagement {
 	}
 }
 rootProject.name = 'blue-archive-halo-legacy'
+
+apply from: file('../../gradle/halo-kotlin-plugins.gradle')
