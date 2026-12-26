@@ -198,14 +198,18 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(call.args[0].baseline, Path("old") / name)
         self.assertEqual(call.args[0].deps, self.root / name)
 
-    def test_legacy_graphics_requires_both_iris_checks_and_clean_exit(self):
+    def test_legacy_graphics_requires_iris_checks_for_every_shot_and_clean_exit(self):
         shots = self.root / "screenshots"
         shots.mkdir()
         for name in ("0000_beacon", "0001_player"):
             (shots / (name + ".png")).write_bytes(b"image")
         state = "HALOPROBE GRAPHICS 0000_beacon shaders=true\nHALOPROBE GRAPHICS 0001_player shaders=true\n"
-        log = state + "HALOPROBE PASS bare"
         judge = matrix.legacy.judge
+        with self.assertRaisesRegex(ValueError, "0002_backdrop"):
+            judge(self.root, state + "HALOPROBE PASS bare", 0, "bare", "shader", None)
+        state += "HALOPROBE GRAPHICS 0002_backdrop shaders=true\n"
+        (shots / "0002_backdrop.png").write_bytes(b"image")
+        log = state + "HALOPROBE PASS bare"
         self.assertEqual(judge(self.root, log, 0, "bare", "shader", None), "PASS")
         self.assertEqual(judge(self.root, log.replace("true", "false"), 0, "bare", "iris-off", None), "PASS")
         self.assertEqual(judge(self.root, state + "HALOPROBE REVIEW bare", 0, "bare", "shader", None), "REVIEW")

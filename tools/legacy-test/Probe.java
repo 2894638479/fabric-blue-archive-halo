@@ -30,10 +30,11 @@ public final class Probe implements ClientModInitializer {
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private java.nio.file.attribute.FileTime beforeOpen;
     private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
+    private static final class_2338 WALL_POS = new class_2338(8, 212, 17);
     private int ticks, delay, readyTicks;
     private String waitingFor;
     private boolean originalHudHidden, terrainRebuilt;
-    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, STOP }
+    private enum Step { WORLD, BEACON, TURN, PLAYER, WALL, BACKDROP, CONTROL, MENU, PAGE, CLOSE, VERIFY, STOP }
     private Step step = Step.WORLD;
 
     private void shot(class_310 client, String name) throws ReflectiveOperationException {
@@ -160,6 +161,26 @@ public final class Probe implements ClientModInitializer {
             }
             case PLAYER -> {
                 shot(client, "0001_player");
+                delay = 18; step = graphics.equals("shader") ? Step.WALL : Step.MENU;
+            }
+            case WALL -> {
+                // Move the player and camera together after both primary shots. Keep
+                // angle, height and shader unchanged. A wall straddling x=0 could
+                // render only one half with Sodium even after both chunks loaded.
+                client.method_1562().method_45730("setblock 8 210 25 glass");
+                client.method_1562().method_45730("fill 5 209 17 11 214 17 gray_concrete");
+                client.method_1562().method_45730("tp @s 8.5 211 25.5 180 14");
+                delay = 30; step = Step.BACKDROP;
+            }
+            case BACKDROP -> {
+                if (client.field_1687.method_8320(WALL_POS).method_26215()) return;
+                client.field_1705.method_1743().method_1808(false);
+                client.field_1769.method_3279();
+                delay = 40; step = Step.CONTROL;
+            }
+            case CONTROL -> {
+                if (!client.field_1769.method_40050(WALL_POS) || !client.field_1769.method_3281()) return;
+                shot(client, "0002_backdrop");
                 delay = 18; step = Step.MENU;
             }
             case MENU -> {
@@ -202,6 +223,10 @@ public final class Probe implements ClientModInitializer {
                 if (!shader && !HaloPixels.checkLegacyScene(beacon, graphics.equals("iris-off")))
                     throw new AssertionError("Incomplete beacon base, beam or inner ring");
                 boolean visible = HaloPixels.check(beacon, ImageIO.read(SHOTS.resolve("0001_player.png").toFile()), shader);
+                if (shader) {
+                    var control = HaloPixels.count(ImageIO.read(SHOTS.resolve("0002_backdrop.png").toFile()));
+                    System.out.printf("HALOPROBE BACKDROP head=%d/%d%n", control.headLeft(), control.headRight());
+                }
                 if (!visible && !shader) throw new AssertionError("Missing halos");
                 var config = Class.forName(PACKAGE + "config.Config").getField("Companion").get(null);
                 config.getClass().getMethod("save").invoke(config);

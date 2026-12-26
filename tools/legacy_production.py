@@ -138,15 +138,19 @@ def judge(folder, log, code, mode, graphics, baseline):
         raise ValueError("Mod Menu rejected the Halo entrypoint")
     if code or "HALOPROBE FAIL" in log or (not review and f"HALOPROBE PASS {mode}" not in log):
         raise ValueError(f"Game or probe failure (exit {code}), see run.log")
+    shots = ["0000_beacon", "0001_player"]
+    if graphics == "shader":
+        shots.append("0002_backdrop")
     if graphics != "none":
         active = str(graphics == "shader").lower()
-        for name in ("0000_beacon", "0001_player"):
+        for name in shots:
             if f"HALOPROBE GRAPHICS {name} shaders={active}" not in log:
                 raise ValueError(f"Unverified Iris state: {name}")
     if ("load config failed" in log or (baseline and "load cache failed" in log)
             or any(f"Cannot {action} {file}" in log for action in ("read", "save") for file in (CONFIG, BEACONS))):
         raise ValueError("Failed to load or save Halo test data")
-    shots = ["0000_beacon", "0001_player"] + (["ui"] if mode == "full" else [])
+    if mode == "full":
+        shots.append("ui")
     for shot in shots:
         if not (folder / f"screenshots/{shot}.png").stat().st_size:
             raise ValueError(f"Missing screenshot: {shot}")

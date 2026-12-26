@@ -41,6 +41,7 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
         player = sorted(shots.glob("*_player.png")) if shots.is_dir() else []
         status = str(data.get("result", "UNKNOWN")).upper()
         ui = shots / "ui.png"
+        backdrop = shots / "0002_backdrop.png"
         ui_only = data.get("scope") == "ui" and data.get("profile") in ("menu", "full")
         if ((not ui_only and (len(beacon) != 1 or len(player) != 1
                              or not beacon[0].stat().st_size or not player[0].stat().st_size))
@@ -50,6 +51,7 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
         if status not in STATUSES:
             status = "UNKNOWN"
         cases.append({"name": folder.relative_to(root).as_posix(), "data": data, "ui_only": ui_only, "status": status,
+                      "backdrop": backdrop if backdrop.is_file() else None,
                       "beacon": beacon[0] if beacon else None,
                       "player": player[0] if player else None, "ui": ui if ui.is_file() else None})
     return cases
@@ -102,7 +104,10 @@ def render(root: Path, cases: list[dict]) -> str:
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
             reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复或缺少日志，不能判定通过"
         shots = []
-        for title, key in (("信标截图", "beacon"), ("玩家截图", "player"), ("配置页", "ui")):
+        for title, key in (("信标截图", "beacon"), ("玩家截图", "player"),
+                           ("灰色背景对照（不参与判定）", "backdrop"), ("配置页", "ui")):
+            if key == "backdrop" and not case.get(key):
+                continue
             if key != "ui" and case.get("ui_only"):
                 continue
             if key == "ui" and d.get("profile") != "full":
