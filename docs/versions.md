@@ -178,6 +178,22 @@ python tools/fml_smoke.py forge-1.21.11 preflight --check-pass --instance <独�
 
 `preflight` 支持表中除 1.20.1 外的所有 Forge 目标。在 `levelStage=pass` 或 `queued` 的 Forge 预检中可加 `--check-pass`，从已校验的开发 jar 中原样抽出对应 Java 注入类，使用测试计数器替代绘制。每次世界渲染必须触发一次回调，至少观测 16 帧。`queued` 还在 Linux 临时目录内检查最终变换后的 `LevelRenderer`：信标过滤必须在区块实体提取阶段出现恰好一次。只检查方法声明不能证明 MixinExtras 已完成注入。在 60/61 的独立实例中，仅靠安装清单里的 MixinExtras 仍会漏掉过滤，Yarn 版继续通过 JarJar 声明并嵌套，不要求玩家单独安装。两种预检都只装测试探针，不验证光环像素或配置页，不可用于发布。正式验收必须提供当前目标的依赖和 Halo，见下文。
 
+### 批量原生预检（不需要 KotlinMCUI）
+
+用 `preflight` 批量执行上面的原生预检。和 `verify` 一样需要安装 `tools/requirements-release.txt`，仅使用隔离环境。先列出计划，再构建对应版本，最后指定自己信任的安装目录。下面以一个有多个 Forge profile、一个有多个 NeoForge profile 的安装目录为例：
+
+```text
+python tools/halo.py preflight --affected HEAD~1 --plan
+python tools/halo.py build forge-26.2 neoforge-26.2
+python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --offline
+python tools/halo.py preflight --all --plan
+```
+
+- 点名目标、`--affected [基准]` 和 `--all` 三选一。后两者只选支持预检的版本，不会把其他版本算作通过。点名不支持的版本则报错。未提供 `--instance` 的 `--plan` 仅列出需要的 profile，不搜索本机目录。
+- 可重复传 `--instance`。按安装清单路径精确匹配，每个选中目标必须在且只在一个目录中找到，缺失或有歧义时不启动任何客户端。可加 `--linux-root` 和 `--wsl-distro`。
+- 默认尝试该目标可用的最强检查：Forge 49/50/52 仅原版场景；其余还检查每帧回调，按阶段检查区块过滤或纹理读取。此时需要对应的本地开发 jar，缺失或无效会失败，不会自动降级。只想检查原版场景时显式加 `--vanilla`。
+- 逐个启动并记录结果，单项运行失败仍检查其余目标，最终返回非零。报告在 `build/production-test/preflight/batches/<时间>/report.html`，附截图、日志与 `summary.json`。**预检不写入 `status` 或候选验收记录。** 要看实际光环和 UI，使用下一节的实装回归。
+
 ### 隔离客户端回归
 
 先构建对应目标。准备可信的安装器客户端目录（含 `versions/<profile>/<profile>.json` 与完整的 `libraries`）、本机 Loom 客户端和资源缓存、Linux JDK、Xvfb。使用 WSL2 时按需加 `--linux-root` 和 `--wsl-distro`，缓存完整可加 `--offline`。仅在 Linux 私有显示和空音频设备上运行，绝不回退到用户桌面。测试工具只读取已安装的版本与库，不使用启动器账号、存档、选项或 mods。用 `--mod` 逐个指定可信的后端、运行库和可选光影模组。临时测试模组不引入 Kotlin，也不随 Halo 分发。

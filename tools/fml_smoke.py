@@ -349,6 +349,28 @@ def verify_result(folder, mode, code, pack=None):
     return "REVIEW" if review else "PASS"
 
 
+def isolated_options(p):
+    p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
+    p.add_argument("--linux-root", default="/")
+    p.add_argument("--wsl-distro", default="Ubuntu")
+    p.add_argument("--offline", action="store_true")
+
+
+def preflight(folder, args, target):
+    if (args.mode != "preflight" or not preflight_supported(target) or args.mod or args.pack
+            or args.candidate or args.sha or (args.check_pass and not supports_pass_check(target))):
+        raise ValueError("Expected an isolated preflight without Halo, candidate or other mods")
+    print(folder, flush=True)
+    (folder / "mods").mkdir(parents=True)
+    (folder / "config").mkdir()
+    payload = pass_payload(target) if args.check_pass else None
+    code = launch(folder, args, target, None, payload)
+    java = halo_isolated.game_java(target["minecraft"])
+    verify_preflight(folder, code, java, payload)
+    check = "beacon dispatch checked" if payload else "vanilla scene only"
+    print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no Halo rendering or UI")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     targets = halo.check(ROOT)
@@ -358,10 +380,7 @@ def main():
     p.add_argument("mode", choices=[*sorted(fml.MODES), "preflight"])
     p.add_argument("--instance", type=Path, required=True, help="trusted installed client with versions/ and libraries/")
     p.add_argument("--mod", action="append", type=Path, default=[], help="UI bundle or runtime jar (repeatable)")
-    p.add_argument("--cache", type=Path, default=Path.home() / ".gradle/caches")
-    p.add_argument("--linux-root", default="/")
-    p.add_argument("--wsl-distro", default="Ubuntu")
-    p.add_argument("--offline", action="store_true")
+    isolated_options(p)
     p.add_argument("--check-pass", action="store_true",
                    help="preflight only: count calls from the local FML block entity mixin, no rendering")
     p.add_argument("--pack", type=Path, help="shader zip for shader mode only")
@@ -375,15 +394,7 @@ def main():
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
             p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
         folder = WORK / "preflight" / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-" + args.target)
-        print(folder, flush=True)
-        (folder / "mods").mkdir(parents=True)
-        (folder / "config").mkdir()
-        payload = pass_payload(target) if args.check_pass else None
-        code = launch(folder, args, target, None, payload)
-        java = halo_isolated.game_java(target["minecraft"])
-        verify_preflight(folder, code, java, payload)
-        check = "beacon dispatch checked" if payload else "vanilla scene only"
-        print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no Halo rendering or UI")
+        preflight(folder, args, target)
         return
     if not args.mod:
         p.error("Halo tests require explicit native dependencies via --mod")
