@@ -109,7 +109,7 @@ def run(args, targets):
         try:
             smoke.preflight(root / name, options, targets[name])
             row["result"] = "PASS"
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
             row["result"] = "FAIL"
             row["error"] = str(exc)
             print("FAIL", name, exc, flush=True)

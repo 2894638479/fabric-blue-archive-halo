@@ -11,6 +11,7 @@ abstract class View extends Probe {
     void setScreen(Screen screen) { mc().m_91152_(screen); }
     Minecraft mc() { return Minecraft.m_91087_(); }
     boolean inWorld() { return mc().f_91074_ != null && mc().f_91073_ != null; }
+    boolean hasChunk(int x, int z) { return mc().f_91073_.m_7726_().m_5563_(x, z); }
     Object screen() { return mc().f_91080_; }
     boolean hudHidden() { return mc().f_91066_.f_92062_; }
     void command(String text) { mc().m_91403_().m_246623_(text); }

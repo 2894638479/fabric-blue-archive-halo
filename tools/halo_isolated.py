@@ -86,13 +86,18 @@ def game_java(mc):
     return 17 if mc in ("1.20.1", "1.20.4") else 21
 
 
-def launch(folder, args, settings, timeout):
+def launch(folder, args, settings, timeout, *, fml=None):
     mc = args[args.index("--version") + 1]
     major = game_java(mc)
     args = list(args)
     spec = dict(args=args, java=major, timeout=timeout, prefix=settings.linux_root)
     cp = args.index("-cp") + 1
     spec["libraries"] = [linux_path(Path(p).resolve()) for p in args[cp].split(os.pathsep)]
+    if fml:
+        # FML resolves some jars by Maven path. Keep only the manifest in the report;
+        # never retain a second copy of the patched game for each test case.
+        spec["fml"] = {rel: [linux_path(src), hashlib.sha256(src.read_bytes()).hexdigest()]
+                       for rel, src in fml.items()}
     spec["mods"] = hashes(folder)
     assets = args.index("--assetsDir") + 1
     args[assets] = linux_path(Path(args[assets]).resolve())
@@ -141,6 +146,21 @@ exec xvfb-run -a -n 142 -e ./xvfb.log -s "-screen 0 1280x720x24 -nolisten tcp -n
 """
 
 
+def stage_fml(work, libraries):
+    root = (work / "fml-libraries").resolve()
+    for rel, (source, expected) in libraries.items():
+        if (not rel.endswith(".jar") or "\\" in rel or ":" in rel
+                or any(part in ("", ".", "..") for part in rel.split("/"))):
+            raise ValueError(f"Invalid FML library path: {rel}")
+        dest = (root / rel).resolve()
+        if not dest.is_relative_to(root):
+            raise ValueError(f"Invalid FML library path: {rel}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+        if hashlib.sha256(dest.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"FML library hash mismatch: {rel}")
+
+
 def guest_command(spec, work, env):
     jdk = f"usr/lib/jvm/java-{spec['java']}-openjdk-amd64/bin/java"
     java = Path(env["PREFIX"]) / jdk
@@ -178,9 +198,10 @@ def guest(folder):
         raise ValueError("Expected an absolute Linux tools prefix")
     with tempfile.TemporaryDirectory(prefix="halo-", dir="/tmp") as tmp:
         work = Path(tmp)
-        for name in ("mods", "config", "saves", "testresources", "shaderpacks", "fml-libraries"):
+        for name in ("mods", "config", "saves", "testresources", "shaderpacks"):
             if (folder / name).is_dir():
                 shutil.copytree(folder / name, work / name)
+        stage_fml(work, spec.get("fml", {}))
         shutil.copyfile(folder / "options.txt", work / "options.txt")
         if hashes(work) != spec["mods"]:
             raise ValueError("Installed mod hash mismatch")

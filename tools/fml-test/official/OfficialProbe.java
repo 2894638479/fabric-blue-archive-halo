@@ -3,12 +3,28 @@ package test;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 
 /** Shared production names. Only the loader menu and version-specific view change. */
 abstract class OfficialProbe extends Probe {
+    private boolean waitForTitle = Boolean.getBoolean("halo.waitForTitle");
+
+    // Quick Play can race Forge's resource listener registration (including loot modifiers).
+    @Override void openFixtureIfReady() {
+        if (!waitForTitle || !mc().isGameLoadFinished() || !(screen() instanceof TitleScreen)) return;
+        waitForTitle = false;
+        System.out.println("FMLPROBE loading fixture after title");
+        mc().createWorldOpenFlows().openWorld("HaloTest", () -> {
+            System.out.println("FMLPROBE FAIL opening world");
+            stop();
+        });
+    }
+
     Minecraft mc() { return Minecraft.getInstance(); }
     abstract Screen screen();
     boolean inWorld() { return mc().player != null && mc().level != null; }
+    // ClientLevel.hasChunk always returns true; query the actual client cache.
+    boolean hasChunk(int x, int z) { return mc().level.getChunkSource().hasChunk(x, z); }
     void command(String text) { mc().getConnection().sendCommand(text); }
     void thirdPerson() {
         mc().options.setCameraType(CameraType.THIRD_PERSON_BACK);

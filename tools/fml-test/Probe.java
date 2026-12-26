@@ -22,11 +22,13 @@ abstract class Probe {
     private int ticks, delay;
     private boolean originalHud;
     private FileTime beforeOpen;
-    private enum Step { WORLD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
+    private enum Step { WORLD, TERRAIN, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
         CHILD, SPECIAL, APPLY, PREVIEW, BACK, PARENT, REOPEN, CHECK_SAVED, DONE, STOP }
     private Step step = Step.WORLD;
 
+    void openFixtureIfReady() {}
     abstract boolean inWorld();
+    abstract boolean hasChunk(int x, int z);
     abstract Object screen();
     abstract boolean hudHidden();
     abstract void command(String text);
@@ -137,6 +139,7 @@ abstract class Probe {
     private void runStep() throws Exception {
         switch (step) {
             case WORLD -> {
+                openFixtureIfReady();
                 if (!inWorld() || screen() != null) return;
                 if (preflight) {
                     if (getClass().getResource("/io/github/u2894638479/bahalo/HaloMod.class") != null)
@@ -152,6 +155,14 @@ abstract class Probe {
                 command("weather clear");
                 command("tp @s 0.5 211 25.5 180 14");
                 command("setblock 0 210 25 glass");
+                step = Step.TERRAIN;
+            }
+            case TERRAIN -> {
+                // The iron base crosses four chunks. A successful server /fill doesn't
+                // mean that the client has received all four terrain packets yet.
+                if (!inWorld() || !hasChunk(-1, -1) || !hasChunk(-1, 0)
+                        || !hasChunk(0, -1) || !hasChunk(0, 0)) return;
+                System.out.println("FMLPROBE beacon chunks ready");
                 command("fill -1 195 -1 1 195 1 iron_block");
                 command("setblock 0 196 0 beacon");
                 command("setblock 0 197 0 cyan_stained_glass");

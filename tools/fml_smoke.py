@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 from string import Template
@@ -57,22 +58,67 @@ def forge_args(info, target):
     return jvm, game
 
 
+def neo_startup(target):
+    """NeoForge FML 10 changed the launcher before the client jar layout changed."""
+    return target["loader"] == "neoforge" and int(target["fmlMajor"]) >= 10
+
+
+def merged_client(target):
+    return neo_startup(target) and target["minecraft"] != "1.21.9"
+
+
 def modern_args(info, target):
-    """FML 11 uses the startup class, not a bootstrap module path or SRG split client."""
+    """FML 10 and 11 use Client without a bootstrap module path."""
     mc, version = target["minecraft"], target["loaderVersion"]
     if (info.get("id") != profile_id(target) or info.get("inheritsFrom") != mc
-            or info.get("mainClass") != MODERN_MAIN or target["family"] != "neoforge-modern"):
-        raise ValueError("Wrong FML 11 installed client")
+            or info.get("mainClass") != MODERN_MAIN or not neo_startup(target)):
+        raise ValueError("Wrong FML startup client")
     game = info["arguments"]["game"]
-    if (len(game) != 6 or game[:5] != ["--fml.neoForgeVersion", version, "--fml.mcVersion", mc,
-                                      "--fml.neoFormVersion"] or not game[5].isdigit()):
-        raise ValueError("Wrong FML 11 game arguments")
+    mapping = r"[0-9]{8}[.][0-9]{6}" if target["fmlMajor"] == "10" else r"[0-9]+"
+    prefix = ["--fml.neoForgeVersion", version, "--fml.mcVersion", mc, "--fml.neoFormVersion"]
+    if (not isinstance(game, list) or len(game) != 6 or game[:5] != prefix
+            or not isinstance(game[5], str) or not re.fullmatch(mapping, game[5])):
+        raise ValueError("Wrong FML startup game arguments")
     jvm = info["arguments"]["jvm"]
     if jvm != ["-Djava.net.preferIPv6Addresses=system", "-DlibraryDirectory=${library_directory}",
                "--add-opens", "java.base/java.lang.invoke=ALL-UNNAMED",
                "--add-exports", "jdk.naming.dns/com.sun.jndi.dns=java.naming"]:
-        raise ValueError("Unexpected FML 11 JVM arguments")
+        raise ValueError("Unexpected FML startup JVM arguments")
     return [Template(arg).substitute(library_directory="fml-libraries") for arg in jvm], game
+
+
+def bootstrap_args(info, target):
+    """Forge 47 and NeoForge FML 3–9 use BootstrapLauncher and a split client."""
+    mc, version = target["minecraft"], target["loaderVersion"]
+    neo = target["loader"] == "neoforge"
+    if (info.get("id") != profile_id(target) or info.get("inheritsFrom") != mc
+            or info.get("mainClass") != MAIN or neo_startup(target) or target.get("forgeBootstrap")):
+        raise ValueError("Wrong installed bootstrap profile")
+    game = info["arguments"]["game"]
+    launch = "neoforgeclient" if neo and int(target["fmlMajor"]) >= 6 else "forgeclient"
+    if not isinstance(game, list) or not all(isinstance(s, str) for s in game):
+        raise ValueError("Invalid bootstrap game arguments")
+    options = dict(zip(game[::2], game[1::2]))
+    if len(game) != 2 * len(options) or options.get("--launchTarget") != launch or options.get("--fml.mcVersion") != mc:
+        raise ValueError("Wrong installed FML game arguments")
+    if neo:
+        if (options.get("--fml.neoForgeVersion") != version
+                or not re.fullmatch(target["fmlMajor"] + r"[.][0-9]+[.][0-9]+", options.get("--fml.fmlVersion", ""))):
+            raise ValueError("Wrong NeoForge or FML version")
+    elif options.get("--fml.forgeVersion") != version or options.get("--fml.forgeGroup") != "net.minecraftforge":
+        raise ValueError("Wrong Forge group or version")
+    mapping = options.get("--fml.neoFormVersion" if neo else "--fml.mcpVersion", "")
+    if len(options) != 5 or not re.fullmatch(r"[0-9]{8}[.][0-9]{6}", mapping):
+        raise ValueError("Wrong mapping version or bootstrap options")
+    jvm = [Template(s).substitute(version_name=mc, library_directory="fml-libraries", classpath_separator=":")
+           for s in info["arguments"]["jvm"]]
+    if ("-DlibraryDirectory=fml-libraries" not in jvm or jvm.count("-p") != 1
+            or jvm.index("-p") == len(jvm) - 1):
+        raise ValueError("Expected a bootstrap module path")
+    modules = jvm[jvm.index("-p") + 1].split(":")
+    if any(not m.startswith("fml-libraries/") or not m.endswith(".jar") or ".." in Path(m).parts for m in modules):
+        raise ValueError("Invalid bootstrap module path")
+    return jvm, game
 
 
 def profile_id(target):
@@ -85,8 +131,7 @@ def profile_id(target):
 
 
 def supports_pass_check(target):
-    return (target["family"] in halo.FML_MODERN
-            or (target["loader"] == "forge" and target.get("levelStage") in {"pass", "queued"}))
+    return target["family"] in halo.FML and target.get("levelStage") in {"pass", "queued", "modern"}
 
 
 def pass_payload(target):
@@ -123,10 +168,10 @@ def runtime(folder, instance, cache, target, offline, payload=None):
     forge = target.get("forgeBootstrap")
     if forge:
         jvm, game = forge_args(info, target)
-    elif modern:
+    elif neo_startup(target):
         jvm, game = modern_args(info, target)
-    elif info["inheritsFrom"] != mc or info["mainClass"] != MAIN:
-        raise ValueError("Wrong installed FML profile")
+    else:
+        jvm, game = bootstrap_args(info, target)
     libs = (instance / "libraries").resolve()
     loom = cache / "fabric-loom"
     vanilla = json.loads((loom / mc / "mojang_minecraft_info.json").read_bytes())
@@ -173,39 +218,31 @@ def runtime(folder, instance, cache, target, offline, payload=None):
         else:
             forge_client.check(libs / client_jar, target)
     neo = target["loader"] == "neoforge"
-    if not modern and not forge:
-        jvm = [Template(s).substitute(version_name=mc, library_directory="fml-libraries", classpath_separator=":")
-               for s in info["arguments"]["jvm"]]
-        game = info["arguments"]["game"]
-        if (game[game.index("--fml.mcVersion") + 1] != mc
-                or game[game.index("--fml.neoForgeVersion" if neo else "--fml.forgeVersion") + 1] != target["loaderVersion"]
-                or game[game.index("--launchTarget") + 1] != "forgeclient"):
-            raise ValueError("Wrong installed FML game arguments")
-        mapping = game[game.index("--fml.neoFormVersion" if neo else "--fml.mcpVersion") + 1]
-        # BootstrapLauncher opens the patched client by Maven path, not as a classpath jar.
-        group = "net/neoforged" if neo else "net/minecraftforge"
-        version = profile.split("-", 1)[1]
     extras = []
+    staged = {}
 
     def stage(rel):
         src = (libs / rel).resolve()
-        dst = folder / "fml-libraries" / src.relative_to(libs)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
+        staged[src.relative_to(libs).as_posix()] = src
         return src
 
     def add(group, name, version, suffix=""):
         extras.append(stage(f"{group}/{name}/{version}/{name}-{version}{suffix}.jar"))
 
-    if neo and modern:
+    if merged_client(target):
         add("net/neoforged", "minecraft-client-patched", target["loaderVersion"])
         add("net/neoforged", "neoforge", target["loaderVersion"], "-universal")
     elif not forge:
-        for item in jvm[jvm.index("-p") + 1].split(":"):
-            module = stage(Path(item).relative_to("fml-libraries"))
-            # BootstrapLauncher 2 rejects module-path jars repeated on a relocated classpath.
-            if neo:
-                cp.remove(module)
+        # 1.21.9 already uses Client but still looks up the split jars in the Maven layout.
+        if not neo_startup(target):
+            for item in jvm[jvm.index("-p") + 1].split(":"):
+                module = stage(Path(item).relative_to("fml-libraries"))
+                # BootstrapLauncher 2 rejects module-path jars repeated on a relocated classpath.
+                if neo:
+                    cp.remove(module)
+        group = "net/neoforged" if neo else "net/minecraftforge"
+        version = target["loaderVersion"] if neo else mc + "-" + target["loaderVersion"]
+        mapping = game[game.index("--fml.neoFormVersion" if neo else "--fml.mcpVersion") + 1]
         for suffix in ("-client", "-universal"):
             add(group, target["loader"], version, suffix)
         for suffix in ("-srg", "-extra"):
@@ -214,16 +251,21 @@ def runtime(folder, instance, cache, target, offline, payload=None):
             for name in ("fmlcore", "javafmllanguage", "lowcodelanguage", "mclanguage"):
                 add(group, name, version)
     compile_probe(folder, target, extras + cp, formats, payload)
-    quick_play = [] if defer_world(target) else ["--quickPlaySingleplayer", "HaloTest"]
+    if defer_world(target):
+        quick_play = []
+        if target["forgeBootstrap"] == "official":
+            jvm.append("-Dhalo.waitForTitle=true")
+    else:
+        quick_play = ["--quickPlaySingleplayer", "HaloTest"]
     return ["-Xmx2304m", "-XX:ActiveProcessorCount=4", *jvm, "-cp", os.pathsep.join(map(str, cp)),
             info["mainClass"], *game, "--username", "HaloTest", "--version", mc, "--accessToken", "0",
             "--gameDir", str(folder), "--assetsDir", str(assets), "--assetIndex", index,
-            "--width", "960", "--height", "540", *quick_play]
+            "--width", "960", "--height", "540", *quick_play], staged
 
 
 def defer_world(target):
-    """Forge 49 Quick Play can open the world before loot modifiers are ready."""
-    return target["loader"] == "forge" and target["minecraft"] == "1.20.4"
+    """ForgeBootstrap Quick Play can start the integrated server before Forge finishes loading."""
+    return bool(target.get("forgeBootstrap"))
 
 
 def official_view(target):
@@ -232,6 +274,15 @@ def official_view(target):
     if target.get("renderHook") in {"pipeline-fog", "queued", "queued-setup"} or target["adapter"] == "26.1":
         return "scaled"
     return "legacy"
+
+
+def adapt_driver(folder, driver, old, new):
+    source = driver.read_text(encoding="utf8")
+    if source.count(old) != 1:
+        raise ValueError(f"Unexpected native menu probe source: {driver}")
+    adapted = folder / driver.name
+    adapted.write_text(source.replace(old, new), encoding="utf8")
+    return adapted
 
 
 def compile_probe(folder, target, cp, formats, payload=None):
@@ -249,11 +300,11 @@ def compile_probe(folder, target, cp, formats, payload=None):
     driver = PROBE / target["loader"]
     view = driver / "View.java"
     driver_source = driver / "Driver.java"
+    # Keep the tick/menu probe shared. Only the native factory receiver differs.
     if target["family"] == "forge-modern":
-        # The 26.x ModList API is static.
-        source = driver_source.read_text(encoding="utf8").replace("ModList.get().", "ModList.")
-        driver_source = folder / "Driver.java"
-        driver_source.write_text(source, encoding="utf8")
+        driver_source = adapt_driver(folder, driver_source, "ModList.get().", "ModList.")
+    elif target["loader"] == "neoforge" and target["fmlMajor"] == "3":
+        driver_source = adapt_driver(folder, driver_source, "createScreen(mod,", "createScreen(mc(),")
     extra = []
     if target["loader"] == "forge":
         extra.append(driver / halo.forge_bus(target) / "Ticks.java")
@@ -270,7 +321,7 @@ def compile_probe(folder, target, cp, formats, payload=None):
                 extra.extend([check / "queued/ClientCacheBeaconsRenderer.java", check / "queued/FilterCheck.java"])
             else:
                 extra.append(check / "BufferedBeaconsKt.java")
-    if defer_world(target):
+    if defer_world(target) and not official:
         extra.append(driver / "StartFromTitle.java")
     if official:
         extra.append(PROBE / "official/OfficialProbe.java")
@@ -279,8 +330,10 @@ def compile_probe(folder, target, cp, formats, payload=None):
            "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver_source, view, *extra,
            PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java"]
     with (folder / "javac.log").open("wb") as stream:
-        subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, check=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        compiled = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if compiled.returncode:
+        raise ValueError(f"Probe compilation failed ({compiled.returncode}); see {folder / 'javac.log'}")
     if int.from_bytes((classes / "test/Driver.class").read_bytes()[6:8], "big") != release + 44:
         raise ValueError("Wrong probe Java release")
     if not (classes / "test/mixin/NoCursorMixin.class").is_file():
@@ -366,7 +419,7 @@ def preflight(folder, args, target):
     payload = pass_payload(target) if args.check_pass else None
     code = launch(folder, args, target, None, payload)
     java = halo_isolated.game_java(target["minecraft"])
-    verify_preflight(folder, code, java, payload)
+    verify_preflight(folder, code, java, payload, after_title=defer_world(target))
     check = "beacon dispatch checked" if payload else "vanilla scene only"
     print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no Halo rendering or UI")
 
@@ -389,10 +442,10 @@ def main():
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
     if args.check_pass and (args.mode != "preflight" or not supports_pass_check(target)):
-        p.error("--check-pass needs a Forge pass/queued or modern FML preflight")
+        p.error("--check-pass needs a pass, queued or modern FML preflight")
     if args.mode == "preflight":
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
-            p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
+            p.error("preflight needs a native loader without Halo, candidate or other mods")
         folder = WORK / "preflight" / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-" + args.target)
         preflight(folder, args, target)
         return
@@ -415,13 +468,15 @@ def main():
 
 
 def preflight_supported(target):
-    return target["family"] == "neoforge-modern" or bool(target.get("forgeBootstrap"))
+    return target["family"] in halo.FML
 
 
-def verify_preflight(folder, code, java, payload=None):
+def verify_preflight(folder, code, java, payload=None, *, after_title=False):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     required = (halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
+    if after_title and log.count("FMLPROBE loading fixture after title") != 1:
+        raise ValueError(f"Expected one launch after title; see {folder / 'run.log'}")
     if payload:
         required += ("FMLPROBE one beacon callback per frame",)
         if f"{halo.PACKAGE}/mixin/RenderSetupMixin.class" in payload:
@@ -499,7 +554,7 @@ def launch(folder, args, target, binary, payload=None):
         configure_shader(folder, args.pack)
         if target["loader"] == "forge":
             shutil.copyfile(folder / "config/iris.properties", folder / "config/oculus.properties")
-    opts = runtime(folder, args.instance, args.cache, target, args.offline, payload)
+    opts, staged = runtime(folder, args.instance, args.cache, target, args.offline, payload)
     if args.pack:
         opts.insert(0, "-Dhalo.pack=" + args.pack.name)
     if payload and target["levelStage"] == "queued":
@@ -508,7 +563,7 @@ def launch(folder, args, target, binary, payload=None):
                     "-Dmixin.debug.export.filter=net.minecraft.client.renderer.LevelRenderer"]
     opts.insert(0, "-Dhalo.mode=" + args.mode)
     isolated = halo_isolated.Settings(args.wsl_distro, args.linux_root, args.offline)
-    return halo_isolated.launch(folder, opts, isolated, 360)
+    return halo_isolated.launch(folder, opts, isolated, 360, fml=staged)
 
 
 if __name__ == "__main__":

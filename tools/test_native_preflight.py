@@ -36,7 +36,10 @@ class BatchTests(unittest.TestCase):
         self.assertTrue(tasks["forge-1.21.3"] and tasks["forge-1.21.11"])
         self.assertTrue(tasks["forge-26.1.2"] and tasks["neoforge-26.2"])
         self.assertFalse(tasks["forge-1.20.4"] or tasks["forge-1.21.1"])
-        for key in ("fabric-26.2", "forge-1.20.1", "neoforge-1.21.1"):
+        self.assertEqual(set(tasks), {n for n, t in self.targets.items() if t["loader"] != "fabric"})
+        self.assertTrue(tasks["neoforge-1.21.9"])
+        self.assertFalse(tasks["forge-1.20.1"] or tasks["neoforge-1.21.8"])
+        for key in ("fabric-26.2", "fabric-1.20.1"):
             self.assertNotIn(key, tasks)
             with self.assertRaisesRegex(ValueError, "not a preflight target"):
                 batch.plan(self.args(key, "--plan"), self.targets)

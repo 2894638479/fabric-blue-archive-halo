@@ -119,9 +119,10 @@ class FmlTests(unittest.TestCase):
             with self.subTest(mc=mc):
                 self.assertEqual(fml_smoke.pack_formats(version), self.targets["forge-" + mc]["forgePack"])
 
-    def test_only_forge_49_waits_for_title_before_opening_world(self):
+    def test_forgebootstrap_waits_for_title_before_opening_world(self):
         deferred = {key for key, t in self.native.items() if fml_smoke.defer_world(t)}
-        self.assertEqual(deferred, {"forge-1.20.4"})
+        self.assertEqual(deferred, {name for name in self.native
+                                    if name.startswith("forge-") and name != "forge-1.20.1"})
 
     def test_forgebootstrap_checks_version_and_both_installed_jars(self):
         for t in self.native.values():
@@ -294,13 +295,45 @@ class FmlTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fml.check_forge_pass(body.replace(token, b""))
 
-    def test_installed_java25_profiles_reject_bootstrap_and_mismatches(self):
+    def test_split_neo_clients_keep_their_own_fml_version_and_launch_target(self):
+        for mc, launch in [("1.20.6", "forgeclient"), ("1.21.3", "forgeclient"),
+                           ("1.21.4", "neoforgeclient"), ("1.21.8", "neoforgeclient")]:
+            target = self.native["neoforge-" + mc]
+            game = ["--fml.neoForgeVersion", target["loaderVersion"], "--fml.fmlVersion", target["fmlMajor"] + ".0.3",
+                    "--fml.mcVersion", mc, "--fml.neoFormVersion", "20250717.133445", "--launchTarget", launch]
+            jvm = ["-DlibraryDirectory=${library_directory}", "-p",
+                   "${library_directory}/a.jar${classpath_separator}${library_directory}/b.jar"]
+            profile = dict(id=fml_smoke.profile_id(target), mainClass=fml_smoke.MAIN, inheritsFrom=mc,
+                           arguments=dict(game=game, jvm=jvm))
+            opts, actual = fml_smoke.bootstrap_args(profile, target)
+            self.assertEqual(actual, game)
+            self.assertIn("fml-libraries/a.jar:fml-libraries/b.jar", opts)
+            other = "forgeclient" if launch == "neoforgeclient" else "neoforgeclient"
+            for invalid in [dict(game=game[:-1] + [other], jvm=jvm),
+                            dict(game=game[:3] + ["11.0.3"] + game[4:], jvm=jvm),
+                            dict(game=game + ["--launchTarget", launch], jvm=jvm),
+                            dict(game=game[:-1] + [None], jvm=jvm),
+                            dict(game=game, jvm=jvm[:-1] + [jvm[-1] + ":elsewhere.jar"]),
+                            dict(game=game, jvm=jvm[:-1] + [jvm[-1].replace("b.jar", "../b.jar")]),
+                            dict(game=game, jvm=jvm[:-1])]:
+                with self.subTest(mc=mc, invalid=invalid), self.assertRaises(ValueError):
+                    fml_smoke.bootstrap_args(dict(profile, arguments=invalid), target)
+
+    def test_startup_and_merged_client_are_independent(self):
+        for mc, flags in [("1.21.8", (False, False)), ("1.21.9", (True, False)),
+                          ("1.21.10", (True, True)), ("1.21.11", (True, True)), ("26.2", (True, True))]:
+            t = self.native["neoforge-" + mc]
+            self.assertEqual((fml_smoke.neo_startup(t), fml_smoke.merged_client(t)), flags)
+        self.assertFalse(fml_smoke.neo_startup(self.native["forge-26.2"]))
+
+    def test_startup_profiles_reject_bootstrap_and_mismatches(self):
         for name, target in self.native.items():
-            if target["family"] != "neoforge-modern":
+            if not fml_smoke.neo_startup(target):
                 continue
             mc = target["minecraft"]
+            mapping = "2" if mc.startswith("26.") else "20251209.172050"
             game = ["--fml.neoForgeVersion", target["loaderVersion"], "--fml.mcVersion", mc,
-                    "--fml.neoFormVersion", "2" if mc == "26.2" else "1"]
+                    "--fml.neoFormVersion", mapping]
             jvm = ["-Djava.net.preferIPv6Addresses=system", "-DlibraryDirectory=${library_directory}",
                    "--add-opens", "java.base/java.lang.invoke=ALL-UNNAMED",
                    "--add-exports", "jdk.naming.dns/com.sun.jndi.dns=java.naming"]
@@ -309,7 +342,9 @@ class FmlTests(unittest.TestCase):
             opts, actual = fml_smoke.modern_args(profile, target)
             self.assertEqual(actual, game)
             self.assertIn("-DlibraryDirectory=fml-libraries", opts)
+            other = "2" if not mc.startswith("26.") else "20251209.172050"
             for change in (dict(mainClass=fml_smoke.MAIN), dict(inheritsFrom="1.21.1"),
+                           dict(arguments=dict(game=game[:-1] + [other], jvm=jvm)),
                            dict(arguments=dict(game=game + ["--launchTarget", "forgeclient"], jvm=jvm)),
                            dict(arguments=dict(game=game, jvm=jvm + ["-p", "other"]))):
                 with self.subTest(name=name, change=change), self.assertRaises(ValueError):
@@ -318,8 +353,7 @@ class FmlTests(unittest.TestCase):
     def test_pass_probe_is_limited_to_real_java_injection_points(self):
         for target in self.native.values():
             self.assertEqual(fml_smoke.supports_pass_check(target),
-                             target["levelStage"] == "modern" or (
-                                 target["loader"] == "forge" and target["levelStage"] in {"pass", "queued"}))
+                             target["levelStage"] in {"modern", "pass", "queued"})
 
     def test_preflight_is_not_halo_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -332,6 +366,13 @@ class FmlTests(unittest.TestCase):
                 p.parent.mkdir(exist_ok=True)
                 p.touch()
             fml_smoke.verify_preflight(folder, 0, 25)
+            marker = "FMLPROBE loading fixture after title\n"
+            for times in (0, 2):
+                (folder / "run.log").write_text(marker * times + log)
+                with self.assertRaisesRegex(ValueError, "after title"):
+                    fml_smoke.verify_preflight(folder, 0, 25, after_title=True)
+            (folder / "run.log").write_text(marker + log)
+            fml_smoke.verify_preflight(folder, 0, 25, after_title=True)
             payload = {fml.FORGE_PASS: b"original"}
             with zipfile.ZipFile(folder / "mods/halo-probe.jar", "w") as jar:
                 jar.writestr(fml.FORGE_PASS, b"original")

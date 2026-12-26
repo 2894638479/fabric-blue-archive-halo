@@ -1,5 +1,5 @@
 import argparse
-from hashlib import sha1
+from hashlib import sha1, sha256
 import io
 import json
 import os
@@ -54,6 +54,22 @@ class IsolationTests(unittest.TestCase):
             jar.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Corrupt"):
                 resolve(self.root, dep, True)
+
+    def test_fml_jars_are_staged_in_the_guest_by_maven_path_and_hash(self):
+        src = self.root / "installed.jar"
+        src.write_bytes(b"fixture")
+        dest = self.root / "work"
+        name = "net/neoforged/test/1/test-1.jar"
+        expected = sha256(src.read_bytes()).hexdigest()
+        isolated.stage_fml(dest, {name: [src, expected]})
+        self.assertEqual((dest / "fml-libraries" / name).read_bytes(), b"fixture")
+        for bad in ("../other.jar", "config.json", src.resolve().as_posix(), "net/../other.jar",
+                    "net//other.jar", "C:/other.jar", "net/./other.jar", r"net\other.jar"):
+            with self.subTest(path=bad), self.assertRaisesRegex(ValueError, "path"):
+                isolated.stage_fml(dest, {bad: [src, expected]})
+        src.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            isolated.stage_fml(dest, {name: [src, expected]})
 
     def test_guest_only_runs_inside_namespace(self):
         fake = self.root / "usr/lib/jvm/java-17-openjdk-amd64/bin/java"
