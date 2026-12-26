@@ -4,7 +4,7 @@
 
 ## 怎么构建
 
-四个构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前从 Maven Central 解析一次，不启动 Loom；只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
+各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)，直接解析 Kotlin JVM 和 Serialization 实现模块。升级只改一处。CI 在矩阵开始前从 Maven Central 解析一次，不启动 Loom。将两个 Loom 系列需要的 `kotlin-metadata-jvm` 分开解析，以免 Gradle 版本仲裁丢掉旧版。升级 Loom 时需复查这两个版本。构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
 
 仅 GitHub Actions 的在线 `build` 遇到任务执行前的 Kotlin 插件解析失败时，保留原始日志，等 10 秒后以 `--info` 重试一次。不会重试编译、测试、上传或发布。
 

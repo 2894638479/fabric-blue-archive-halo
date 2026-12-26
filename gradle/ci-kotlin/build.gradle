@@ -1,5 +1,22 @@
-// Resolve plugins only. Never configure Loom or resolve game assets here.
+// Warm build dependencies only. Do not apply Loom or resolve game assets.
 plugins {
     id 'org.jetbrains.kotlin.jvm' apply false
     id 'org.jetbrains.kotlin.plugin.serialization' apply false
+}
+
+repositories { mavenCentral() }
+
+// Legacy Fabric Loom 1.13.6 and modern/Architectury Loom 1.17 use different
+// kotlin-metadata-jvm versions. One configuration would evict the older one.
+def metadata = ['2.0.21', '2.3.20'].collect { v ->
+    configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-metadata-jvm:${v}"))
+        .incoming.artifactView { lenient = true }.artifacts
+}
+tasks.register('warmLoomMetadata') {
+    doLast {
+        metadata.each { artifacts ->
+            artifacts.artifacts.each { logger.lifecycle("Cached ${it.id.componentIdentifier}") }
+            artifacts.failures.each { logger.warn("Loom cache miss; game builds will resolve normally: ${it.message}") }
+        }
+    }
 }

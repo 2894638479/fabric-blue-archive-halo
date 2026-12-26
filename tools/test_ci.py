@@ -27,6 +27,13 @@ class PluginResolutionTests(unittest.TestCase):
         self.assertFalse(fnmatchcase(cache, pattern))
         self.assertTrue(all(fnmatchcase(name, pattern) for name in targets))
 
+    def test_warmup_and_parallel_limit_apply_only_to_builds(self):
+        jobs = yaml.safe_load((halo.ROOT / ".github/workflows/build.yml").read_bytes())["jobs"]
+        step = next(s for s in jobs["plan"]["steps"] if s.get("id") == "warm")
+        self.assertIn("warmLoomMetadata", step["run"])
+        self.assertEqual("inputs.mode != 'publish'", step["if"])
+        self.assertEqual(12, jobs["build"]["strategy"]["max-parallel"])
+
     def test_marker_and_module_failures_only(self):
         self.assertTrue(halo.kotlin_plugin_failure(FAILURE))
         pinned = FAILURE.replace(b", version: '2.4.0'", b"")

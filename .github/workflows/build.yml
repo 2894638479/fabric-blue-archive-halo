@@ -108,7 +108,7 @@ jobs:
       - uses: actions/setup-java@v4
         if: inputs.mode != 'publish'
         with: { java-version: '25', distribution: microsoft }
-      - name: Resolve Kotlin plugins once for this matrix
+      - name: Resolve Kotlin plugins and Loom metadata once for this matrix
         if: inputs.mode != 'publish'
         id: warm
         continue-on-error: true
@@ -116,7 +116,7 @@ jobs:
           GRADLE_USER_HOME: ${{ runner.temp }}/plugin-home
         run: |
           set -euo pipefail
-          bash gradlew --no-daemon --console=plain --info -p gradle/ci-kotlin help
+          bash gradlew --no-daemon --console=plain --info -p gradle/ci-kotlin warmLoomMetadata
           tar -C "$GRADLE_USER_HOME/caches" --exclude='*.lock' --exclude=gc.properties \
             -cf "$RUNNER_TEMP/plugins.tar" modules-2
       - uses: actions/upload-artifact@v4
@@ -135,6 +135,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
     steps:
@@ -224,6 +225,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
         store: ${{ fromJSON(needs.plan.outputs.stores) }}
