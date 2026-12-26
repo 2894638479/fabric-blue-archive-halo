@@ -27,8 +27,8 @@ def configure(parser):
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
     parser.add_argument("--headless", type=Path, help="Fabric Headless backend or bundle jar for all profiles except full")
     halo_isolated.configure(parser)
-    parser.add_argument("--java17", default="java", help="Windows 1.20.1 game JVM")
-    parser.add_argument("--java21", default="java", help="Windows 1.21.x game JVM")
+    parser.add_argument("--java17", default="java", help="Windows Java 17 game JVM")
+    parser.add_argument("--java21", default="java", help="Windows Java 21 game JVM")
     parser.add_argument("--candidate", type=Path, help="use verified release binaries instead of local builds")
     parser.add_argument("--sha", help="required full commit SHA with --candidate")
     parser.add_argument("--plan", action="store_true", help="show planned cases without starting Java")
@@ -193,7 +193,7 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                     baseline=args.baseline / name if args.baseline else None,
                     cache=Path.home() / ".gradle/caches", libraries=args.libraries,
                     isolated=halo_isolated.settings(args),
-                    java=args.java17 if mc == "1.20.1" else args.java21)
+                    java=args.java17 if halo_isolated.game_java(mc) == 17 else args.java21)
                 legacy.run(options, folder, cases=cases, expected_sha=sha)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
             for i, (mode, pack) in enumerate(cases, 1):

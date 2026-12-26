@@ -30,7 +30,7 @@ object Entry: ClientModInitializer {
         registerBeaconCacheMaintenance()
         WorldRenderEvents.AFTER_ENTITIES.register {
             val consumers = it.consumers() ?: return@register
-            val matrices = it.matrixStack()
+            val matrices = it.matrixStack() ?: return@register
             matrices.push()
             try {
                 val camera = it.camera().pos

@@ -31,6 +31,7 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
 | fabric-1.21.2、fabric-1.21.3、fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
+| fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
 
 `backend` 列只表示游戏内图形后端。根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
@@ -46,6 +47,7 @@ python tools/halo.py verify --all --plan
 ## 改动放在哪里
 
 - 旧版 Fabric 的 `adapter` 选择访问声明和版本专属源码。`renderHook` 对应 [hooks.json](../src/families/fabric-legacy/hooks.json) 中的一组源码目录，Gradle 和检查工具读取同一张表。每个目录只放有差异的代码，不能有同路径的类或资源。
+- 1.20.1、1.20.4 和 1.20.6 共用 `entity-120`。1.20.6 开始渲染事件中的矩阵栈可空，维度类型键从 `dimensionEntry` 获取；沿用原缓存键，不能用世界 ID 直接替换维度类型 ID。1.20.4 使用 Java 17，1.20.6 使用 Java 21，不能从适配器名推算游戏 JVM。
 - `entity` / `state` / `queued` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点格式，`phase` / `pipeline` 选择旧渲染层或独立管线。1.21.2～1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。
 - `world` 提供 1.21.5 及更早版本的区块列表和雾效入口。从 1.21.6 起，`world-1217` 提供区块列表；1.21.6 至 1.21.10 的雾效入口在 `fog-1217`，1.21.11 改用适配器中的新签名。
 - 1.21.x 的 `buffered` 和 `queued` 二选一。前者直接写顶点，在 `AFTER_ENTITIES` 画缓存信标；后者在 `updateRenderState` 读取信标，在 `renderBlockEntities` 末尾统一提交缓存信标，执行队列时使用回调提供的矩阵。`pipeline-buffered` 只提供旧管线入口的 Mixin 清单；队列版另外声明 `QueuedWorldMixin`。

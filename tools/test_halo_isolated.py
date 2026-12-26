@@ -23,6 +23,11 @@ class IsolationTests(unittest.TestCase):
         matrix.configure(parser)
         self.args = parser.parse_args([])
 
+    def test_runtime_matches_the_game_not_the_render_adapter(self):
+        for mc, major in [("1.20.1", 17), ("1.20.4", 17), ("1.20.6", 21), ("1.21.2", 21), ("26.2", 25)]:
+            with self.subTest(mc=mc):
+                self.assertEqual(major, isolated.game_java(mc))
+
     def test_default_and_mounted_paths(self):
         self.assertEqual(self.args.runtime, "isolated")
         self.assertEqual(isolated.linux_path(PureWindowsPath(r"F:\game dir\a.jar")), "/mnt/f/game dir/a.jar")

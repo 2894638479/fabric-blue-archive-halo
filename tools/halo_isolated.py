@@ -80,9 +80,15 @@ def linux_path(path):
     return str(path)
 
 
+def game_java(mc):
+    if mc.startswith("26."):
+        return 25
+    return 17 if mc in ("1.20.1", "1.20.4") else 21
+
+
 def launch(folder, args, settings, timeout):
     mc = args[args.index("--version") + 1]
-    major = 25 if mc.startswith("26.") else (17 if mc == "1.20.1" else 21)
+    major = game_java(mc)
     args = list(args)
     spec = dict(args=args, java=major, timeout=timeout, prefix=settings.linux_root)
     cp = args.index("-cp") + 1

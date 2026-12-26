@@ -68,7 +68,9 @@ dependencies {
     add(modDep, "net.fabricmc:fabric-language-kotlin:${common.fabric_kotlin_version}")
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}"
     def menu = "com.terraformersmc:modmenu:${target.modMenu}"
-    add(apiDep, menu)
+    // Only the Mod Menu interfaces are needed here. Some older POMs also request
+    // private dependencies already nested in the jar (e.g. 9.2.0's placeholder-api).
+    add(apiDep, menu) { transitive = false }
     add(modDep, "com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}")
     if (withGui) {
         add(runtimeDep, menu)

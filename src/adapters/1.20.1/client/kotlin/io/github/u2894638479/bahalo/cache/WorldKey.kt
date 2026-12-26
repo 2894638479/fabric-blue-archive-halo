@@ -15,7 +15,9 @@ data class WorldKey(
         val current: WorldKey? get() {
             val client = MinecraftClient.getInstance()
             val world = client.world ?: return null
-            val dimension = world.dimensionKey.value.toString()
+            // Before 1.20.6 World cached this dimension type key as dimensionKey.
+            // Keep the cache identity even when several worlds share a dimension type.
+            val dimension = (world.dimensionEntry.key.orElse(null)?.value ?: world.registryKey.value).toString()
             val server = client.server
             val type: String
             val location: String

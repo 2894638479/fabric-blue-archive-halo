@@ -49,7 +49,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 
 | 分支 | 顶点提交 |
 | --- | --- |
-| 1.20.1、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
+| 1.20.1、1.20.4、1.20.6、1.20.1-forge | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
 | 1.21.1～1.21.4、1.21.1-neoforge | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
 | 1.21.5～1.21.8 | 立即写入；无 Iris 用 `POSITION_COLOR` 三角带，安装 Iris 后按下文信标格式写四边形 |
 | 1.21.9、1.21.10、1.21.11 | `OrderedRenderCommandQueue.submitCustom`，顶点格式与 1.21.5～1.21.8 的选择相同。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
@@ -96,7 +96,7 @@ GameTest 使用匹配的 Headless，不要同时传 `-PwithHaloUi`：该测试�
 
 ### 隔离运行环境
 
-- 默认 `--runtime isolated`。Windows 需要 WSL2（默认 Ubuntu，`--wsl-distro` 可选其他发行版，工程和缓存位于默认挂载的本地盘）；Linux x64 可直接运行。来宾需要 Python 3、bash、Xvfb、xauth、xkbcomp、iproute2、util-linux、Mesa 软件 OpenGL 和对应游戏的 Linux JDK。支持的目录布局为 `/usr/lib/jvm/java-{17,21,25}-openjdk-amd64/bin/java`，分别用于 1.20.1、1.21.x 和 26.x。若使用自行解包的 Ubuntu 软件包，可用 `--linux-root /绝对前缀` 指向来宾内含 usr/bin、usr/lib 的目录（需要支持 overlayfs）；不写系统目录。
+- 默认 `--runtime isolated`。Windows 需要 WSL2（默认 Ubuntu，`--wsl-distro` 可选其他发行版，工程和缓存位于默认挂载的本地盘）；Linux x64 可直接运行。来宾需要 Python 3、bash、Xvfb、xauth、xkbcomp、iproute2、util-linux、Mesa 软件 OpenGL 和对应游戏的 Linux JDK。支持的目录布局为 `/usr/lib/jvm/java-{17,21,25}-openjdk-amd64/bin/java`，分别用于 1.20.1 / 1.20.4、1.20.6 / 1.21.x 和 26.x。若使用自行解包的 Ubuntu 软件包，可用 `--linux-root /绝对前缀` 指向来宾内含 usr/bin、usr/lib 的目录（需要支持 overlayfs）；不写系统目录。
 - 单个用例使用新的用户、挂载、网络命名空间，私有 X11 套接字和 Xvfb；不继承 WSLg 显示、音频、用户 HOME，不联网启动游戏。不允许非特权 `unshare -Urnm` 或工具缺失时测试失败，**不会回退到桌面**。这不是恶意模组安全沙箱，只运行可信文件。
 - 首次准备可按客户端清单从 Mojang 获取缺失的 Linux 库，校验 SHA-1，缓存到 `build/production-test/linux-libs`；`--offline` 禁止下载。即便指定 `--prepared`，仍会检查驱动和客户端版本。来宾复验所有模组哈希，保存 `isolated.json`、日志、截图和配置到对应实例，退出清理 Linux 临时副本。
 - 此路径使用 Mesa llvmpipe，不代表实际显卡和光影兼容性。手工在专用 Windows 会话使用硬件时，显式传 `--runtime windows`，仅此模式使用 `--java17`、`--java21`、旧版独立脚本的 `--java`。该模式会启动原生游戏窗口，不能依靠隐藏控制台隔离鼠标。
@@ -198,13 +198,13 @@ python -B tools/halo_production.py --headless $headless $dir --sha $sha --target
 
 反馈只需「目标 / 光影及预设 / 场景编号 / 现象」，例如「26.2 / BSL 默认 / R01 / 开光影后外环消失，关掉恢复」。保留原图和日志供定位，不需要自行分析日志。
 
-## Fabric 1.21.2～1.21.11：Headless 验证
+## Fabric 1.20.4、1.20.6、1.21.2～1.21.11：Headless 验证
 
-使用 Java 21 和本地 Loom 缓存。准备兼容的 Headless 后端后，探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。
+游戏使用 Java 17（1.20.4）或 Java 21（1.20.6 和 1.21.x），使用本地 Loom 缓存。准备兼容的 Headless 后端后，探针在独立目录创建世界，检查信标和第三人称玩家光环。截图应保留中央光柱、青色内环、紫色外环及玩家头顶黄色光环。仅跑默认组合不能证明光影兼容。
 
 ```powershell
 # 新目标先验证本地生产 jar，不引用未包含这些目标的已发布候选包。
-foreach ($mc in '1.21.2', '1.21.3') {
+foreach ($mc in '1.20.4', '1.20.6', '1.21.2', '1.21.3') {
   python tools/halo.py build "fabric-$mc"
   .\gradlew.bat -p builds/fabric-legacy "-PhaloTarget=fabric-$mc" downloadAssets
   python tools/halo.py verify --headless $headless "fabric-$mc" --mode bare --mode direct
