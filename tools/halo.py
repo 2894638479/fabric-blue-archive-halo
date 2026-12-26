@@ -59,11 +59,16 @@ def check_sources(src, target):
             required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
         if target["loader"] == "neoforge":
             stages = ("modern",) if modern else ("enum", "typed", "queued")
-            if target.get("levelStage") not in stages:
-                raise ValueError("missing or unknown NeoForge levelStage")
-            stage = loader / "stages" / target["levelStage"]
-            roots.append(stage)
-            required.append(stage / "kotlin" / PACKAGE / "BeaconStage.kt")
+        else:
+            stages = ("pass",) if target.get("renderHook") == "state" else ("event",)
+        if target.get("levelStage") not in stages:
+            raise ValueError(f"missing or unknown {target['loader']} levelStage")
+        stage = loader / "stages" / target["levelStage"]
+        roots.append(stage)
+        required.append(stage / "kotlin" / PACKAGE / "BeaconStage.kt")
+        if target["levelStage"] == "pass":
+            required += [stage / "java" / PACKAGE / "mixin/BeaconPassMixin.java",
+                         stage / "resources/bahalo-pass.json"]
         descriptor = "neoforge.mods.toml" if target["loader"] == "neoforge" else "mods.toml"
         required.extend([loader / "resources/META-INF" / descriptor,
                          loader / "kotlin" / PACKAGE / "Entry.kt"])
@@ -221,7 +226,8 @@ def check(root):
         required = ["fabricApi", "modMenu"]
         if family == "forge-yarn":
             runtime = {"1.20.1": ("47", None), "1.20.4": ("49", "srg"),
-                       "1.20.6": ("50", "official"), "1.21.1": ("52", "official")}
+                       "1.20.6": ("50", "official"), "1.21.1": ("52", "official"),
+                       "1.21.3": ("53", "official"), "1.21.4": ("54", "official")}
             major, naming = runtime.get(target["minecraft"], (None, None))
             if (not major or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
                     or not re.fullmatch(major + r"\.\d+\.\d+", str(target.get("loaderVersion")))
@@ -233,7 +239,7 @@ def check(root):
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             profiles = ({"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
-                        if loader == "neoforge" else {"entity-120", "entity"})
+                        if loader == "neoforge" else {"entity-120", "entity", "state"})
             if not legacy:
                 mc = target["minecraft"]
                 prefix = mc + (".0" if mc.count(".") == 1 else "")
@@ -348,8 +354,9 @@ def affected(targets, changed, root=ROOT):
                       or (t["family"] in FML_YARN and t.get("renderHook") == "entity-120")]
         elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
-        elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:
-            owners = [n for n, t in targets.items() if t.get("levelStage") == parts[4]]
+        elif (parts[:2] == ["src", "loaders"] and len(parts) > 4
+              and parts[2] in {"forge", "neoforge"} and parts[3] == "stages"):
+            owners = [n for n, t in targets.items() if t["loader"] == parts[2] and t.get("levelStage") == parts[4]]
         elif parts[:2] == ["src", "loaders"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["loader"] == parts[2]
                       or (parts[2] == "fml" and t["family"] in FML_YARN)]

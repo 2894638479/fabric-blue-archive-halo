@@ -6,12 +6,14 @@ import re
 import tomllib
 import zipfile
 
+import forge_client
 import halo
 import halo_isolated
 
 
 MOD_ID = "blue_archive_halo"
 MIXINS = "blue-archive-halo-client.mixin.json"
+FORGE_PASS = "bahalo-pass.json"
 AT = "META-INF/accesstransformer.cfg"
 FORGE_TOML = "META-INF/mods.toml"
 NEO_TOML = "META-INF/neoforge.mods.toml"
@@ -123,6 +125,16 @@ def check_forge_stage(bootstrap, client):
         raise ValueError("wrong Forge beacon stage or stack adapter")
 
 
+def check_forge_pass(body):
+    # Validate the production handler, not just a source-level method name.
+    handler = ("(" + forge_client.PASS_ARGS
+               + "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V")
+    if not all(token in body for token in (b"Lnet/minecraft/client/renderer/LevelRenderer;",
+                                           b"renderBlockEntities", b"HEAD", handler.encode(),
+                                           b"renderCachedBeacons", b"BufferedBeaconsKt")):
+        raise ValueError("wrong Forge block entity pass")
+
+
 def check_neo_stage(stage, listener, queued_world=None):
     event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
     if stage == "queued":
@@ -201,13 +213,26 @@ def inspect_binary(path, version, target, props):
         mixins = json.loads(jar.read(MIXINS), object_pairs_hook=halo.unique)
         if not mixins.get("minVersion"):
             raise ValueError("missing FML mixin minimum version")
-        names = mixins["client"]
+        names = list(mixins["client"])
+        forge_pass = not neo and target.get("levelStage") == "pass"
+        if (FORGE_PASS in files) != forge_pass:
+            raise ValueError("mismatched Forge block entity mixin registration")
+        if forge_pass:
+            extra = json.loads(jar.read(FORGE_PASS), object_pairs_hook=halo.unique)
+            if (extra.get("package") != mixins["package"] or extra.get("required") is not True
+                    or extra.get("client") != ["BeaconPassMixin"] or not extra.get("minVersion")):
+                raise ValueError("incorrect Forge block entity mixin config")
+            names.extend(extra["client"])
         declared = {f"{pkg}/mixin/{cls}.class" for cls in names}
         if (mixins["package"] != pkg.replace("/", ".") + ".mixin" or not names or len(names) != len(declared)
                 or {n for n in files if n.startswith(f"{pkg}/mixin/") and n.endswith(".class")} != declared):
             raise ValueError("incomplete FML mixin set")
-        if not neo and f"MixinConfigs: {MIXINS}" not in jar.read("META-INF/MANIFEST.MF").decode():
-            raise ValueError("missing Forge mixin registration")
+        if not neo:
+            manifest = jar.read("META-INF/MANIFEST.MF").decode().replace("\r\n ", "")
+            configs = [line for line in manifest.splitlines() if line.startswith("MixinConfigs:")]
+            expected = f"MixinConfigs: {MIXINS}" + ("," + FORGE_PASS if forge_pass else "")
+            if configs != [expected]:
+                raise ValueError("missing Forge mixin registration")
         bundled = {name for name in files if name.endswith(".jar")}
         if neo and bundled:
             raise ValueError("unexpected nested jars in NeoForge build")
@@ -234,20 +259,23 @@ def inspect_binary(path, version, target, props):
         # that the strings embedded in its annotations were remapped.
         bootstrap = target.get("forgeBootstrap")
         if bootstrap:
-            check_forge_stage(bootstrap, jar.read(f"{pkg}/Client.class"))
+            if forge_pass:
+                check_forge_pass(jar.read(f"{pkg}/mixin/BeaconPassMixin.class"))
+            else:
+                check_forge_stage(bootstrap, jar.read(f"{pkg}/BeaconStageKt.class"))
             expected = 65 if bootstrap == "official" else 61
             if int.from_bytes(entry[6:8], "big") != expected:
                 raise ValueError("incorrect Forge Java version")
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
                            jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo, forge=bootstrap)
+        listener = jar.read(f"{pkg}/Client.class")
+        stage = f"{pkg}/BeaconStageKt.class"
+        # alpha.20 registered both loaders' event listeners directly in Client.
+        if stage in files or b"registerBeaconStage" in listener or bootstrap:
+            if stage not in files or b"registerBeaconStage" not in listener:
+                raise ValueError("incomplete FML beacon stage registration")
+            listener = jar.read(stage)
         if neo:
-            listener = jar.read(f"{pkg}/Client.class")
-            stage = f"{pkg}/BeaconStageKt.class"
-            # alpha.20 registered the enum listener directly in Client.
-            if stage in files or b"registerBeaconStage" in listener:
-                if stage not in files or b"registerBeaconStage" not in listener:
-                    raise ValueError("incomplete NeoForge beacon stage registration")
-                listener = jar.read(stage)
             queued = f"{pkg}/mixin/QueuedWorldMixin.class"
             if (target["renderHook"] in QUEUED) != (target.get("levelStage") == "queued"):
                 raise ValueError("wrong NeoForge render stage for profile")

@@ -41,12 +41,11 @@ def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(s
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
 if (!hooks.contains('queued')) roots.add(new File(src, 'loaders/fml/buffered'))
-if (neo) {
-    if (!(spec.levelStage in ['enum', 'typed', 'queued']) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
-        throw new GradleException("Unknown or mismatched render stage for ${key}")
-    }
-    roots.add(new File(src, "loaders/neoforge/stages/${spec.levelStage}"))
+def stages = neo ? ['enum', 'typed', 'queued'] : ['event', 'pass']
+if (!(spec.levelStage in stages) || (spec.levelStage == 'queued') != hooks.contains('queued')) {
+    throw new GradleException("Unknown or mismatched render stage for ${key}")
 }
+roots.add(new File(src, "loaders/${loader}/stages/${spec.levelStage}"))
 
 sourceSets.main {
     java.setSrcDirs(roots.collect { new File(it, 'java') })
@@ -70,6 +69,7 @@ loom {
         forge {
             convertAccessWideners = true
             mixinConfig 'blue-archive-halo-client.mixin.json'
+            if (spec.levelStage == 'pass') mixinConfig 'bahalo-pass.json'
         }
     }
 }

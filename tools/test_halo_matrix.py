@@ -232,7 +232,8 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/fabric/kotlin/X.kt"])), fabric)
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/modern/kotlin/X.kt"])), neo)
         self.assertEqual(set(affected(targets, ["builds/neoforge-modern/build.gradle"])), neo)
-        forge = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
+        forge = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1",
+                 "forge-1.21.3", "forge-1.21.4"}
         enum = {"neoforge-1.20.6"} | {f"neoforge-1.21.{i}" for i in range(1, 6)}
         typed = {f"neoforge-1.21.{i}" for i in (6, 7, 8)}
         queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}

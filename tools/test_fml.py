@@ -37,7 +37,8 @@ class FmlTests(unittest.TestCase):
                 fml.descriptor(data, t, self.props)
                 # The same render adapter can span multiple FML generations.
                 majors = {"forge-1.20.1": "47", "forge-1.20.4": "49", "forge-1.20.6": "50",
-                          "forge-1.21.1": "52", "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
+                          "forge-1.21.1": "52", "forge-1.21.3": "53", "forge-1.21.4": "54",
+                          "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
                           "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
                           "neoforge-1.21.5": "7"}
                 by_hook = {"pipeline-fog": "9", "queued": "10", "queued-setup": "10", "modern": "11"}
@@ -89,7 +90,7 @@ class FmlTests(unittest.TestCase):
         self.assertEqual(deferred, {"forge-1.20.4"})
 
     def test_forgebootstrap_checks_version_and_both_installed_jars(self):
-        for mc, major in [("1.20.4", 17), ("1.20.6", 21), ("1.21.1", 21)]:
+        for mc, major in [("1.20.4", 17), ("1.20.6", 21), ("1.21.1", 21), ("1.21.3", 21), ("1.21.4", 21)]:
             t = self.native["forge-" + mc]
             v = t["loaderVersion"]
             self.assertFalse(t["releaseReady"])
@@ -144,6 +145,44 @@ class FmlTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "renderBeaconBeam"):
             forge_client.validate(text, self.native["forge-1.20.6"])
 
+    def test_forge_block_entity_pass_checks_production_overloads_and_order(self):
+        from forge_client import PASS_ARGS, STATE, STATE_FOG, POSE, BUFFER
+
+        def method(name, signature):
+            return f"  public void {name}();\n    descriptor: {signature}\n"
+
+        call = "// Method renderBlockEntities:(" + PASS_ARGS + ")Z"
+        text = ("// Method renderEntities:()V\n" + call + "\n\n"
+                + method("renderBlockEntities", "(" + PASS_ARGS + ")Z")
+                + "net/minecraft/client/renderer/chunk/SectionRenderDispatcher$CompiledSection."
+                  "getRenderableBlockEntities:()Ljava/util/List;\n\n"
+                + method("render", "(" + STATE + POSE + BUFFER + "I)V")
+                + method("renderBeaconBeam", "(" + POSE + BUFFER + "FJIII)V")
+                + method("setupFog", STATE_FOG))
+        for mc in ("1.21.3", "1.21.4"):
+            t = self.native["forge-" + mc]
+            self.assertEqual(t["levelStage"], "pass")
+            forge_client.validate(text, t)
+            for token in ["LivingEntityRenderState", "Frustum", "getRenderableBlockEntities",
+                          "renderEntities:", "FJIII", "FogParameters"]:
+                with self.subTest(mc=mc, token=token), self.assertRaises(ValueError):
+                    forge_client.validate(text.replace(token, "changed"), t)
+            with self.assertRaises(ValueError):
+                forge_client.validate(text + call, t)
+            with self.assertRaisesRegex(ValueError, "levelStage"):
+                halo.check_sources(halo.ROOT / "src", dict(t, levelStage="event"))
+        with self.assertRaises(ValueError):
+            fml_smoke.pass_payload(self.native["forge-1.21.1"])
+
+    def test_forge_pass_requires_a_boolean_return_callback(self):
+        body = ("Lnet/minecraft/client/renderer/LevelRenderer; renderBlockEntities HEAD ("
+                + forge_client.PASS_ARGS + "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V"
+                + " renderCachedBeacons BufferedBeaconsKt").encode()
+        fml.check_forge_pass(body)
+        for token in [b"Returnable", b"renderBlockEntities", b"HEAD", b"Frustum", b"BufferedBeaconsKt"]:
+            with self.assertRaises(ValueError):
+                fml.check_forge_pass(body.replace(token, b""))
+
     def test_installed_java25_profiles_reject_bootstrap_and_mismatches(self):
         for name, target in self.native.items():
             if target["family"] != "neoforge-modern":
@@ -176,6 +215,16 @@ class FmlTests(unittest.TestCase):
                 p.parent.mkdir(exist_ok=True)
                 p.touch()
             fml_smoke.verify_preflight(folder, 0, 25)
+            payload = {fml.FORGE_PASS: b"original"}
+            with zipfile.ZipFile(folder / "mods/halo-probe.jar", "w") as jar:
+                jar.writestr(fml.FORGE_PASS, b"original")
+            with self.assertRaises(ValueError):
+                fml_smoke.verify_preflight(folder, 0, 25, payload)
+            (folder / "run.log").write_text(log + "\nFMLPROBE one beacon callback per frame")
+            fml_smoke.verify_preflight(folder, 0, 25, payload)
+            with self.assertRaisesRegex(ValueError, "verified beacon mixin"):
+                fml_smoke.verify_preflight(folder, 0, 25, {fml.FORGE_PASS: b"other"})
+            (folder / "run.log").write_text(log)
             with self.assertRaises(ValueError):
                 fml_smoke.verify_result(folder, "headless", 0)
             for line in log.splitlines():
@@ -438,12 +487,15 @@ class FmlTests(unittest.TestCase):
             return set(halo.affected(self.targets, [path]))
         yarn = {n for n, t in self.native.items() if t["family"] in halo.FML_YARN}
         self.assertEqual(yarn, selected("src/loaders/fml/kotlin/common.kt"))
-        forge = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
-        self.assertEqual(forge, selected("src/loaders/forge/kotlin/Entry.kt"))
+        events = {"forge-1.20.1", "forge-1.20.4", "forge-1.20.6", "forge-1.21.1"}
+        passes = {"forge-1.21.3", "forge-1.21.4"}
+        self.assertEqual(events | passes, selected("src/loaders/forge/kotlin/Entry.kt"))
+        self.assertEqual(events, selected("src/loaders/forge/stages/event/kotlin/BeaconStage.kt"))
+        self.assertEqual(passes, selected("src/loaders/forge/stages/pass/java/BeaconPassMixin.java"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
         self.assertEqual(yarn, set(self.native) & selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
-        for hook, owners in [("entity", forge | {"neoforge-1.21.1", "neoforge-1.20.6"}),
-                             ("state", {f"neoforge-1.21.{i}" for i in range(2, 9)}),
+        for hook, owners in [("entity", events | {"neoforge-1.21.1", "neoforge-1.20.6"}),
+                             ("state", passes | {f"neoforge-1.21.{i}" for i in range(2, 9)}),
                              ("queued", {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
             self.assertEqual(set(self.native) & affected, owners)

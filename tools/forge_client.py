@@ -8,14 +8,22 @@ import subprocess
 POSE = "Lcom/mojang/blaze3d/vertex/PoseStack;"
 MATRIX = "Lorg/joml/Matrix4f;"
 BUFFER = "Lnet/minecraft/client/renderer/MultiBufferSource;"
+IMMEDIATE = "Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;"
+CAMERA = "Lnet/minecraft/client/Camera;"
+FRUSTUM = "Lnet/minecraft/client/renderer/culling/Frustum;"
+STATE = "Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;"
+PASS_ARGS = POSE + IMMEDIATE * 2 + CAMERA + "F" + FRUSTUM
+STATE_FOG = ("(" + CAMERA + "Lnet/minecraft/client/renderer/FogRenderer$FogMode;"
+             "Lorg/joml/Vector4f;FZF)Lnet/minecraft/client/renderer/FogParameters;")
 STAGE = "net/minecraftforge/client/event/RenderLevelStageEvent$Stage"
 
 
 def check(client, target):
     java_home = os.environ.get("JAVA_HOME")
     javap = str(Path(java_home) / "bin/javap") if java_home else "javap"
+    player = "entity.LivingEntityRenderer" if target["levelStage"] == "pass" else "entity.player.PlayerRenderer"
     classes = ["net.minecraft.client.renderer." + name for name in
-               ("LevelRenderer", "entity.player.PlayerRenderer", "blockentity.BeaconRenderer", "FogRenderer")]
+               ("LevelRenderer", player, "blockentity.BeaconRenderer", "FogRenderer")]
     result = subprocess.run([javap, "-p", "-s", "-c", "-classpath", str(client), *classes],
                             capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     validate(result.stdout.decode(errors="replace").replace("\r", ""), target)
@@ -35,12 +43,26 @@ def validate(text, target):
             raise ValueError(f"Forge client: expected one {name} overload")
         return text[matches[0].end():].split("\n\n", 1)[0]
 
+    section = ("net/minecraft/client/renderer/chunk/SectionRenderDispatcher$CompiledSection."
+               + getter + ":()Ljava/util/List;")
+    if target["levelStage"] == "pass":
+        # Forge replaces vanilla's void method with a frustum-aware outline pass.
+        # Both the cache injection and chunk filter must target this same method.
+        signature = "(" + PASS_ARGS + ")Z"
+        call = "// Method renderBlockEntities:" + signature
+        caller = text.partition(call)[0].rsplit("\n\n", 1)[-1]
+        if (text.count(call) != 1 or "// Method renderEntities:" not in caller
+                or method("renderBlockEntities", signature).count(section) != 1):
+            raise ValueError("Forge client: changed block entity pass or section filter")
+        method("render", "(" + STATE + POSE + BUFFER + "I)V")
+        method(beam, "(" + POSE + BUFFER + "FJIII)V")
+        method(fog, STATE_FOG)
+        return
+
     code = method(world)
     stage = STAGE + ".AFTER_ENTITIES:"
     stack = MATRIX if official else POSE
     dispatch = STAGE + ".dispatch:(Lnet/minecraft/client/renderer/LevelRenderer;" + stack + MATRIX
-    section = ("net/minecraft/client/renderer/chunk/SectionRenderDispatcher$CompiledSection."
-               + getter + ":()Ljava/util/List;")
     if code.count(stage) != 1 or code.count(section) != 1 or code.index(stage) >= code.index(section):
         raise ValueError("Forge client: unexpected entity / block entity order")
     hook = code.split(stage, 1)[1].split(section, 1)[0]

@@ -1,13 +1,13 @@
 # Forge 适配顺序
 
-范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1 已接入开发构建和[空载预检](versions.md#forge-生产环境)，不是安装支持声明。其余版本仅评估。** 不自动跟随 latest。
+范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1、1.21.3、1.21.4 已接入开发构建和[空载预检](versions.md#forge-生产环境)，不是安装支持声明。其余版本仅评估。** 不自动跟随 latest。
 
 | 优先级 | MC → Forge 调研版本 | 可复用部分 | 必须先验证的部分 |
 | --- | --- | --- | --- |
 | 已发 | 1.20.1 → 47.4.6（项目锁定） | Java 17、entity-120、现有 Forge 入口 | 保持已发布依赖和测试基线，不随其他目标改锁 |
 | 已构建 | [1.21.1 → 52.1.22](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.1.html) | entity、ARGB 信标、玩家实体，已有同版本 NeoForge 对照 | Forge Java 21 构建、JavaFML 构造器、Mixin 命名空间、事件及生产启动参数 |
 | 已构建 | [1.20.6 → 50.2.17](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.6.html)；1.20.4 → 49.2.13 | entity-120、RGB 浮点数组、缓冲提交 | 1.20.6 用 Java 21、1.20.4 用 Java 17；逐版确认区块类、矩阵栈和渲染常量，不能套用 1.20.1 SRG 签名 |
-| 3 | 1.21.3 → 53.1.16；1.21.4 → 54.1.22 | state | 锁定玩家状态重载与区块实体过滤入口 |
+| 已构建 | [1.21.3 → 53.1.16](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.3.html)；[1.21.4 → 54.1.22](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.4.html) | state | 无渲染阶段事件。核对 LivingEntityRenderState 重载和带 Frustum 的区块实体方法，用 `--check-pass` 实测每帧仅提交一次 |
 | 4 | 1.21.5 → 55.1.18；1.21.6 → 56.0.9*；1.21.7 → 57.0.3*；1.21.8 → 58.1.26 | pipeline、pipeline-fog | 管线注册、雾效签名、SectionMesh 和信标阶段 |
 | 5 | 1.21.9 → 59.0.5*；1.21.10 → 60.1.18；1.21.11 → 61.2.6 | queued、queued-setup | 以 Forge 补丁后的实际提取重载为准，确保缓存只提交一次 |
 | 独立验证 | [26.2 → 65.1.10](https://files.minecraftforge.net/net/minecraftforge/forge/index_26.2.html)；26.1.2 → 64.1.8；26.1.1 → 63.0.2*；26.1 → 62.0.9* | 26.x 共享渲染、官方类名、Java 25 测试世界 | 先验证 Forge 构建工具、加载器入口、补丁和安装器配置；不要把 NeoForge 的 FML 11 启动器当成 Forge 启动器 |

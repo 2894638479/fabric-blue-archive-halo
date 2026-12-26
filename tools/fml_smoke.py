@@ -66,7 +66,18 @@ def profile_id(target):
     return "neoforge-" + version
 
 
-def runtime(folder, instance, cache, target, offline):
+def pass_payload(target):
+    """Allowlist just the production Java injector and its config, never a mod or backend."""
+    if target["loader"] != "forge" or target.get("levelStage") != "pass":
+        raise ValueError("Pass check needs a Forge block entity pass")
+    name = "forge-" + target["minecraft"]
+    path, version = halo.binary_path(ROOT, name, target)
+    halo.inspect_binary(ROOT, path, version, target)
+    with zipfile.ZipFile(path) as jar:
+        return {n: jar.read(n) for n in (fml.FORGE_PASS, f"{halo.PACKAGE}/mixin/BeaconPassMixin.class")}
+
+
+def runtime(folder, instance, cache, target, offline, payload=None):
     """Read only installed profile/libraries, never launcher accounts, saves or user mods."""
     mc = target["minecraft"]
     profile = profile_id(target)
@@ -157,7 +168,7 @@ def runtime(folder, instance, cache, target, offline):
         if not neo:
             for name in ("fmlcore", "javafmllanguage", "lowcodelanguage", "mclanguage"):
                 add(group, name, version)
-    compile_probe(folder, target, extras + cp)
+    compile_probe(folder, target, extras + cp, payload)
     quick_play = [] if defer_world(target) else ["--quickPlaySingleplayer", "HaloTest"]
     return ["-Xmx2304m", "-XX:ActiveProcessorCount=4", *jvm, "-cp", os.pathsep.join(map(str, cp)),
             info["mainClass"], *game, "--username", "HaloTest", "--version", mc, "--accessToken", "0",
@@ -170,7 +181,7 @@ def defer_world(target):
     return target["loader"] == "forge" and target["minecraft"] == "1.20.4"
 
 
-def compile_probe(folder, target, cp):
+def compile_probe(folder, target, cp, payload=None):
     """Private test mod, compiled against installed SRG/Mojang names without Halo or any Kotlin jar."""
     official = target["loader"] == "neoforge" or target.get("forgeBootstrap") == "official"
     src = (ROOT / "tools/legacy-test/NoCursorMixin.java").read_text(encoding="utf8")
@@ -185,6 +196,8 @@ def compile_probe(folder, target, cp):
     driver = PROBE / target["loader"]
     view = driver / "View.java"
     extra = []
+    if payload:
+        extra.extend([driver / "pass/FrameMixin.java", driver / "pass/BufferedBeaconsKt.java"])
     if defer_world(target):
         extra.append(driver / "StartFromTitle.java")
     if official:
@@ -212,10 +225,16 @@ def compile_probe(folder, target, cp):
         if neo:
             toml += '[[mixins]]\nconfig="halotest.mixins.json"\n'
         else:
-            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nMixinConfigs: halotest.mixins.json\r\n\r\n")
+            configs = "halotest.mixins.json"
+            if payload:
+                configs += "," + fml.FORGE_PASS
+                for name, data in payload.items():
+                    jar.writestr(name, data)
+            jar.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\r\nMixinConfigs: {configs}\r\n\r\n")
         jar.writestr(fml.NEO_TOML if neo else fml.FORGE_TOML, toml)
         jar.writestr("halotest.mixins.json", json.dumps({"required": True, "minVersion": "0.8",
-                     "package": "test.mixin", "compatibilityLevel": "JAVA_17", "client": ["NoCursorMixin"]}))
+                     "package": "test.mixin", "compatibilityLevel": "JAVA_17",
+                     "client": ["NoCursorMixin", "FrameMixin"] if payload else ["NoCursorMixin"]}))
 
 
 def verify_result(folder, mode, code, pack=None):
@@ -270,11 +289,15 @@ def main():
     p.add_argument("--linux-root", default="/")
     p.add_argument("--wsl-distro", default="Ubuntu")
     p.add_argument("--offline", action="store_true")
+    p.add_argument("--check-pass", action="store_true",
+                   help="preflight only: count calls from the local Forge block entity mixin, no rendering")
     p.add_argument("--pack", type=Path, help="shader zip for shader mode only")
     args = p.parse_args()
     if bool(args.pack) != (args.mode == "shader"):
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
+    if args.check_pass and (args.mode != "preflight" or target.get("levelStage") != "pass"):
+        p.error("--check-pass needs a Forge pass preflight")
     if args.mode == "preflight":
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
             p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
@@ -282,10 +305,12 @@ def main():
         print(folder, flush=True)
         (folder / "mods").mkdir(parents=True)
         (folder / "config").mkdir()
-        code = launch(folder, args, target, None)
+        payload = pass_payload(target) if args.check_pass else None
+        code = launch(folder, args, target, None, payload)
         java = halo_isolated.game_java(target["minecraft"])
-        verify_preflight(folder, code, java)
-        print("PREFLIGHT", args.target, f"Java {java} isolated vanilla scene only; no Halo or UI")
+        verify_preflight(folder, code, java, payload)
+        check = "beacon dispatch checked" if payload else "vanilla scene only"
+        print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no Halo rendering or UI")
         return
     if not args.mod:
         p.error("Halo tests require explicit native dependencies via --mod")
@@ -309,10 +334,15 @@ def preflight_supported(target):
     return target["family"] == "neoforge-modern" or bool(target.get("forgeBootstrap"))
 
 
-def verify_preflight(folder, code, java):
+def verify_preflight(folder, code, java, payload=None):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     required = (halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
+    if payload:
+        required += ("FMLPROBE one beacon callback per frame",)
+        with zipfile.ZipFile(folder / "mods/halo-probe.jar") as probe:
+            if any(probe.read(n) != body for n, body in payload.items()):
+                raise ValueError("Probe did not use the verified beacon mixin")
     if (code or "FMLPROBE FAIL" in log or "FMLPROBE PASS" in log or not all(m in log for m in required)
             or {f.name for f in (folder / "mods").iterdir()} != {"halo-probe.jar"}
             or not all((folder / "screenshots" / f).is_file() for f in ("beacon.png", "player.png"))):
@@ -357,7 +387,9 @@ def record(folder, target, binary, mode, mods, pack, run, *, expected=None, stan
     return data["result"]
 
 
-def launch(folder, args, target, binary):
+def launch(folder, args, target, binary, payload=None):
+    if payload and args.mode != "preflight":
+        raise ValueError("Render instrumentation is only allowed in preflight")
     if args.mode == "preflight":
         if binary is not None or args.mod or not preflight_supported(target):
             raise ValueError("Preflight may only load the private probe")
@@ -379,7 +411,7 @@ def launch(folder, args, target, binary):
         configure_shader(folder, args.pack)
         if target["loader"] == "forge":
             shutil.copyfile(folder / "config/iris.properties", folder / "config/oculus.properties")
-    opts = runtime(folder, args.instance, args.cache, target, args.offline)
+    opts = runtime(folder, args.instance, args.cache, target, args.offline, payload)
     if args.pack:
         opts.insert(0, "-Dhalo.pack=" + args.pack.name)
     opts.insert(0, "-Dhalo.mode=" + args.mode)
