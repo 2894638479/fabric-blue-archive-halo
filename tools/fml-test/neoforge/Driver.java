@@ -1,6 +1,5 @@
 package test;
 
-import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
@@ -14,13 +13,6 @@ public final class Driver extends View {
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
     }
 
-    boolean inWorld() { return mc().player != null && mc().level != null; }
-    void command(String text) { mc().getConnection().sendCommand(text); }
-    void thirdPerson() {
-        mc().options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        if (mc().options.getCameraType() != CameraType.THIRD_PERSON_BACK)
-            throw new AssertionError("Camera switch failed");
-    }
     boolean openMenu(String id) {
         var mod = ModList.get().getModContainerById(id).orElseThrow();
         var factory = mod.getCustomExtension(IConfigScreenFactory.class);
@@ -30,6 +22,4 @@ public final class Driver extends View {
         setScreen(screen);
         return true;
     }
-    void closeMenu() { screen().onClose(); }
-    void stop() { mc().stop(); }
 }

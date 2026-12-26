@@ -10,6 +10,7 @@ import subprocess
 import zipfile
 
 import fml
+import forge_client
 import halo
 import halo_isolated
 import halo_report
@@ -19,6 +20,23 @@ from legacy_production import CONFIG, create_world, world_version
 PROBE = ROOT / "tools/fml-test"
 MAIN = "cpw.mods.bootstraplauncher.BootstrapLauncher"
 MODERN_MAIN = "net.neoforged.fml.startup.Client"
+FORGE_MAIN = "net.minecraftforge.bootstrap.ForgeBootstrap"
+
+
+def forge_args(info, target):
+    """Forge 49+ installs both game jars on the classpath instead of the 47 module path."""
+    mc, version = target["minecraft"], target["loaderVersion"]
+    game = ["--launchTarget", "forge_client"]
+    jvm = ["-Djava.net.preferIPv6Addresses=system"]
+    if (target["loader"] != "forge" or not target.get("forgeBootstrap")
+            or info.get("id") != profile_id(target) or info.get("inheritsFrom") != mc
+            or info.get("mainClass") != FORGE_MAIN or info.get("arguments") != dict(game=game, jvm=jvm)):
+        raise ValueError("Wrong ForgeBootstrap profile")
+    prefix = f"net.minecraftforge:forge:{mc}-{version}:"
+    names = [d["name"] for d in info["libraries"] if d["name"].startswith("net.minecraftforge:forge:")]
+    if sorted(names) != [prefix + "client", prefix + "universal"]:
+        raise ValueError("Wrong ForgeBootstrap client or universal jar")
+    return jvm, game
 
 
 def modern_args(info, target):
@@ -41,6 +59,8 @@ def modern_args(info, target):
 
 def profile_id(target):
     version = target["loaderVersion"]
+    if target.get("forgeBootstrap"):
+        return target["minecraft"] + "-forge-" + version
     if target["loader"] == "forge":
         return "forge-" + target["minecraft"] + "-" + version
     return "neoforge-" + version
@@ -52,7 +72,10 @@ def runtime(folder, instance, cache, target, offline):
     profile = profile_id(target)
     info = json.loads((instance / "versions" / profile / (profile + ".json")).read_bytes())
     modern = target["family"] == "neoforge-modern"
-    if modern:
+    forge = target.get("forgeBootstrap")
+    if forge:
+        jvm, game = forge_args(info, target)
+    elif modern:
         jvm, game = modern_args(info, target)
     elif info["inheritsFrom"] != mc or info["mainClass"] != MAIN:
         raise ValueError("Wrong installed FML profile")
@@ -87,8 +110,14 @@ def runtime(folder, instance, cache, target, offline):
             raise ValueError("Wrong library hash: " + str(jar))
         cp.append(jar)
 
+    if forge:
+        client_jar = next(d["downloads"]["artifact"]["path"] for d in info["libraries"]
+                          if d["name"].startswith("net.minecraftforge:forge:") and d["name"].endswith(":client"))
+        if libs / client_jar not in cp:
+            raise ValueError("Missing ForgeBootstrap game jar")
+        forge_client.check(libs / client_jar, target)
     neo = target["loader"] == "neoforge"
-    if not modern:
+    if not modern and not forge:
         jvm = [Template(s).substitute(version_name=mc, library_directory="fml-libraries", classpath_separator=":")
                for s in info["arguments"]["jvm"]]
         game = info["arguments"]["game"]
@@ -115,7 +144,7 @@ def runtime(folder, instance, cache, target, offline):
     if modern:
         add("net/neoforged", "minecraft-client-patched", target["loaderVersion"])
         add("net/neoforged", "neoforge", target["loaderVersion"], "-universal")
-    else:
+    elif not forge:
         for item in jvm[jvm.index("-p") + 1].split(":"):
             module = stage(Path(item).relative_to("fml-libraries"))
             # BootstrapLauncher 2 rejects module-path jars repeated on a relocated classpath.
@@ -129,28 +158,40 @@ def runtime(folder, instance, cache, target, offline):
             for name in ("fmlcore", "javafmllanguage", "lowcodelanguage", "mclanguage"):
                 add(group, name, version)
     compile_probe(folder, target, extras + cp)
+    quick_play = [] if defer_world(target) else ["--quickPlaySingleplayer", "HaloTest"]
     return ["-Xmx2304m", "-XX:ActiveProcessorCount=4", *jvm, "-cp", os.pathsep.join(map(str, cp)),
-            MODERN_MAIN if modern else MAIN, *game, "--username", "HaloTest", "--version", mc, "--accessToken", "0",
+            info["mainClass"], *game, "--username", "HaloTest", "--version", mc, "--accessToken", "0",
             "--gameDir", str(folder), "--assetsDir", str(assets), "--assetIndex", index,
-            "--width", "960", "--height", "540", "--quickPlaySingleplayer", "HaloTest"]
+            "--width", "960", "--height", "540", *quick_play]
+
+
+def defer_world(target):
+    """Forge 49 Quick Play can open the world before loot modifiers are ready."""
+    return target["loader"] == "forge" and target["minecraft"] == "1.20.4"
 
 
 def compile_probe(folder, target, cp):
     """Private test mod, compiled against installed SRG/Mojang names without Halo or any Kotlin jar."""
-    neo = target["loader"] == "neoforge"
+    official = target["loader"] == "neoforge" or target.get("forgeBootstrap") == "official"
     src = (ROOT / "tools/legacy-test/NoCursorMixin.java").read_text(encoding="utf8")
     guard = folder / "NoCursorMixin.java"
     guard.write_text(src.replace("net.minecraft.class_3675", "com.mojang.blaze3d.platform.InputConstants")
                      .replace("class_3675", "InputConstants")
-                     .replace("method_15984", "grabOrReleaseMouse" if neo else "m_84833_"), encoding="utf8")
+                     .replace("method_15984", "grabOrReleaseMouse" if official else "m_84833_"), encoding="utf8")
     classes = folder / "classes"
     classes.mkdir()
     modern = target["family"] == "neoforge-modern"
-    release = 25 if modern else 21 if neo else 17
+    release = halo_isolated.game_java(target["minecraft"])
     driver = PROBE / target["loader"]
-    extra = [driver / (target["adapter"] if modern else "legacy") / "View.java"] if neo else []
+    view = driver / "View.java"
+    extra = []
+    if defer_world(target):
+        extra.append(driver / "StartFromTitle.java")
+    if official:
+        extra.append(PROBE / "official/OfficialProbe.java")
+        view = driver / target["adapter"] / "View.java" if modern else PROBE / "official/legacy/View.java"
     cmd = ["javac", "--release", str(release), "-proc:none", "-encoding", "UTF-8",
-           "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver / "Driver.java", *extra,
+           "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver / "Driver.java", view, *extra,
            PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java"]
     with (folder / "javac.log").open("wb") as stream:
         subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, check=True,
@@ -160,8 +201,10 @@ def compile_probe(folder, target, cp):
     if not (classes / "test/mixin/NoCursorMixin.class").is_file():
         raise ValueError("Missing cursor guard")
     with zipfile.ZipFile(folder / "mods/halo-probe.jar", "x") as jar:
+        neo = target["loader"] == "neoforge"
         if not modern:
-            jar.writestr("pack.mcmeta", json.dumps({"pack": {"pack_format": 34 if neo else 15, "description": "Halo test"}}))
+            pack = {"1.20.1": 15, "1.20.4": 22, "1.20.6": 32}.get(target["minecraft"], 34)
+            jar.writestr("pack.mcmeta", json.dumps({"pack": {"pack_format": pack, "description": "Halo test"}}))
         for p in classes.rglob("*.class"):
             jar.write(p, p.relative_to(classes))
         toml = ('modLoader="javafml"\nloaderVersion="[' + target["fmlMajor"] + ',)"\nlicense="MIT"\n'
@@ -233,15 +276,16 @@ def main():
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
     if args.mode == "preflight":
-        if target["family"] != "neoforge-modern" or args.mod or args.candidate or args.sha:
-            p.error("preflight needs a 26.x NeoForge target without Halo, candidate or other mods")
+        if not preflight_supported(target) or args.mod or args.candidate or args.sha:
+            p.error("preflight needs ForgeBootstrap or NeoForge 26.x without Halo, candidate or other mods")
         folder = WORK / "preflight" / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-" + args.target)
         print(folder, flush=True)
         (folder / "mods").mkdir(parents=True)
         (folder / "config").mkdir()
         code = launch(folder, args, target, None)
-        verify_preflight(folder, code)
-        print("PREFLIGHT", args.target, "Java 25 isolated vanilla scene only; no Halo or UI")
+        java = halo_isolated.game_java(target["minecraft"])
+        verify_preflight(folder, code, java)
+        print("PREFLIGHT", args.target, f"Java {java} isolated vanilla scene only; no Halo or UI")
         return
     if not args.mod:
         p.error("Halo tests require explicit native dependencies via --mod")
@@ -261,14 +305,18 @@ def main():
         raise SystemExit(1)
 
 
-def verify_preflight(folder, code):
+def preflight_supported(target):
+    return target["family"] == "neoforge-modern" or bool(target.get("forgeBootstrap"))
+
+
+def verify_preflight(folder, code, java):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     required = (halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
-                "FMLPROBE Java 25 world", "FMLPROBE PREFLIGHT world and cameras ready")
+                f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
     if (code or "FMLPROBE FAIL" in log or "FMLPROBE PASS" in log or not all(m in log for m in required)
             or {f.name for f in (folder / "mods").iterdir()} != {"halo-probe.jar"}
             or not all((folder / "screenshots" / f).is_file() for f in ("beacon.png", "player.png"))):
-        raise ValueError(f"Java 25 client preflight failed ({code}); see {folder / 'run.log'}")
+        raise ValueError(f"Java {java} client preflight failed ({code}); see {folder / 'run.log'}")
 
 
 def record(folder, target, binary, mode, mods, pack, run, *, expected=None, standalone=True):
@@ -311,8 +359,8 @@ def record(folder, target, binary, mode, mods, pack, run, *, expected=None, stan
 
 def launch(folder, args, target, binary):
     if args.mode == "preflight":
-        if binary is not None or args.mod or target["family"] != "neoforge-modern":
-            raise ValueError("Preflight may only load the private Java 25 probe")
+        if binary is not None or args.mod or not preflight_supported(target):
+            raise ValueError("Preflight may only load the private probe")
     for mod in ([] if args.mode == "preflight" else [binary, *args.mod]):
         dest = folder / "mods" / mod.name
         if dest.exists() or mod.suffix != ".jar" or mod.name == "halo-probe.jar":

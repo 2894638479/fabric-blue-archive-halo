@@ -52,7 +52,7 @@ def check_sources(src, target):
     roots.append(loader)
     if fml:
         if not modern:
-            if target.get("renderHook") == "entity-120":
+            if target.get("renderHook") == "entity-120" or target["loader"] == "forge":
                 required.append(src / "loaders/fml/phase.accesswidener")
             roots.append(src / "loaders/fml")
             required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
@@ -218,11 +218,21 @@ def check(root):
         if {"uiAdapter", "uiCore", "uiLoader", "uiFabricKotlin"}.intersection(target):
             raise ValueError(f"{name}: per-target UI overrides are obsolete")
         required = ["fabricApi", "modMenu"]
+        if family == "forge-yarn":
+            runtime = {"1.20.1": ("47", None), "1.20.4": ("49", "srg"),
+                       "1.20.6": ("50", "official"), "1.21.1": ("52", "official")}
+            major, naming = runtime.get(target["minecraft"], (None, None))
+            if (not major or target.get("forgeBootstrap") != naming or target.get("fmlMajor") != major
+                    or not re.fullmatch(major + r"\.\d+\.\d+", str(target.get("loaderVersion")))
+                    or (naming and ("nativeReview" in target or target.get("releaseReady") is not False))):
+                raise ValueError(f"{name}: invalid Forge runtime or release status")
+        elif "forgeBootstrap" in target:
+            raise ValueError(f"{name}: Forge bootstrap on a foreign loader")
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             profiles = ({"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
-                        if loader == "neoforge" else {"entity-120"})
+                        if loader == "neoforge" else {"entity-120", "entity"})
             if not legacy:
                 mc = target["minecraft"]
                 prefix = mc + (".0" if mc.count(".") == 1 else "")
@@ -333,7 +343,8 @@ def affected(targets, changed, root=ROOT):
             owners = [n for n, t in targets.items() if t["family"] in MODERN
                       and (parts[3:5] != ["client", "fabric"] or t["loader"] == "fabric")]
         elif path == "src/loaders/fml/phase.accesswidener":
-            owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("renderHook") == "entity-120"]
+            owners = [n for n, t in targets.items() if t["family"] == "forge-yarn"
+                      or (t["family"] in FML_YARN and t.get("renderHook") == "entity-120")]
         elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
         elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:

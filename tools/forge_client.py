@@ -1,0 +1,56 @@
+"""Verify the production ForgeBootstrap client, not the SRG development jar."""
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+POSE = "Lcom/mojang/blaze3d/vertex/PoseStack;"
+MATRIX = "Lorg/joml/Matrix4f;"
+BUFFER = "Lnet/minecraft/client/renderer/MultiBufferSource;"
+STAGE = "net/minecraftforge/client/event/RenderLevelStageEvent$Stage"
+
+
+def check(client, target):
+    java_home = os.environ.get("JAVA_HOME")
+    javap = str(Path(java_home) / "bin/javap") if java_home else "javap"
+    classes = ["net.minecraft.client.renderer." + name for name in
+               ("LevelRenderer", "entity.player.PlayerRenderer", "blockentity.BeaconRenderer", "FogRenderer")]
+    result = subprocess.run([javap, "-p", "-s", "-c", "-classpath", str(client), *classes],
+                            capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    validate(result.stdout.decode(errors="replace").replace("\r", ""), target)
+
+
+def validate(text, target):
+    official = target["forgeBootstrap"] == "official"
+    world, getter, player, beam, fog = (("renderLevel", "getRenderableBlockEntities", "render",
+                                       "renderBeaconBeam", "setupFog") if official else
+                                      ("m_109599_", "m_293674_", "m_7392_", "m_112176_", "m_234172_"))
+
+    def method(name, descriptor=None):
+        suffix = re.escape(descriptor) if descriptor else r"[^\n]+"
+        matches = list(re.finditer(r"(?m)^  [^ \n][^\n]* " + name + r"\([^\n]*\);\n    descriptor: "
+                                   + suffix + r"$", text))
+        if len(matches) != 1:
+            raise ValueError(f"Forge client: expected one {name} overload")
+        return text[matches[0].end():].split("\n\n", 1)[0]
+
+    code = method(world)
+    stage = STAGE + ".AFTER_ENTITIES:"
+    stack = MATRIX if official else POSE
+    dispatch = STAGE + ".dispatch:(Lnet/minecraft/client/renderer/LevelRenderer;" + stack + MATRIX
+    section = ("net/minecraft/client/renderer/chunk/SectionRenderDispatcher$CompiledSection."
+               + getter + ":()Ljava/util/List;")
+    if code.count(stage) != 1 or code.count(section) != 1 or code.index(stage) >= code.index(section):
+        raise ValueError("Forge client: unexpected entity / block entity order")
+    hook = code.split(stage, 1)[1].split(section, 1)[0]
+    if hook.count(dispatch) != 1:
+        raise ValueError("Forge client: changed AFTER_ENTITIES signature")
+    # 50/52 dispatch the view rotation twice. Do not assume this if a patch
+    # starts passing two different transforms or a mutable stack instead.
+    if official and not re.search(r"aload_0\s+\d+: aload\s+(\d+)\s+\d+: aload\s+\1\b", hook.split(dispatch)[0]):
+        raise ValueError("Forge client: review the view matrix passed to AFTER_ENTITIES")
+    method(player, "(Lnet/minecraft/client/player/AbstractClientPlayer;FF" + POSE + BUFFER + "I)V")
+    rgb = "FJII[F" if target["renderHook"] == "entity-120" else "FJIII"
+    method(beam, "(" + POSE + BUFFER + rgb + ")V")
+    method(fog, "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/FogRenderer$FogMode;FZF)V")

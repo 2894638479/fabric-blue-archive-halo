@@ -21,7 +21,8 @@ python tools/halo.py build fabric-1.20.1
 python tools/halo.py build neoforge-1.21.11 neoforge-1.21.10 neoforge-1.21.9
 python tools/halo.py build neoforge-1.21.8 neoforge-1.21.7 neoforge-1.21.6 neoforge-1.21.5
 python tools/halo.py build neoforge-1.21.4 neoforge-1.21.3 neoforge-1.21.2 neoforge-1.21.1
-python tools/halo.py build neoforge-1.20.6 forge-1.20.1
+python tools/halo.py build neoforge-1.20.6
+python tools/halo.py build forge-1.21.1 forge-1.20.6 forge-1.20.4 forge-1.20.1
 python tools/halo.py build --all --plan
 python tools/halo.py build --affected
 python tools/halo.py verify --affected HEAD~1 --plan
@@ -51,6 +52,8 @@ python tools/halo.py verify --all --plan
 | neoforge-1.21.2、neoforge-1.21.3、neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
 | neoforge-1.20.6 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
+| forge-1.21.1 | builds/forge / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
+| forge-1.20.6、forge-1.20.4 | builds/forge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
 
 `backend` 列只表示游戏内图形后端。对 Fabric，根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
@@ -94,7 +97,7 @@ python tools/fml_smoke.py neoforge-26.2 preflight --instance <独立客户端目
 - `preflight` **不装 Halo 或 KotlinMCUI**。只检查 Java 25、进世界、静音、鼠标保护、信标光柱和铁块底座、两种视角及截图。原图和日志在 `build/production-test/preflight/`；不写入 Halo 测试矩阵或发布证据。禁止传入 `--mod` 和候选包。
 - 有对应依赖后再使用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 走实际 Halo 验收。无原生配置文件时 `--all` 跳过，显式点名则报错。不得用 1.21.1 后端替代。
 
-### Forge 1.20.1 与 NeoForge 1.20.6、1.21.x
+### Forge 与 NeoForge 1.x
 
 NeoForge 1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
 
@@ -128,7 +131,28 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 | Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
-`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 1.20.1 与 NeoForge 1.20.6 共用渲染常量访问规则，只有 Forge 嵌套 MixinExtras。NeoForge 1.20.6 使用 [1.20.6 映射补丁](https://maven.architectury.dev/dev/architectury/yarn-mappings-patch-neoforge/)，误用 1.21 补丁会出现 renderHotbar 映射冲突。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 各目标与 NeoForge 1.20.6 共用渲染常量访问规则，只有 Forge 嵌套 MixinExtras。NeoForge 1.20.6 使用 [1.20.6 映射补丁](https://maven.architectury.dev/dev/architectury/yarn-mappings-patch-neoforge/)，误用 1.21 补丁会出现 renderHotbar 映射冲突。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+
+#### Forge 生产环境
+
+| MC | Forge | Java | 正式客户端 | AFTER_ENTITIES |
+| --- | --- | --- | --- | --- |
+| 1.20.1 | 47.4.6 | 17 | BootstrapLauncher / SRG / CompiledChunk | 原矩阵栈 |
+| 1.20.4 | 49.2.13 | 17 | ForgeBootstrap / SRG / CompiledSection | 原矩阵栈 |
+| 1.20.6 | 50.2.17 | 21 | ForgeBootstrap / 官方名 / CompiledSection | 新矩阵栈、RGB 浮点数组 |
+| 1.21.1 | 52.1.22 | 21 | ForgeBootstrap / 官方名 / CompiledSection | 新矩阵栈、ARGB 整数 |
+
+- [版本表](../gradle/targets.json)中的 `forgeBootstrap` 指正式客户端成员命名，不是编译期 Yarn 名称。49、50、52 的安装目录名均为 `<mc>-forge-<版本>`，启动参数为 `--launchTarget forge_client`，补丁客户端和 universal 都在类路径上；47 的旧模块路径和分包流程不变。
+- 50/52 的开发包虽为 `universal-srg`，正式客户端却使用官方方法名。当前 Loom 已能直接输出匹配的 class、Mixin 选择器和访问规则，禁止再二次重映射。检查成品，不根据开发包名猜测。
+- Forge 50/52 的补丁在实体渲染后把相机旋转矩阵传入两个矩阵参数，不能把它重新乘进信标矩阵。和原版的区块实体渲染一样使用独立栈，只在共用回调中做一次相机平移。47/49 继续使用事件提供的栈。
+- [原生探针](../tools/fml_smoke.py)在 49/50/52 上先校验安装清单与库摘要，再用 [javap 检查器](../tools/forge_client.py)对照被安装器实际打过补丁的客户端，验证阶段、区块过滤、玩家、信标和雾效目标。需要 JDK 中的 javap。安装版本不符或关键重载变化应报错，不切换到别的加载器。
+- 仅 Forge 1.20.4 的测试探针等待标题页加载完成，再通过游戏自身的单人世界入口打开测试存档。该版本的 Quick Play 可能在 Forge 加载战利品修改器之前就启动集成服务器；此处理不打入 Halo 成品。
+
+```text
+python tools/fml_smoke.py forge-1.21.1 preflight --instance <独立客户端目录> --offline
+```
+
+`preflight` 同样适用 Forge 1.20.4、1.20.6；只加载测试探针，不能证明 Halo 或配置页可用。正式验收必须提供当前目标的依赖和 Halo，见下文。
 
 ### 隔离客户端回归
 

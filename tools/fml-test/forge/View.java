@@ -1,0 +1,25 @@
+package test;
+
+import java.io.File;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.Screen;
+
+/** Forge 47 and 49 use SRG production names. */
+abstract class View extends Probe {
+    void setScreen(Screen screen) { mc().m_91152_(screen); }
+    Minecraft mc() { return Minecraft.m_91087_(); }
+    boolean inWorld() { return mc().f_91074_ != null && mc().f_91073_ != null; }
+    Object screen() { return mc().f_91080_; }
+    boolean hudHidden() { return mc().f_91066_.f_92062_; }
+    void command(String text) { mc().m_91403_().m_246623_(text); }
+    void thirdPerson() { mc().f_91066_.m_92157_(CameraType.THIRD_PERSON_BACK); }
+    void capture(String name) {
+        Screenshot.m_92295_(new File("."), name, mc().m_91385_(),
+                result -> System.out.println("FMLPROBE shot=" + name));
+    }
+    String title() { return mc().f_91080_.m_96636_().getString(); }
+    void closeMenu() { mc().f_91080_.m_7379_(); }
+    void stop() { mc().m_91395_(); }
+}

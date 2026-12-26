@@ -23,7 +23,8 @@ def release_enabled(target, props):
     loader = halo.FML.get(target.get("family"))
     mc = target.get("minecraft", "")
     version = target.get("loaderVersion", "")
-    if (target.get("family") not in halo.FML_YARN or target.get("releaseReady") is not True or not loader or target.get("loader") != loader
+    if (target.get("family") not in halo.FML_YARN or "forgeBootstrap" in target
+            or target.get("releaseReady") is not True or not loader or target.get("loader") != loader
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version)
             or not re.fullmatch(r"[1-9][0-9]*", target.get("fmlMajor", ""))
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))
@@ -58,7 +59,7 @@ def descriptor(data, target, props):
         raise ValueError("missing NeoForge mixin registration")
 
 
-def check_classes(jar, neo):
+def check_classes(jar, neo, *, official=False):
     illegal = (b"thedarkcolour/kotlinforforge/", b"dev/nyon/klf/", b"net/fabricmc/",
                b"com/terraformersmc/", b"net/minecraftforge/" if neo else b"net/neoforged/")
     for name in jar.namelist():
@@ -67,6 +68,8 @@ def check_classes(jar, neo):
         if not name.startswith(halo.PACKAGE + "/"):
             raise ValueError(f"unexpected bundled class in FML jar: {name}")
         body = jar.read(name)
+        if official and re.search(rb"[mf]_[0-9]+_", body):
+            raise ValueError(f"SRG member in official-name jar: {name}")
         if any(lib in body for lib in illegal):
             raise ValueError(f"foreign loader reference in {name}")
 
@@ -74,7 +77,7 @@ def check_classes(jar, neo):
 QUEUED = {"queued", "queued-setup"}
 
 
-def check_render_hooks(profile, world, player, *, neo=False):
+def check_render_hooks(profile, world, player, *, neo=False, forge=None):
     # These are the remapped @Mixin owners and @Inject target strings. 1.21.2+
     # split block-entity rendering and have two render overloads; only hook the typed one.
     if profile in QUEUED:
@@ -83,16 +86,17 @@ def check_render_hooks(profile, world, player, *, neo=False):
                   "FLnet/minecraft/client/renderer/state/LevelRenderState;"
                   "Lnet/minecraft/client/renderer/culling/Frustum;)V")
         getter, method = "getRenderableBlockEntities", "submit"
-    elif profile == "entity-120" and neo:
+    elif profile == "entity-120" and (neo or forge == "official"):
         render, getter, method = "renderLevel", "getRenderableBlockEntities", "render"
     elif profile == "entity-120":
-        render, getter, method = "m_109599_", "m_112773_", "m_7392_"
+        render, getter, method = "m_109599_", ("m_293674_" if forge == "srg" else "m_112773_"), "m_7392_"
     elif profile in {"entity", "state", "pipeline", "pipeline-fog"}:
         render = "renderLevel" if profile == "entity" else "renderBlockEntities"
         getter, method = "getRenderableBlockEntities", "render"
     else:
         raise ValueError("unknown FML render profile")
-    chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" and not neo else "SectionRenderDispatcher$CompiledSection"
+    chunk = ("ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" and not neo and not forge
+             else "SectionRenderDispatcher$CompiledSection")
     if profile in QUEUED or profile == "pipeline-fog":
         chunk = "SectionMesh"
     target = f"Lnet/minecraft/client/renderer/chunk/{chunk};{getter}()Ljava/util/List;"
@@ -107,6 +111,16 @@ def check_render_hooks(profile, world, player, *, neo=False):
                  f"Lnet/minecraft/client/renderer/{output})V")
     if f"Lnet/minecraft/client/renderer/entity/{owner};".encode() not in player or signature.encode() not in player:
         raise ValueError("wrong FML player mixin overload")
+
+
+def check_forge_stage(bootstrap, client):
+    # Forge 49 exposes the current stack. 50/52 pass the view rotation instead.
+    pose = b"Lcom/mojang/blaze3d/vertex/PoseStack;"
+    matrix = b"Lorg/joml/Matrix4f;" if bootstrap == "official" else pose
+    if (bootstrap not in {"srg", "official"} or b"AFTER_ENTITIES" not in client
+            or b"()" + matrix not in client or b"(" + matrix + b")" + pose not in client
+            or b"renderCachedBeacons" not in client):
+        raise ValueError("wrong Forge beacon stage or stack adapter")
 
 
 def check_neo_stage(stage, listener, queued_world=None):
@@ -175,7 +189,7 @@ def inspect_binary(path, version, target, props):
         descriptor(tomllib.loads(jar.read(descriptor_name).decode()), target, props)
         if jar.read(halo.UI_MARKER).decode().split() != [pkg.replace("/", ".") + ".GuiEntry", "client"]:
             raise ValueError("wrong KotlinMCUI GUI entry")
-        check_classes(jar, neo)
+        check_classes(jar, neo, official=target.get("forgeBootstrap") == "official")
         entry = jar.read(f"{pkg}/HaloMod.class")
         ctor = (b"(Lnet/neoforged/bus/api/IEventBus;)V" if neo else
                 b"(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V")
@@ -218,8 +232,14 @@ def inspect_binary(path, version, target, props):
             return
         # Loom statically remaps these injectors; a class file alone isn't evidence
         # that the strings embedded in its annotations were remapped.
+        bootstrap = target.get("forgeBootstrap")
+        if bootstrap:
+            check_forge_stage(bootstrap, jar.read(f"{pkg}/Client.class"))
+            expected = 65 if bootstrap == "official" else 61
+            if int.from_bytes(entry[6:8], "big") != expected:
+                raise ValueError("incorrect Forge Java version")
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
-                           jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo)
+                           jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"), neo=neo, forge=bootstrap)
         if neo:
             listener = jar.read(f"{pkg}/Client.class")
             stage = f"{pkg}/BeaconStageKt.class"
@@ -236,15 +256,15 @@ def inspect_binary(path, version, target, props):
         profile = target["renderHook"]
         if profile in QUEUED or profile in {"pipeline", "pipeline-fog"}:
             check_pipeline(profile, jar.read(f"{pkg}/mixin/BackgroundRendererMixin.class"), rules)
-        check_beam_rule(profile, rules, neo=neo)
+        check_beam_rule(profile, rules, official=neo or bootstrap == "official")
 
 
-def check_beam_rule(profile, rules, *, neo=False):
+def check_beam_rule(profile, rules, *, official=False):
     owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
     if profile in QUEUED:
         beam, output, args = "submitBeaconBeam", "SubmitNodeCollector", "FFIII"
     elif profile == "entity-120":
-        beam, output, args = "renderBeaconBeam" if neo else "m_112176_", "MultiBufferSource", "FJII[F"
+        beam, output, args = "renderBeaconBeam" if official else "m_112176_", "MultiBufferSource", "FJII[F"
     else:
         beam, output = "renderBeaconBeam", "MultiBufferSource"
         args = "FFJIII" if profile in {"pipeline", "pipeline-fog"} else "FJIII"

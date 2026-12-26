@@ -6,4 +6,4 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
 apply from: file('../../gradle/halo-fml.gradle')
-kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+kotlin.compilerOptions.jvmTarget.set(JvmTarget.fromTarget(java.targetCompatibility.majorVersion))

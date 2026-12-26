@@ -3,6 +3,8 @@ package io.github.u2894638479.bahalo
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
 import net.minecraft.block.entity.BlockEntityType
+import net.minecraft.client.util.math.MatrixStack
+import org.joml.Matrix4f
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent
 import net.minecraftforge.client.event.EntityRenderersEvent
 import net.minecraftforge.client.event.RenderLevelStageEvent
@@ -27,6 +29,12 @@ class HaloMod(context: FMLJavaModLoadingContext) {
     }
 }
 
+// Older Forge supplies the active stack. 50/52 dispatch AFTER_ENTITIES with
+// the view rotation in both matrix slots. Vanilla draws block entities
+// with a fresh stack there; applying that rotation again would displace rings.
+private fun beaconStack(stack: MatrixStack?) = stack
+private fun beaconStack(@Suppress("UNUSED_PARAMETER") view: Matrix4f) = MatrixStack()
+
 private object Client {
     fun register(modBus: IEventBus) {
         modBus.addListener { event: EntityRenderersEvent.RegisterRenderers ->
@@ -36,7 +44,7 @@ private object Client {
         EVENT_BUS.addListener { _: ClientPlayerNetworkEvent.LoggingOut -> Config.instance.roster.disconnect() }
         EVENT_BUS.addListener { event: RenderLevelStageEvent ->
             if (event.stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-                renderCachedBeacons(event.poseStack, event.camera, event.partialTick)
+                renderCachedBeacons(beaconStack(event.poseStack), event.camera, event.partialTick)
             }
         }
         // KotlinMCUI may install its host after mod construction. Headless has no screen.

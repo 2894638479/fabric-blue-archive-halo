@@ -139,9 +139,9 @@ abstract class Probe {
             case WORLD -> {
                 if (!inWorld() || screen() != null) return;
                 if (preflight) {
-                    if (Runtime.version().feature() != 25 || getClass().getResource("/io/github/u2894638479/bahalo/HaloMod.class") != null)
-                        throw new AssertionError("Expected Java 25 without Halo");
-                    System.out.println("FMLPROBE Java 25 world");
+                    if (getClass().getResource("/io/github/u2894638479/bahalo/HaloMod.class") != null)
+                        throw new AssertionError("Expected preflight without Halo");
+                    System.out.println("FMLPROBE Java " + Runtime.version().feature() + " world");
                 } else {
                     checkRegistry();
                     checkCache(!mode.equals("direct"));
