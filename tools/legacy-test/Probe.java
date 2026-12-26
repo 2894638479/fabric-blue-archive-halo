@@ -141,6 +141,9 @@ public final class Probe implements ClientModInitializer {
                 // ready. Rebuild once from the completed world, never in response to pixels.
                 if (!terrainRebuilt) {
                     terrainRebuilt = true;
+                    // Clear setup command feedback before the settling delay. Its overlay
+                    // tints the iron platform on fast runs. Keep HUD visibility unchanged.
+                    client.field_1705.method_1743().method_1808(false); // ChatHud.clear(false)
                     client.field_1769.method_3279(); // WorldRenderer.reload()
                     System.out.println("HALOPROBE TERRAIN REBUILD");
                     delay = 40;
