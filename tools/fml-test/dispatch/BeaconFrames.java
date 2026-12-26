@@ -2,7 +2,7 @@ package test;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
-/** Observe the world boundary independently from the production mixin being tested. */
+/** Observe the world boundary independently from the production mixin or event being tested. */
 public final class BeaconFrames {
     private static boolean rendering;
     private static int calls;

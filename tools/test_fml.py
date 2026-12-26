@@ -218,7 +218,7 @@ class FmlTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "levelStage"):
                 halo.check_sources(halo.ROOT / "src", dict(t, levelStage="event"))
         with self.assertRaises(ValueError):
-            fml_smoke.pass_payload(self.native["forge-1.21.1"])
+            fml_smoke.pass_payload(dict(self.native["forge-1.21.1"], levelStage="unknown"))
 
     def test_forge_bus_generation_and_non_cancelling_join(self):
         common = (b"EntityRenderersEvent$RegisterRenderers registerBlockEntityRenderer "
@@ -350,10 +350,66 @@ class FmlTests(unittest.TestCase):
                 with self.subTest(name=name, change=change), self.assertRaises(ValueError):
                     fml_smoke.modern_args({**profile, **change}, target)
 
-    def test_pass_probe_is_limited_to_real_java_injection_points(self):
-        for target in self.native.values():
-            self.assertEqual(fml_smoke.supports_pass_check(target),
-                             target["levelStage"] in {"modern", "pass", "queued"})
+    def test_dispatch_supported_only_for_recognized_native_stages(self):
+        for target in self.targets.values():
+            self.assertEqual(fml_smoke.supports_pass_check(target), target["loader"] != "fabric")
+        for name in ("forge-1.20.1", "neoforge-1.21.6"):
+            self.assertFalse(fml_smoke.supports_pass_check(dict(self.targets[name], levelStage="unknown")))
+
+    def test_event_probe_only_extracts_verified_subscription_and_referenced_helpers(self):
+        stage = fml_smoke.STAGE_CLASS
+        forge = f"{halo.PACKAGE}/ForgeEventsKt"
+        tick = f"{halo.PACKAGE}/TickProgressKt"
+        for key, helper in (("forge-1.20.1", forge), ("neoforge-1.20.6", None),
+                            ("neoforge-1.21.2", tick), ("neoforge-1.21.8", tick)):
+            target = self.native[key]
+            with self.subTest(name=key), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "dev.jar"
+                body = (helper or "no helper").encode()
+                with zipfile.ZipFile(path, "w") as jar:
+                    jar.writestr(stage, body)
+                    for extra in (forge, tick, f"{halo.PACKAGE}/HaloMod", f"{halo.PACKAGE}/GuiEntry"):
+                        jar.writestr(extra + ".class", extra.encode())
+                with patch("halo.binary_path", return_value=(path, "test")), patch("halo.inspect_binary") as inspect:
+                    expected = {stage: body}
+                    if helper:
+                        expected[helper + ".class"] = helper.encode()
+                    self.assertEqual(expected, fml_smoke.pass_payload(target))
+                    inspect.assert_called_once_with(halo.ROOT, path, "test", target)
+                    inspect.side_effect = ValueError("invalid jar")
+                    with self.assertRaisesRegex(ValueError, "invalid jar"):
+                        fml_smoke.pass_payload(target)
+
+    def test_event_probe_uses_only_the_compiler_stdlib_from_the_trusted_cache(self):
+        with patch("fml_smoke.cached_mod") as cached:
+            fml_smoke.event_runtime(Path("cache"))
+            cache, group, artifact, version = cached.call_args.args
+            self.assertEqual((cache, group, artifact), (Path("cache"), "org.jetbrains.kotlin", "kotlin-stdlib"))
+            self.assertRegex(version, r"^[0-9]+[.][0-9]+[.][0-9]+$")
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(FileNotFoundError, "kotlin-stdlib"):
+                fml_smoke.event_runtime(Path(tmp))
+
+    def test_event_probe_requires_both_renderer_registration_and_frame_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "mods").mkdir()
+            (folder / "screenshots").mkdir()
+            for shot in ("beacon.png", "player.png"):
+                (folder / "screenshots" / shot).touch()
+            payload = {fml_smoke.STAGE_CLASS: b"actual listener"}
+            with zipfile.ZipFile(folder / "mods/halo-probe.jar", "w") as jar:
+                jar.writestr(fml_smoke.STAGE_CLASS, payload[fml_smoke.STAGE_CLASS])
+            log = ("HALO ISOLATED Xvfb :142\nOpenAL initialized on device No Output\nHALOTEST CURSOR suppressed\n"
+                   "FMLPROBE Java 21 world\nFMLPROBE PREFLIGHT world and cameras ready\n")
+            renderer = "FMLPROBE event beacon renderer constructed\n"
+            frames = "FMLPROBE one beacon callback per frame\n"
+            for missing in (renderer, frames):
+                (folder / "run.log").write_text(log + missing)
+                with self.assertRaises(ValueError):
+                    fml_smoke.verify_preflight(folder, 0, 21, payload)
+            (folder / "run.log").write_text(log + renderer + frames)
+            fml_smoke.verify_preflight(folder, 0, 21, payload)
 
     def test_preflight_is_not_halo_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -380,7 +436,7 @@ class FmlTests(unittest.TestCase):
                 fml_smoke.verify_preflight(folder, 0, 25, payload)
             (folder / "run.log").write_text(log + "\nFMLPROBE one beacon callback per frame")
             fml_smoke.verify_preflight(folder, 0, 25, payload)
-            with self.assertRaisesRegex(ValueError, "verified beacon mixin"):
+            with self.assertRaisesRegex(ValueError, "verified beacon dispatch"):
                 fml_smoke.verify_preflight(folder, 0, 25, {fml.FORGE_PASS: b"other"})
             setup = f"{halo.PACKAGE}/mixin/RenderSetupMixin.class"
             with zipfile.ZipFile(folder / "mods/halo-probe.jar", "a") as jar:

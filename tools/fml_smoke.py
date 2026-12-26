@@ -15,7 +15,7 @@ import forge_client
 import halo
 import halo_isolated
 import halo_report
-from halo_production import ROOT, WORK, configure_shader, digest
+from halo_production import ROOT, WORK, cached_mod, configure_shader, digest
 from legacy_production import CONFIG, create_world, world_version
 
 PROBE = ROOT / "tools/fml-test"
@@ -130,18 +130,40 @@ def profile_id(target):
     return "neoforge-" + version
 
 
+EVENT_STAGES = {"event", "enum", "typed"}
+STAGE_CLASS = f"{halo.PACKAGE}/BeaconStageKt.class"
+
+
+def event_runtime(cache):
+    """Use the build's plain Kotlin stdlib, not a language provider or a UI bundle."""
+    pin = (ROOT / "gradle/halo-kotlin-plugins.gradle").read_text(encoding="utf8")
+    versions = re.findall(r"(?m)^def kotlinVersion = '([0-9.]+)'$", pin)
+    if len(versions) != 1:
+        raise ValueError("Expected one pinned Kotlin compiler version for the event probe")
+    return cached_mod(cache, "org.jetbrains.kotlin", "kotlin-stdlib", versions[0])
+
+
 def supports_pass_check(target):
-    return target["family"] in halo.FML and target.get("levelStage") in {"pass", "queued", "modern"}
+    return target["family"] in halo.FML and target.get("levelStage") in EVENT_STAGES | {"pass", "queued", "modern"}
 
 
 def pass_payload(target):
-    """Isolate the verified Java injectors, never the full mod or backend."""
+    """Isolate the verified dispatch code, never the full mod or backend."""
     if not supports_pass_check(target):
-        raise ValueError("Pass check needs an FML block entity pass")
+        raise ValueError("Dispatch check needs a supported native render stage")
     name = target["loader"] + "-" + target["minecraft"]
     path, version = halo.binary_path(ROOT, name, target)
     halo.inspect_binary(ROOT, path, version, target)
     with zipfile.ZipFile(path) as jar:
+        if target["levelStage"] in EVENT_STAGES:
+            # Use the production bus subscription and its exact tick conversion.
+            stage = jar.read(STAGE_CLASS)
+            result = {STAGE_CLASS: stage}
+            for helper in ("ForgeEventsKt", "TickProgressKt"):
+                path = f"{halo.PACKAGE}/{helper}"
+                if path.encode() in stage:
+                    result[path + ".class"] = jar.read(path + ".class")
+            return result
         if target["levelStage"] == "pass":
             return {n: jar.read(n) for n in (fml.FORGE_PASS, f"{halo.PACKAGE}/mixin/BeaconPassMixin.class")}
         # Keep only the Java injectors under test, excluding the Kotlin entry.
@@ -250,6 +272,8 @@ def runtime(folder, instance, cache, target, offline, payload=None):
         if not neo:
             for name in ("fmlcore", "javafmllanguage", "lowcodelanguage", "mclanguage"):
                 add(group, name, version)
+    if payload and STAGE_CLASS in payload:
+        cp.append(event_runtime(cache))
     compile_probe(folder, target, extras + cp, formats, payload)
     if defer_world(target):
         quick_play = []
@@ -276,17 +300,30 @@ def official_view(target):
     return "legacy"
 
 
-def adapt_driver(folder, driver, old, new):
-    source = driver.read_text(encoding="utf8")
-    if source.count(old) != 1:
-        raise ValueError(f"Unexpected native menu probe source: {driver}")
-    adapted = folder / driver.name
+def adapt_source(folder, path, old, new, *, count=1):
+    source = path.read_text(encoding="utf8")
+    if source.count(old) != count:
+        raise ValueError(f"Unexpected native probe source: {path}")
+    adapted = folder / path.name
     adapted.write_text(source.replace(old, new), encoding="utf8")
     return adapted
 
 
+def event_driver(folder, driver, target, payload):
+    """Pass the loader's real context to the unmodified production subscription."""
+    receiver = ("net.neoforged.bus.api.IEventBus" if target["loader"] == "neoforge"
+                else "net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext")
+    constructor = (f"public Driver({receiver} bus) {{\n"
+                   "        io.github.u2894638479.bahalo.BeaconStageKt.registerBeaconStage(bus);")
+    # Expose only the subscription's signature to javac, not the full mod jar.
+    api = folder / "event-api"
+    (api / STAGE_CLASS).parent.mkdir(parents=True)
+    (api / STAGE_CLASS).write_bytes(payload[STAGE_CLASS])
+    return adapt_source(folder, driver, "public Driver() {", constructor), api
+
+
 def compile_probe(folder, target, cp, formats, payload=None):
-    """Private test mod, compiled against installed SRG/Mojang names without Halo or any Kotlin jar."""
+    """Compile only the probe against the installed client, never a full Halo or KotlinMCUI jar."""
     official = target["loader"] == "neoforge" or target.get("forgeBootstrap") == "official"
     src = (ROOT / "tools/legacy-test/NoCursorMixin.java").read_text(encoding="utf8")
     guard = folder / "NoCursorMixin.java"
@@ -300,11 +337,11 @@ def compile_probe(folder, target, cp, formats, payload=None):
     driver = PROBE / target["loader"]
     view = driver / "View.java"
     driver_source = driver / "Driver.java"
-    # Keep the tick/menu probe shared. Only the native factory receiver differs.
+    # Keep the tick/menu probe shared across native factory signatures.
     if target["family"] == "forge-modern":
-        driver_source = adapt_driver(folder, driver_source, "ModList.get().", "ModList.")
+        driver_source = adapt_source(folder, driver_source, "ModList.get().", "ModList.")
     elif target["loader"] == "neoforge" and target["fmlMajor"] == "3":
-        driver_source = adapt_driver(folder, driver_source, "createScreen(mod,", "createScreen(mc(),")
+        driver_source = adapt_source(folder, driver_source, "createScreen(mod,", "createScreen(mc(),")
     extra = []
     if target["loader"] == "forge":
         extra.append(driver / halo.forge_bus(target) / "Ticks.java")
@@ -316,7 +353,14 @@ def compile_probe(folder, target, cp, formats, payload=None):
             extra.extend(check / "modern" / n for n in
                          ("FrameMixin.java", "Entry.java", "RenderParam.java", "ClientCacheBeaconsRenderer.java"))
         else:
-            extra.append(check / "FrameMixin.java")
+            frame = check / "FrameMixin.java"
+            if STAGE_CLASS in payload:
+                driver_source, api = event_driver(folder, driver_source, target, payload)
+                cp = [api, *cp]
+                extra.append(check / "BeaconHaloRenderer.java")
+                if not official:
+                    frame = adapt_source(folder, frame, '"renderLevel"', '"m_109599_"', count=2)
+            extra.append(frame)
             if target["levelStage"] == "queued":
                 extra.extend([check / "queued/ClientCacheBeaconsRenderer.java", check / "queued/FilterCheck.java"])
             else:
@@ -349,7 +393,8 @@ def compile_probe(folder, target, cp, formats, payload=None):
                 '[[mods]]\nmodId="halotest"\nversion="1.0.0"\ndisplayName="Halo test"\n')
         configs = ["halotest.mixins.json"]
         if payload:
-            configs.append(fml.FORGE_PASS)
+            if STAGE_CLASS not in payload:
+                configs.append(fml.FORGE_PASS)
             for name, data in payload.items():
                 jar.writestr(name, data)
         if neo:
@@ -435,14 +480,14 @@ def main():
     p.add_argument("--mod", action="append", type=Path, default=[], help="UI bundle or runtime jar (repeatable)")
     isolated_options(p)
     p.add_argument("--check-pass", action="store_true",
-                   help="preflight only: count calls from the local FML block entity mixin, no rendering")
+                   help="preflight only: verify the local event subscription or mixin without drawing Halo")
     p.add_argument("--pack", type=Path, help="shader zip for shader mode only")
     args = p.parse_args()
     if bool(args.pack) != (args.mode == "shader"):
         p.error("use --pack exactly in shader mode")
     target = targets[args.target]
     if args.check_pass and (args.mode != "preflight" or not supports_pass_check(target)):
-        p.error("--check-pass needs a pass, queued or modern FML preflight")
+        p.error("--check-pass needs a native dispatch preflight")
     if args.mode == "preflight":
         if not preflight_supported(target) or args.mod or args.candidate or args.sha:
             p.error("preflight needs a native loader without Halo, candidate or other mods")
@@ -479,13 +524,15 @@ def verify_preflight(folder, code, java, payload=None, *, after_title=False):
         raise ValueError(f"Expected one launch after title; see {folder / 'run.log'}")
     if payload:
         required += ("FMLPROBE one beacon callback per frame",)
+        if STAGE_CLASS in payload:
+            required += ("FMLPROBE event beacon renderer constructed",)
         if f"{halo.PACKAGE}/mixin/RenderSetupMixin.class" in payload:
             required += ("FMLPROBE render setup textures available",)
         if f"{halo.PACKAGE}/mixin/WorldRendererMixin.class" in payload:
             required += ("FMLPROBE section filter installed once",)
         with zipfile.ZipFile(folder / "mods/halo-probe.jar") as probe:
             if any(probe.read(n) != body for n, body in payload.items()):
-                raise ValueError("Probe did not use the verified beacon mixin")
+                raise ValueError("Probe did not use the verified beacon dispatch code")
     if (code or "FMLPROBE FAIL" in log or "FMLPROBE PASS" in log or not all(m in log for m in required)
             or {f.name for f in (folder / "mods").iterdir()} != {"halo-probe.jar"}
             or not all((folder / "screenshots" / f).is_file() for f in ("beacon.png", "player.png"))):

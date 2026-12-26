@@ -50,7 +50,9 @@ def plan(args, targets):
 def checks(target, dispatch):
     if not dispatch:
         return "原版场景"
-    extra = {"queued": " + 区块过滤", "modern": " + 纹理读取"}.get(target["levelStage"], "")
+    stage = target["levelStage"]
+    extra = (" + 渲染器注册" if stage in smoke.EVENT_STAGES
+             else {"queued": " + 区块过滤", "modern": " + 纹理读取"}.get(stage, ""))
     return "原版场景 + 每帧提交" + extra
 
 

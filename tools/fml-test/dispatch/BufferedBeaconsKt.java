@@ -4,8 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
 
 /**
- * Test-only sink for the unmodified production BeaconPassMixin. No Kotlin,
- * GUI or renderer is bundled. This verifies dispatch, not the rendered pixels.
+ * Sink for the unmodified BeaconPassMixin or event subscription. We check
+ * dispatch without loading Halo UI or drawing Halo geometry.
  */
 public final class BufferedBeaconsKt {
     public static void renderCachedBeacons(PoseStack pose, Camera camera, float partialTick) {

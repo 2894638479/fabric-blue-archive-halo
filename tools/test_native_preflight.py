@@ -33,12 +33,13 @@ class BatchTests(unittest.TestCase):
     def test_dry_plan_filters_to_supported_targets_and_never_loads_a_jar(self):
         args = self.args("--all", "--plan")
         tasks = {name: dispatch for name, _, _, dispatch in batch.plan(args, self.targets)}
-        self.assertTrue(tasks["forge-1.21.3"] and tasks["forge-1.21.11"])
-        self.assertTrue(tasks["forge-26.1.2"] and tasks["neoforge-26.2"])
-        self.assertFalse(tasks["forge-1.20.4"] or tasks["forge-1.21.1"])
         self.assertEqual(set(tasks), {n for n, t in self.targets.items() if t["loader"] != "fabric"})
-        self.assertTrue(tasks["neoforge-1.21.9"])
-        self.assertFalse(tasks["forge-1.20.1"] or tasks["neoforge-1.21.8"])
+        self.assertTrue(all(tasks.values()))
+        vanilla = batch.plan(self.args("--all", "--vanilla", "--plan"), self.targets)
+        self.assertEqual({name for name, _, _, enabled in vanilla if not enabled}, set(tasks))
+        for key in ("forge-1.20.1", "forge-1.21.1", "neoforge-1.21.4", "neoforge-1.21.8"):
+            self.assertIn("渲染器注册", batch.checks(self.targets[key], True))
+            self.assertEqual("原版场景", batch.checks(self.targets[key], False))
         for key in ("fabric-26.2", "fabric-1.20.1"):
             self.assertNotIn(key, tasks)
             with self.assertRaisesRegex(ValueError, "not a preflight target"):
@@ -87,7 +88,7 @@ class BatchTests(unittest.TestCase):
                 self.assertTrue(options.check_pass)
                 raise ValueError("missing <mixin>")
             self.assertEqual(options.instance, b.resolve())
-            self.assertFalse(options.check_pass)
+            self.assertTrue(options.check_pass)
 
         with patch("fml_smoke.preflight", side_effect=probe) as launch, patch("fml_smoke.WORK", self.work), \
                 redirect_stdout(io.StringIO()):

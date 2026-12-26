@@ -148,7 +148,7 @@ NeoForge 1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享�
 | 1.21.9 | FML 10 Client | 无 `--launchTarget` 和模块路径，仍用拆分包 |
 | 1.21.10、1.21.11 | FML 10 Client | 无 `--launchTarget` 和模块路径，改为 `minecraft-client-patched` |
 
-1.20.6 的配置页工厂接收 Minecraft 实例而不是 ModContainer。1.21.9～1.21.11 与 Forge 共用每帧提交及区块过滤探针。其余版本可以不带 Halo 验证原版场景。
+1.20.6 的配置页工厂接收 Minecraft 实例而不是 ModContainer。1.21.9～1.21.11 与 Forge 共用每帧提交及区块过滤探针。更早版本检查实际事件订阅和渲染器注册。
 
 KotlinMCUI 35.1 的 NeoForge Headless 包仅支持 1.21.1，不跨版本复用。其余目标即使预检通过，也不算 Halo 实装验收。1.21.2、1.21.6、1.21.7、1.21.9 使用 NeoForge 的 beta 构建，不放宽发布校验。
 
@@ -187,14 +187,20 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 - 所有 ForgeBootstrap 目标（49 及以上）的测试探针等待标题页加载完成，再通过游戏自身的单人世界入口打开测试存档。1.20.4、1.20.6 和 1.21.5 均出现过 Quick Play 在战利品修改器就绪前启动集成服务器的问题。Forge 47 和 NeoForge 保留快速启动；该处理不打入 Halo 成品。
 
 ```text
-python tools/fml_smoke.py forge-1.21.1 preflight --instance <独立客户端目录> --offline
+python tools/halo.py build forge-1.21.1
+python tools/fml_smoke.py forge-1.21.1 preflight --check-pass --instance <独立客户端目录> --offline
 python tools/halo.py build forge-1.21.4
 python tools/fml_smoke.py forge-1.21.4 preflight --check-pass --instance <独立客户端目录> --offline
 python tools/halo.py build forge-1.21.11
 python tools/fml_smoke.py forge-1.21.11 preflight --check-pass --instance <独立客户端目录> --offline
 ```
 
-`preflight` 支持表中所有 Forge 目标。在 `levelStage=pass` 或 `queued` 的原生预检中可加 `--check-pass`，从已校验的开发 jar 中原样抽出对应 Java 注入类，使用测试计数器替代绘制。每次世界渲染必须触发一次回调，至少观测 16 帧。`queued` 还在 Linux 临时目录内检查最终变换后的 `LevelRenderer`：信标过滤必须在区块实体提取阶段出现恰好一次。只检查方法声明不能证明 MixinExtras 已完成注入。在 60/61 的独立实例中，仅靠安装清单里的 MixinExtras 仍会漏掉过滤，Yarn 版继续通过 JarJar 声明并嵌套，不要求玩家单独安装。两种预检都只装测试探针，不验证光环像素或配置页，不可用于发布。正式验收必须提供当前目标的依赖和 Halo，见下文。
+单项 `preflight` 默认只检查原版场景。加 `--check-pass` 后，探针会先检查本地开发 jar，再原样取出实际的信标回调代码。计数器在世界渲染方法的头尾独立计数，每帧必须恰好触发一次，至少观测 16 帧。
+
+- **事件入口**（Forge 1.20.1～1.21.1、NeoForge 1.20.6～1.21.8）：将实际加载器提供的上下文或事件总线交给成品中的 `BeaconStageKt`，按需带入 `ForgeEventsKt` 或 `TickProgressKt`。构造渲染器时必须能观测到注册结果。测试替身只画原版光柱，信标缓存的最终绘制替换成计数器。仅在此类预检中把构建缓存内与编译器同版本的 Kotlin 标准库放上测试类路径，检查其散列；不加载 KFF、KLF 或 KotlinMCUI，不写入发布包。
+- **注入入口**（`pass`、`queued`）：从已校验的开发 jar 中原样抽出对应 Java 注入类。`queued` 还检查 Linux 临时目录中最终变换后的 `LevelRenderer`，信标过滤必须在区块实体提取阶段出现恰好一次。只检查方法声明不能证明 MixinExtras 已完成注入。在 60/61 的独立实例中，仅靠安装清单里的 MixinExtras 仍会漏掉过滤，Yarn 版继续通过 JarJar 声明并嵌套，不要求玩家单独安装。
+
+这些预检只装测试探针，不验证光环像素或配置页，不可用于发布。正式验收必须提供当前目标的依赖和 Halo，见下文。
 
 ### 批量原生预检（不需要 KotlinMCUI）
 
@@ -209,7 +215,7 @@ python tools/halo.py preflight --all --plan
 
 - 点名目标、`--affected [基准]` 和 `--all` 三选一。后两者只选支持预检的版本，不会把其他版本算作通过。点名不支持的版本则报错。未提供 `--instance` 的 `--plan` 仅列出需要的 profile，不搜索本机目录。
 - 可重复传 `--instance`。按安装清单路径精确匹配，每个选中目标必须在且只在一个目录中找到，缺失或有歧义时不启动任何客户端。可加 `--linux-root` 和 `--wsl-distro`。
-- 默认检查原版场景。Forge 1.21.3 起、NeoForge 1.21.9 起还自动检查每帧回调，按阶段检查区块过滤或纹理读取。这些目标需要对应的本地开发 jar，缺失或无效会失败，不会自动降级。只想检查原版场景时显式加 `--vanilla`。
+- 所有已登记原生目标默认检查原版场景及每帧回调，并按入口检查渲染器注册、区块过滤或纹理读取。对应的本地开发 jar 缺失或无效会失败，不会自动降级。只检查原版场景时显式加 `--vanilla`，此时不用构建 Halo，也不需要 Kotlin 标准库。
 - 信标平台横跨四个区块，探针等客户端收到这四个区块才放置信标；仍按截图检查铁块平台、光柱及第三人称画面，不能用服务端指令成功代替。
 - 逐个启动并记录结果，单项运行失败仍检查其余目标，最终返回非零。报告在 `build/production-test/preflight/batches/<时间>/report.html`，附截图、日志与 `summary.json`。FML 分包直接复制到 Linux 临时目录并核对摘要，报告中不再为每项测试保留整份游戏。**预检不写入 `status` 或候选验收记录。** 要看实际光环和 UI，使用下一节的实装回归。
 
