@@ -12,6 +12,7 @@ import halo_report
 import halo_isolated
 import legacy_production as legacy
 import release
+import native_matrix
 
 
 def configure(parser):
@@ -26,6 +27,7 @@ def configure(parser):
     parser.add_argument("--deps", type=Path, default=prod.WORK / "deps", help="trusted Iris/Sodium folder per target")
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
     parser.add_argument("--headless", type=Path, help="Fabric Headless backend or bundle jar for all profiles except full")
+    parser.add_argument("--native", type=Path, help="trusted JSON with per-target native instances and mod sets")
     halo_isolated.configure(parser)
     parser.add_argument("--java17", default="java", help="Windows Java 17 game JVM")
     parser.add_argument("--java21", default="java", help="Windows Java 21 game JVM")
@@ -40,15 +42,18 @@ def plan(args, targets):
         raise ValueError("--candidate and --sha are required together")
     if args.candidate and args.affected is not None:
         raise ValueError("never narrow candidate checks with --affected")
-    names = halo.selected_names(args, targets, default="fabric-26.2")
-    native = [n for n in names if targets[n]["family"] in halo.FML]
-    if native:
-        # Do not stage FML jars (or a Fabric backend) in a Fabric installation.
-        message = "Fabric client probe cannot test " + ", ".join(native) + "; use tools/fml_smoke.py"
-        if args.targets or args.candidate or args.graphics_for and set(args.graphics_for).intersection(native):
+    native = native_matrix.load(args.native, targets)
+    if native and not args.targets and not args.all and args.affected is None:
+        names = list(native)
+    else:
+        names = halo.selected_names(args, targets, default="fabric-26.2")
+    missing = [n for n in names if targets[n]["family"] in halo.FML and n not in native]
+    if missing:
+        message = "Fabric client probe cannot test " + ", ".join(missing) + "; supply --native or use tools/fml_smoke.py"
+        if args.targets or args.candidate or set(args.graphics_for).intersection(missing):
             raise ValueError(message)
         print("SKIP:", message)
-        names = [n for n in names if n not in native]
+        names = [n for n in names if n not in missing]
     if args.mode and len(set(args.mode)) != len(args.mode):
         raise ValueError("duplicate mode")
     graphics = args.iris_off or bool(args.pack)
@@ -63,6 +68,9 @@ def plan(args, targets):
     result = {}
     for name in names:
         t = targets[name]
+        if name in native:
+            result[name] = native_matrix.plan(args, name, native[name], graphics and name in enabled)
+            continue
         modes = args.mode or prod.default_modes(t)
         if "direct" in modes and name in modern:
             raise ValueError("direct mode requires legacy targets")
@@ -151,15 +159,20 @@ def modern(args, name, target, cases, binary, sha, folder):
 
 
 def verify(args, targets):
-    jobs = plan(args, targets)
     candidate = None
-    if args.candidate:
-        candidate = json.loads((args.candidate / "release.json").read_text(encoding="utf-8"))
+    if args.candidate and args.sha:
+        candidate = json.loads((args.candidate / "release.json").read_bytes(), object_pairs_hook=halo.unique)
         release.verify(candidate["version"], args.sha, args.candidate)
-        if not set(jobs) <= set(candidate["targets"]):
-            raise ValueError("requested target absent from verified candidate")
+        if not args.targets and not args.all and args.affected is None:
+            args.targets = candidate["targets"]
+    jobs = plan(args, targets)
+    if candidate and not set(jobs) <= set(candidate["targets"]):
+        raise ValueError("requested target absent from verified candidate")
     for name, cases in jobs.items():
-        print(name, ", ".join(mode + (":" + pack.name if pack else "") for mode, pack in cases))
+        if targets[name]["family"] in halo.FML:
+            print(name, ", ".join(case.describe() for case in cases))
+        else:
+            print(name, ", ".join(mode + (":" + pack.name if pack else "") for mode, pack in cases))
     if not jobs:
         print("No affected targets")
         return 0
@@ -196,7 +209,7 @@ def run_targets(args, targets, jobs, batch, candidate=None):
             if target["family"] == "fabric-modern":
                 modern(args, name, target, cases, binary, sha, folder)
             elif target["family"] in halo.FML:
-                raise ValueError("FML requires a native client probe")
+                native_matrix.run(args, target, cases, binary, sha, folder)
             else:
                 mc = target["minecraft"]
                 options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name), headless=args.headless,
@@ -206,6 +219,8 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                     java=args.java17 if halo_isolated.game_java(mc) == 17 else args.java21)
                 legacy.run(options, folder, cases=cases, expected_sha=sha)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+            if target["family"] in halo.FML:
+                cases = [(case.mode, case.pack) for case in cases]
             for i, (mode, pack) in enumerate(cases, 1):
                 leaf = folder / f"{i:02d}-{mode}"
                 if not (leaf / "case.json").exists():

@@ -38,6 +38,46 @@ def binaries(root, targets, candidate=None, sha=None):
     return selected
 
 
+def record_native(work, selected, results, root, index, case, *, matrix):
+    data = case["data"]
+    name, mode = data.get("target"), data.get("mode")
+    stamp = root.name if matrix else case["name"]
+    # Shared batches store the time at the root; standalone FML runs prefix the case name.
+    target = re.escape(str(name))
+    pattern = target + r"/[0-9]{2,}-" if matrix else r"\d{8}-\d{6}-\d{6}-" + target + "-"
+    if (data.get("scope") != "fml" or not isinstance(name, str) or not isinstance(mode, str)
+            or mode not in fml.MODES or data.get("runtime") != "isolated"
+            or not re.fullmatch(pattern + re.escape(mode), case["name"])):
+        return
+    expected = selected.get(name)
+    if (not expected or expected["binary"] != "PASS" or name.startswith("fabric-")
+            or not name.endswith("-" + str(data.get("minecraft")))
+            or data.get("jar") != expected["jar"] or data.get("sha256") != expected["sha256"]):
+        return
+    # Keep each backend/provider combination separate even when MC and Halo are identical.
+    pack = str(data.get("shader") or "")
+    mods = data.get("mods", [])
+    if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
+        return
+    report = root / "report.html"
+    url = (halo_report.local_url(report, work) + f"#case-{index}" if report.is_file()
+           else halo_report.local_url(root / case["name"] / "case.json", work))
+    # Label only the installed Kotlin provider; the game already checked its runtime.
+    provider = next((label for prefix, label in (("kotlinlangforge-", "KLF"),
+                     ("kotlinforforge-", "KFF"), ("kff-", "KFF"))
+                     if any(mod.lower().startswith(prefix) for mod in mods)), "")
+    runtime = " · ".join(part for part in ("isolated", provider, mode if mode == "edit" else "") if part)
+    key = mode, pack, tuple(sorted(mods))
+    previous = results[name].get(key)
+    time_width = len("YYYYMMDD-HHMMSS-ffffff")
+    if previous and previous["batch"][:time_width] > stamp[:time_width]:
+        return
+    results[name][key] = dict(
+        profile=fml.MODES[mode], pack=pack, result=case["status"], batch=stamp,
+        runtime=runtime, url=url, folder=(root / case["name"]).relative_to(work).as_posix(), mods=mods,
+        shader_sha256=data.get("shader_sha256"))
+
+
 def latest(work, selected):
     # Batch timestamps, not mtimes: copying an old report must not make it current.
     results = {key: {} for key in selected}
@@ -45,6 +85,9 @@ def latest(work, selected):
         if not re.fullmatch(r"\d{8}-\d{6}-\d{6}", batch.name) or not batch.is_dir():
             continue
         for index, case in enumerate(halo_report.collect(batch, matrix=True)):
+            if case["data"].get("scope") == "fml":
+                record_native(work, selected, results, batch, index, case, matrix=True)
+                continue
             name = case["name"].split("/")[0]
             data, expected = case["data"], selected.get(name)
             if (not expected or expected["binary"] != "PASS" or name != "fabric-" + str(data.get("minecraft"))
@@ -77,34 +120,7 @@ def latest(work, selected):
     native = work / "fml"
     if native.is_dir() and any(not n.startswith("fabric-") for n in selected):
         for index, case in enumerate(halo_report.collect(native)):
-            data = case["data"]
-            name, mode = data.get("target"), data.get("mode")
-            if (data.get("scope") != "fml" or not isinstance(name, str) or not isinstance(mode, str)
-                    or mode not in fml.MODES or data.get("runtime") != "isolated"
-                    or not re.fullmatch(r"\d{8}-\d{6}-\d{6}-" + re.escape(name + "-" + mode), case["name"])):
-                continue
-            expected = selected.get(name)
-            if (not expected or expected["binary"] != "PASS" or name.startswith("fabric-")
-                    or not name.endswith("-" + str(data.get("minecraft")))
-                    or data.get("jar") != expected["jar"] or data.get("sha256") != expected["sha256"]):
-                continue
-            # Keep each backend/provider combination separate even when MC and Halo are identical.
-            pack = str(data.get("shader") or "")
-            mods = data.get("mods", [])
-            if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
-                continue
-            report = native / "report.html"
-            url = (halo_report.local_url(report, work) + f"#case-{index}" if report.is_file()
-                   else halo_report.local_url(native / case["name"] / "case.json", work))
-            # Label only the installed Kotlin provider; the game already checked its runtime.
-            provider = next((label for prefix, label in (("kotlinlangforge-", "KLF"),
-                             ("kotlinforforge-", "KFF"), ("kff-", "KFF"))
-                             if any(mod.lower().startswith(prefix) for mod in mods)), "")
-            runtime = " · ".join(part for part in ("isolated", provider, mode if mode == "edit" else "") if part)
-            results[name][mode, pack, tuple(sorted(mods))] = dict(
-                profile=fml.MODES[mode], pack=pack, result=case["status"], batch=case["name"],
-                runtime=runtime, url=url, folder="fml/" + case["name"], mods=mods,
-                shader_sha256=data.get("shader_sha256"))
+            record_native(work, selected, results, native, index, case, matrix=False)
     return {name: list(records.values()) for name, records in results.items()}
 
 

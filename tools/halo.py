@@ -185,7 +185,7 @@ def check(root):
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
-                    or target.get("renderHook") not in {"entity-120", "entity"}
+                    or target.get("renderHook") not in ({"entity", "state"} if loader == "neoforge" else {"entity-120"})
                     or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
                     or {"fabricApi", "modMenu", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)):
                 raise ValueError(f"{name}: invalid FML adapter or loader dependencies")
@@ -353,6 +353,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     commands.add_parser("check")
+    coverage = commands.add_parser("coverage", help="read-only Modrinth Core and backend discovery across loaders")
+    coverage.add_argument("--json", action="store_true", help="include public version IDs")
     status = commands.add_parser("status", help="summarize the latest matrix evidence for matching jars")
     status.add_argument("--modrinth", nargs=2, type=Path, metavar=("HEADLESS", "BUNDLE"),
                         help="check public Fabric metadata for the two pinned Headless jars and nested Core")
@@ -370,13 +372,23 @@ def main():
     targets = check(ROOT)
     if args.command == "verify":
         sys.exit(halo_matrix.verify(args, targets))
+    if args.command == "coverage":
+        import halo_coverage
+        data = halo_coverage.discover(targets, properties(ROOT / "gradle.properties")["kotlinmcui_version"])
+        if args.json:
+            print(json.dumps(data, indent=2))
+        else:
+            halo_coverage.show(data)
+        return
     if args.command == "status":
         import halo_status
         return halo_status.run(ROOT, targets, args)
     if args.command == "list":
         for name, t in targets.items():
             status = "release" if t["releaseReady"] else "build-only"
-            print(name, t["family"], t["adapter"], t.get("backend", "pending"), status, sep="\t")
+            review = t.get("nativeReview", {})
+            gui = review["core"] if review.get("graphics") else t.get("backend", "pending")
+            print(name, t["family"], t["adapter"], gui, status, sep="\t")
     elif args.command == "check":
         print(f"Checked {len(targets)} targets")
     else:

@@ -43,7 +43,7 @@ if ($LASTEXITCODE) { throw '校验失败' }
 
 [alpha.20](../releases/2.0.0-alpha.20.yml) 示例只含两种原生客户端；也允许与 Fabric 混合。目标的 `nativeReview` 固定加载器、MC、加载器版本、Core、已审商店、Headless 独立/组合包的 SHA-256 和每个支持的图形组合包 SHA-256，不读 Fabric 清单。新增审核需核对公开文件、独立后端与组合包内 Core 及运行库，在版本表登记审核后才可列入候选。清单选中的每个商店须对所有原生目标开放；未列入清单的商店无法用补发流程增加。商店只声明 KotlinMCUI，KFF/KLF 由具体后端决定。
 
-下载 Actions 候选到空目录，切到对应提交。按[原生客户端准备说明](versions.md)准备每个加载器和实际公开的依赖。每次启动都传 `--candidate <目录> --sha <完整提交>`，不从本地构建回退。例如：
+下载 Actions 候选到空目录，切到对应提交。可以用[三加载器统一实装](versions.md#三加载器统一实装)的 `halo.py verify --native` 批量跑完整候选，再运行下方的 status 和 native_qa.py；也可单独逐项执行。按[原生客户端准备说明](versions.md)准备每个加载器和实际公开的依赖。每次启动都传 `--candidate <目录> --sha <完整提交>`，不从本地构建回退。例如：
 
 ```text
 python tools/fml_smoke.py neoforge-1.21.1 headless --instance <实例> --mod <Headless组合包> --candidate <目录> --sha <提交>

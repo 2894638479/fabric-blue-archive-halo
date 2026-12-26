@@ -26,7 +26,8 @@ def local_url(path: Path, root: Path) -> str:
 
 def collect(root: Path, *, matrix=False) -> list[dict]:
     cases = []
-    folders = root.glob("fabric-*/*") if matrix else root.iterdir()
+    folders = (p for prefix in ("fabric", "forge", "neoforge")
+               for p in root.glob(f"{prefix}-*/*")) if matrix else root.iterdir()
     for folder in sorted(folders, key=lambda p: p.as_posix().casefold()):
         config = folder / "case.json"
         if not folder.is_dir() or not config.is_file():
@@ -75,7 +76,7 @@ def matrix_table(cases):
     if not any("/" in case["name"] for case in cases):
         return ""
     columns = {"bare": "Headless", "direct": "Headless（关闭信标缓存）", "menu": "Headless + Mod Menu", "full": "完整 UI",
-               "iris-off": "Iris 关闭光影", "shader": "开启光影"}
+               "iris-off": "Iris / Oculus 关闭光影", "shader": "开启光影"}
     rows = {}
     for number, case in enumerate(cases):
         data = case["data"]
@@ -84,12 +85,12 @@ def matrix_table(cases):
             key = "bare"
         if key not in columns:
             continue
-        group = rows.setdefault(str(data.get("minecraft", "—")), {})
+        group = rows.setdefault(case["name"].split("/")[0], {})
         status = case["status"]
         label = (str(data.get("shader")) + " · " if data.get("shader") else "") + status
         group.setdefault(key, []).append(
             f'<a class="{status.lower()}" href="#case-{number}">{esc(label)}</a>')
-    head = "<th>Minecraft</th>" + "".join(f"<th>{label}</th>" for label in columns.values())
+    head = "<th>目标</th>" + "".join(f"<th>{label}</th>" for label in columns.values())
     body = []
     for mc, group in rows.items():
         cells = "".join("<td>" + "<br>".join(group.get(key, ["—"])) + "</td>" for key in columns)

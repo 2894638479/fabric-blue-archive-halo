@@ -71,6 +71,29 @@ def check_classes(jar, neo):
             raise ValueError(f"foreign loader reference in {name}")
 
 
+def check_render_hooks(profile, world, player):
+    # These are the remapped @Mixin owners and @Inject target strings. 1.21.2+
+    # split block-entity rendering and have two render overloads; only hook the typed one.
+    if profile == "entity-120":
+        render, getter, method = "m_109599_", "m_112773_", "m_7392_"
+    elif profile in {"entity", "state"}:
+        render = "renderBlockEntities" if profile == "state" else "renderLevel"
+        getter, method = "getRenderableBlockEntities", "render"
+    else:
+        raise ValueError("unknown FML render profile")
+    chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" else "SectionRenderDispatcher$CompiledSection"
+    target = f"Lnet/minecraft/client/renderer/chunk/{chunk};{getter}()Ljava/util/List;"
+    if render.encode() not in world or target.encode() not in world:
+        raise ValueError("wrong FML world mixin namespace")
+    state = profile == "state"
+    owner = "LivingEntityRenderer" if state else "player/PlayerRenderer"
+    param = "renderer/entity/state/LivingEntityRenderState;" if state else "player/AbstractClientPlayer;FF"
+    signature = (f"{method}(Lnet/minecraft/client/{param}Lcom/mojang/blaze3d/vertex/PoseStack;"
+                 "Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+    if f"Lnet/minecraft/client/renderer/entity/{owner};".encode() not in player or signature.encode() not in player:
+        raise ValueError("wrong FML player mixin overload")
+
+
 def inspect_binary(path, version, target, props):
     neo = target["loader"] == "neoforge"
     descriptor_name = NEO_TOML if neo else FORGE_TOML
@@ -129,10 +152,8 @@ def inspect_binary(path, version, target, props):
                         raise ValueError("missing bundled ModifyExpressionValue")
         # Loom statically remaps these injectors; a class file alone isn't evidence
         # that the strings embedded in its annotations were remapped.
-        mapping = (("renderLevel", "getRenderableBlockEntities") if neo else ("m_109599_", "m_112773_"))
-        world = jar.read(f"{pkg}/mixin/WorldRendererMixin.class")
-        if any(symbol.encode() not in world for symbol in mapping):
-            raise ValueError("wrong FML world mixin namespace")
+        check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
+                           jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"))
         rules = jar.read(AT).decode().splitlines()
         owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
         beam = "renderBeaconBeam" if neo else "m_112176_"

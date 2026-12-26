@@ -214,7 +214,7 @@ def main():
         raise SystemExit(1)
 
 
-def record(folder, target, binary, mode, mods, pack, run, *, expected=None):
+def record(folder, target, binary, mode, mods, pack, run, *, expected=None, standalone=True):
     """Keep failed attempts in the same history as successful ones."""
     name = target["loader"] + "-" + target["minecraft"]
     data = dict(target=name, scope="fml", runtime="isolated", minecraft=target["minecraft"],
@@ -246,8 +246,9 @@ def record(folder, target, binary, mode, mods, pack, run, *, expected=None):
         raise
     finally:
         (folder / "case.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf8")
-        root = folder.parent
-        (root / "report.html").write_text(halo_report.render(root, halo_report.collect(root)), encoding="utf8")
+        if standalone:
+            root = folder.parent
+            (root / "report.html").write_text(halo_report.render(root, halo_report.collect(root)), encoding="utf8")
     return data["result"]
 
 

@@ -13,7 +13,7 @@ python tools/halo.py check
 python tools/halo.py build fabric-26.2
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
-python tools/halo.py build neoforge-1.21.1 forge-1.20.1
+python tools/halo.py build neoforge-1.21.4 neoforge-1.21.1 forge-1.20.1
 python tools/halo.py build --all --plan
 python tools/halo.py build --affected
 python tools/halo.py verify --affected HEAD~1 --plan
@@ -34,6 +34,7 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
+| neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
 | forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
 
@@ -47,7 +48,11 @@ python tools/halo.py verify --all --plan
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
 
+`python tools/halo.py coverage` 联网检查 Modrinth 对当前 Core 的公开版本标注（`--json` 附各文件版本 ID）。按加载器和 MC 精确匹配 Core、Headless 独立及组合包，分列匹配的图形包。仅用于发现待审版本，不验证文件内容、运行环境或 CurseForge，也不更改发布开关。
+
 ## Forge 与 NeoForge（原生 JavaFML）
+
+NeoForge 1.21.4 使用 21.4.161 / FML 6，复用 1.21.4 的 Yarn 和 state 钩子。产物检查区分 `renderBlockEntities` 和旧版 `renderLevel`，以及 `LivingEntityRenderState` 类型重载和桥接方法。35.1 的 NeoForge Headless 包仅支持 1.21.1，不能拿它验收 1.21.4。
 
 两者使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
 
@@ -83,7 +88,40 @@ python tools/halo.py status
 - `edit` 通过测试客户端注册的 GLFW 回调操作控件，不移动系统鼠标。使用默认英文、960×540、GUI 缩放 2 的固定实例；布局改变时需复核坐标。检查的是两种配置入口和一个实际设置的保存，不代表所有控件都已验收。
 - 光影回归使用 BSL v10.0。Forge 使用 [Oculus 1.8.0](https://modrinth.com/mod/oculus/version/iQ1SwGc3) + [Embeddium 0.3.31](https://modrinth.com/mod/embeddium/version/UTbfe5d1)，NeoForge 使用 [Iris 1.8.12](https://modrinth.com/mod/iris/version/t3ruzodq) + [Sodium 0.6.13](https://modrinth.com/mod/sodium/version/Pb3OXVqC)。光影 API 仅在测试模组中使用。
 - `build/production-test/fml/report.html` 包含截图、日志和安装信息。每个用例保存 `case.json`、`isolated.json` 和实际安装文件。重新生成报告：`python tools/halo_report.py build/production-test/fml`。
-- `status` 按目标和 Halo 文件哈希汇总原生与 Fabric 结果，各后端、光影包和模式分别保留最近一次检查。原生用例文件缺失或哈希不符时不能标为 PASS。原来的 `halo.py verify` 和 `status --modrinth` 公共依赖核验仍仅适用 Fabric；原生候选在每条 fml_smoke.py 命令追加 `--candidate <目录> --sha <完整提交>`，再按[原生发布检查](release.md)运行 `native_qa.py`。实装通过不会自动开放发布。
+- `status` 按目标和 Halo 文件哈希汇总原生与 Fabric 结果，各后端、光影包和模式分别保留最近一次检查。原生用例文件缺失或哈希不符时不能标为 PASS。`status --modrinth` 仍只校验 Fabric 依赖文件。原生候选在统一命令或 fml_smoke.py 追加 `--candidate <目录> --sha <完整提交>`，再按[原生发布检查](release.md)运行 `native_qa.py`。实装通过不会自动开放发布。
+
+## 三加载器统一实装
+
+`halo.py verify` 使用各自的探针，不把 Fabric 后端复制到 FML。将本机路径写入不提交的 `build/native.json`；相对路径以 JSON 所在目录为准。只填可信实例和 jar，使用真实文件名，以下文件名仅为占位：
+
+```json
+{
+  "forge-1.20.1": {
+    "instance": "instances/forge",
+    "bare": ["forge-headless-bundle.jar", "klf.jar", "preloading.jar"],
+    "split": ["core.jar", "forge-headless.jar", "klf.jar", "preloading.jar"],
+    "edit": [["forge-kff-bundle.jar", "kff4.jar"], ["forge-klf-bundle.jar", "klf.jar", "preloading.jar"]],
+    "graphics": ["oculus.jar", "embeddium.jar"]
+  },
+  "neoforge-1.21.1": {
+    "instance": "instances/neo",
+    "bare": ["neo-headless-bundle.jar"],
+    "split": ["core.jar", "neo-headless.jar"],
+    "edit": [["neo-kff-bundle.jar", "kff5.jar"]],
+    "graphics": ["iris.jar", "sodium.jar"]
+  }
+}
+```
+
+```text
+python tools/halo.py verify fabric-1.20.1 forge-1.20.1 neoforge-1.21.1 --native build/native.json --mode direct --headless <Fabric-Headless.jar> --plan
+python tools/halo.py verify --native build/native.json --candidate <候选目录> --sha <完整提交> --pack <BSL.zip> --pack <Complementary.zip>
+```
+
+- 去掉 `--plan` 才启动。原生目标只走独立 Linux/Xvfb；可附加 `--linux-root`、`--wsl-distro`、`--offline`。每个用例重新建实例，不自动扫描已有 mods。未点名时，候选默认检查清单内所有目标；无候选则检查 `--native` 中的目标，不传此选项仍默认 Fabric 26.2。
+- 原生目标默认跑 `bare`（组合包及可选的独立 `split`）、`direct`（组合包关闭缓存）、`full`（逐组跑 `edit`，未配置则不默认跑）。`--mode` 可缩小范围；`menu` 仅适用于 Fabric。用 `--iris-off` 或 `--pack` 时在组合包上追加 `graphics`，自动加关闭光影的对照。只想单测某种原生组合仍可使用 `fml_smoke.py`。
+- 显式选择的原生目标和候选必须有相应配置，不能自动略过；日常 `--affected`、`--all` 会打印缺少原生配置的 SKIP。报告见 `build/production-test/matrix/<批次>/report.html` 和 `results.json`。原生结果和单独探针共享 `status`、`native_qa.py` 检查，不能用少量用例替代完整发布检查。
+
 
 ## 改动放在哪里
 
@@ -104,7 +142,7 @@ python tools/halo.py status
 `python tools/halo.py status` 只读现有产物和测试数据，不构建、不启动游戏，也不访问远端。输出 `build/production-test/status.html` 和 `status.json`。发布前用 `python tools/halo.py status --candidate <候选目录> --sha <完整提交>` 在对应版本的工作树核对候选，单独生成 `status-<提交>.html` 和 JSON，只列清单中的目标。
 
 - 产物列检查正式 jar 的内容和元数据，不代表已按当前源码重建。缺失或校验失败的包不继承历史实测。日常修改先 `build --affected`，再 `verify --affected`。
-- 只汇总 `verify` 在 `build/production-test/matrix/<日期-时间-微秒>` 下生成的批次。目标、MC、文件名、SHA-256 必须都与所选 jar 对应。按运行环境、模式和光影包名分别取最新记录；失败、缺依赖和待复核都不会被旧的成功覆盖。移除截图、日志或实例内 jar 后，相关成功记录会降为 `REVIEW`。查看具体环境、依赖和图像请点结果链接。
+- 汇总 `verify` 在 `build/production-test/matrix/<日期-时间-微秒>` 下生成的批次及单独的 `fml` 用例。目标、MC、文件名、SHA-256 必须都与所选 jar 对应。按运行环境、模式和光影包名分别取最新记录；失败、缺依赖和待复核都不会被旧的成功覆盖。移除截图、日志或实例内 jar 后，相关成功记录会降为 `REVIEW`。查看具体环境、依赖和图像请点结果链接。
 - 发布资格来自目标表和依赖审核，不因本地测试自动放行；报告不查询商店发布状态。只测过软件渲染不代表已测过真实显卡。
 
 显式加 `--modrinth <独立Headless.jar> <组合包.jar>` 可联网核对 Modrinth 版本标注。先检查两个本地文件是否与仓库的 SHA-256 一致，再对独立后端、组合包和组合包内的 Core 分别按 SHA-512 查询公开元数据。只发送摘要，不上传文件；不会更改目标表或发布。结果另存为 `status-modrinth.html` 和 JSON。版本标注不齐全不等于渲染不兼容。

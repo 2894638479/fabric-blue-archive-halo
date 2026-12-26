@@ -39,6 +39,71 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(plan), set(self.targets))
         self.assertIn("SKIP: Fabric client probe cannot test forge-1.20.1", log.getvalue())
 
+    def native(self):
+        target = "forge-1.20.1"
+        self.targets[target] = dict(family="forge-yarn", loader="forge", minecraft="1.20.1", loaderVersion="47.4.6")
+        self.cfg = self.root / "native.json"
+        self.install = dict(instance="game", bare=["host.jar", "klf.jar"], split=["core.jar", "split.jar"],
+                            edit=[["client.jar", "kff.jar"], ["client-klf.jar", "klf.jar"]],
+                            graphics=["oculus.jar", "embeddium.jar"])
+        self.cfg.write_text(json.dumps({target: self.install}))
+        return target
+
+    def test_mixed_profiles_keep_native_mods_separate(self):
+        name = self.native()
+        args = options("fabric-1.21.1", name, "--native", str(self.cfg), "--pack", "test.zip",
+                       "--graphics-for", name, "--headless", "fabric.jar")
+        jobs = matrix.plan(args, self.targets)
+        self.assertEqual(["bare", "menu", "full"], [m for m, _ in jobs["fabric-1.21.1"]])
+        cases = jobs[name]
+        self.assertEqual(["headless", "headless", "direct", "edit", "edit", "iris-off", "shader"],
+                         [c.mode for c in cases])
+        self.assertEqual([self.install["bare"], self.install["split"], self.install["bare"],
+                          *self.install["edit"], *[self.install["bare"] + self.install["graphics"]] * 2],
+                         [[p.name for p in c.mods] for c in cases])
+        self.assertEqual((self.root / "game").resolve(), cases[0].instance)
+        self.assertEqual(Path("test.zip"), cases[-1].pack)
+        self.assertEqual([name], list(matrix.plan(options("--native", str(self.cfg)), self.targets)))
+
+    def test_native_rejects_forced_desktop_fabric_and_bad_inputs(self):
+        name = self.native()
+        for extra in [("--runtime", "windows"), ("--mode", "menu"), ("--baseline", "base")]:
+            with self.assertRaises(ValueError):
+                matrix.plan(options(name, "--native", str(self.cfg), *extra), self.targets)
+        for change in [dict(bare=["fabric-api.jar"]), dict(split=["a.jar", "dir/a.jar"]),
+                       dict(bare=[]), dict(edit=["not-nested"]), dict(typo=True), dict(instance=None)]:
+            self.cfg.write_text(json.dumps({name: self.install | change}))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                matrix.plan(options(name, "--native", str(self.cfg)), self.targets)
+
+    def test_native_missing_jar_records_blocked_without_starting(self):
+        name = self.native()
+        args = options(name, "--native", str(self.cfg), "--mode", "direct")
+        jar = self.root / "halo.jar"
+        jar.write_bytes(b"halo")
+        with patch("fml_smoke.launch") as launch:
+            matrix.native_matrix.run(args, self.targets[name], matrix.plan(args, self.targets)[name],
+                                     jar, prod.digest(jar), self.root / name)
+            launch.assert_not_called()
+        row, = matrix.report(self.root)
+        self.assertEqual(("BLOCKED", "fml", "direct"), (row["result"], row["scope"], row["mode"]))
+        self.assertIn("host.jar", row["reason"])
+
+    def test_candidate_defaults_to_its_own_targets_and_passes_hash_to_native(self):
+        name = self.native()
+        version = "1.2.3"
+        file = matrix.release.artifact_name(version, self.targets[name])
+        receipt = dict(version=version, targets=[name], files={file: {"sha256": "d" * 64}})
+        (self.root / "release.json").write_text(json.dumps(receipt))
+        args = options("--native", str(self.cfg), "--candidate", str(self.root), "--sha", "e" * 40, "--mode", "full")
+        with patch.object(matrix.release, "verify") as verify, patch.object(matrix.native_matrix, "run") as launch, \
+                patch.object(matrix.halo, "properties", return_value={"mod_version": version}), \
+                patch.object(matrix.prod, "WORK", self.root), redirect_stdout(io.StringIO()):
+            self.assertEqual(1, matrix.verify(args, self.targets))  # no evidence from stub
+            verify.assert_called_once_with(version, "e" * 40, self.root)
+            launch.assert_called_once()
+            self.assertEqual((self.root / file, "d" * 64), launch.call_args.args[3:5])
+
     def test_plan_is_per_target_and_ensures_control(self):
         targets = {**self.targets, "fabric-26.1": {**self.modern, "backend": None}}
         jobs = matrix.plan(options("--all", "--pack", "test.zip", "--graphics-for", "fabric-26.2"), targets)

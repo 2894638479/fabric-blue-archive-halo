@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import tempfile
 import tomllib
 import unittest
@@ -32,17 +33,32 @@ class FmlTests(unittest.TestCase):
             data = tomllib.loads(text)
             with self.subTest(target=name):
                 fml.descriptor(data, t, self.props)
-                self.assertEqual("4" if neo else "47", t["fmlMajor"])
+                self.assertEqual({"state": "6", "entity": "4", "entity-120": "47"}[t["renderHook"]], t["fmlMajor"])
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
-                self.assertTrue(halo.release_enabled(t, self.props))
+                self.assertEqual(t["releaseReady"], halo.release_enabled(t, self.props))
                 self.assertFalse(halo.release_enabled({**t, "releaseReady": True, "modMenu": "x"}, self.props))
                 dep = next(d for d in data["dependencies"][fml.MOD_ID] if d["modId"] == "kotlinmcui")
                 for field, value in [("type" if neo else "mandatory", "optional" if neo else False),
                                      ("versionRange", "*"), ("modId", "kotlinmcuibackend")]:
                     with patch.dict(dep, {field: value}), self.assertRaisesRegex(ValueError, "dependency"):
                         fml.descriptor(data, t, self.props)
+
+    def test_neo_render_state_uses_the_typed_overload_and_its_own_pass(self):
+        t = self.targets["neoforge-1.21.4"]
+        self.assertFalse(t["releaseReady"])
+        self.assertFalse(halo.release_enabled(dict(t, releaseReady=True), self.props))
+        world = (b"renderBlockEntities Lnet/minecraft/client/renderer/chunk/"
+                 b"SectionRenderDispatcher$CompiledSection;getRenderableBlockEntities()Ljava/util/List;")
+        player = (b"Lnet/minecraft/client/renderer/entity/LivingEntityRenderer; "
+                  b"render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;"
+                  b"Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+        fml.check_render_hooks(t["renderHook"], world, player)
+        with self.assertRaisesRegex(ValueError, "world"):
+            fml.check_render_hooks("state", world.replace(b"renderBlockEntities", b"renderLevel"), player)
+        with self.assertRaisesRegex(ValueError, "overload"):
+            fml.check_render_hooks("state", world, player.replace(b"LivingEntityRenderState", b"EntityRenderState"))
 
     def test_no_provider_linkage_or_shaded_runtime(self):
         for neo in (True, False):
@@ -150,15 +166,26 @@ class FmlTests(unittest.TestCase):
                 self.assertEqual(halo_status.latest(work, {name: jar})[name][0]["result"], "REVIEW")
                 path.write_bytes(old)
 
+            # The latest unified batch must supersede, not duplicate, a standalone run.
+            newer = work / "matrix/20261226-210000-000000" / name / "01-edit"
+            shutil.copytree(folder, newer)
+            row, = halo_status.latest(work, {name: jar})[name]
+            self.assertEqual("PASS", row["result"])
+            self.assertTrue(row["folder"].startswith("matrix/"))
+            (newer / "run.log").unlink()
+            row, = halo_status.latest(work, {name: jar})[name]
+            self.assertEqual("REVIEW", row["result"])
+
     def test_affected_includes_users_of_the_shared_yarn_family(self):
         def selected(path):
             return set(halo.affected(self.targets, [path]))
         self.assertEqual(set(self.native), selected("src/loaders/fml/kotlin/common.kt"))
         self.assertEqual({"forge-1.20.1"}, selected("src/loaders/forge/kotlin/Entry.kt"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
-        for path in ["src/families/fabric-legacy/client/kotlin/ClientBridge.kt",
-                     "src/families/fabric-legacy/hooks/entity/java/mixin.java"]:
-            self.assertTrue(set(self.native) <= selected(path))
+        self.assertTrue(set(self.native) <= selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
+        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}), ("state", {"neoforge-1.21.4"})]:
+            affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
+            self.assertEqual(set(self.native) & affected, owners)
 
     def test_fabric_coverage_is_not_public_fml_support(self):
         public = {"core": {"minecraft": ["1.20.1", "1.21.1"]}}
