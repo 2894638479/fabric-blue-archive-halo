@@ -4,13 +4,26 @@
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
-## 安装（Fabric，已发布的 alpha.16 ～ alpha.18）
+## 安装（Fabric alpha.19：26.2 / 1.20.1）
+
+26.2 使用 Java 25，1.20.1 使用 Java 17。**从 alpha.19 开始，KotlinMCUI 是必需依赖。**使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本，安装 Fabric API 和对应版本的 Halo，再**二选一**：
+
+- **只看光环、手改 JSON**：安装 [Fabric Headless 35.1 组合包](https://modrinth.com/mod/kotlinmcui-backend/version/JPRZeBtD)。不需要 Mod Menu，没有游戏内配置页。
+- **在游戏内配置**：安装对应的图形组合包（[26.2](https://modrinth.com/mod/kotlinmcui-backend/version/z5pjJJyS) / [1.20.1](https://modrinth.com/mod/kotlinmcui-backend/version/ziSW9T3r)）和 Mod Menu。可从 Halo 或 KotlinMCUI 入口打开配置页。
+
+组合包已含 Core。若启动器已自动安装或你已有 [独立 Core 35.1](https://modrinth.com/mod/kotlinmcui/version/ESe79wA4)，改用[独立 Headless](https://modrinth.com/mod/kotlinmcui-backend/version/7L9L99N5) 或对应版本的独立图形后端。不要重复装 Core，也不要同时装两个后端。切换时保留配置文件。
+
+目前 Fabric Headless 35.1 在 Modrinth 标注了 1.20.1 和 26.2。其他构建目标不等于已发布支持，详见[版本表](docs/versions.md)和[渲染检查](docs/render-check.md)。
+
+不再需要开启 Bonus。每名玩家最多 3 条主环，信标上限为等级 + 3。已有 2.0 配置沿用原文件。
+
+## 旧版安装（仅限 Fabric alpha.16 ～ alpha.18）
 
 **只看光环**：按下表选择对应游戏版本的一个客户端 jar，另装 Fabric API 和 Fabric Language Kotlin。无需 Mod Menu、KotlinMCUI 或其后端。仅安装本体时的验证基线为 Fabric Loader 0.19.3、Fabric Language Kotlin 1.13.12+kotlin.2.4.0。
 
 **需要图形配置页**：先确认下表中对应版本支持 UI，再安装 Mod Menu、[KotlinMCUI](https://github.com/2894638479/KotlinMCUI) 和匹配游戏版本的 [KotlinMCUI 后端](https://github.com/2894638479/KotlinMCUI-backend)。只装 Mod Menu 不会提供配置页。
 
-| Minecraft | Java | Halo 推荐 Alpha | 可选 Core / Backend（均为 1.0.0-alpha 系列） |
+| Minecraft | Java | Halo 旧版 Alpha | 可选 Core / Backend（均为 1.0.0-alpha 系列） |
 |---|---|---|---|
 | 26.2 | 25 | 2.0.0-alpha.16 | 35.1 / 35.1 |
 | 26.1.2 | 25 | 2.0.0-alpha.16 | 32 / 19 |
@@ -19,9 +32,11 @@
 | 1.21.1 | 21 | 2.0.0-alpha.18 | 32 / 18 |
 | 1.20.1 | 17 | 2.0.0-alpha.18 | 35.1 / 35.1 |
 
-使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。下方的开发版安装规则不适用于这些旧包。
+使用 35.1 图形配置页时，请同时升级 Core 和对应游戏版本的 Backend，并使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。若不使用图形配置页，可以同时移除这两个 UI 组件。以上可选依赖规则不适用于 alpha.19。
 
-配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。移除图形配置组件后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
+## 配置文件
+
+配置在游戏实例的 `config/blue-archive-halo-config.json`，退出游戏后可手动编辑。切换为 Headless 后，光环仍读取同一份配置。信标缓存另存于 `config/blue-archive-halo-beacon-cache.json`。
 
 ### 文件配置与回退
 
@@ -44,17 +59,6 @@
 
 **信标缓存与合并**：默认开启 `clientCache`，用于在区块卸载后继续显示已缓存的信标。需要合并相邻信标时，在开启缓存的基础上打开 `combineBeacon`，并用 `combineRadius` 调节距离。只有高度相同、光柱结构一致的信标才会合并。
 
-### 开发版（alpha.19，尚未发布）
-
-这个版本开始需要 KotlinMCUI。使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本，安装 Fabric API 和对应版本的 Halo，再**二选一**：
-
-- **只看光环、手改 JSON**：安装 [Fabric Headless 35.1 组合包](https://modrinth.com/mod/kotlinmcui-backend/version/JPRZeBtD)。不需要 Mod Menu，没有游戏内配置页。
-- **在游戏内配置**：安装对应的图形组合包（[26.2](https://modrinth.com/mod/kotlinmcui-backend/version/z5pjJJyS) / [1.20.1](https://modrinth.com/mod/kotlinmcui-backend/version/ziSW9T3r)）和 Mod Menu。可从 Halo 或 KotlinMCUI 入口打开配置页。
-
-组合包已含 Core。若已有 [独立 Core 35.1](https://modrinth.com/mod/kotlinmcui/version/ESe79wA4)，改用[独立 Headless](https://modrinth.com/mod/kotlinmcui-backend/version/7L9L99N5) 或对应版本的独立图形后端。不要重复装 Core，也不要同时装两个后端。切换时保留配置文件。
-
-目前 Fabric Headless 35.1 在 Modrinth 标注了 1.20.1 和 26.2。其他构建目标不等于已发布支持，详见[版本表](docs/versions.md)和[渲染检查](docs/render-check.md)。
-
 ## 用分享码复制光环（仅图形配置页）
 
 在配置页展开一名玩家或一个信标等级，选 **分享整组**；只想复制其中一条，就展开该环，选 **分享单环**。两种分享都包含子环，不包含玩家名、其他组、信标坐标或全局设置。单环入口可以读取旧版分享码。
@@ -63,7 +67,7 @@
 2. 在目标位置打开对应入口，点 **粘贴并预览**。只有点击该按钮时才读取剪贴板。单环码与整组码不能混用。
 3. 核对替换范围及调整明细，再点 **确认替换**。取消不改设置。整组替换不是追加；需要备份时，先复制并另存目标的原分享码。
 
-跨类型时会按组等比缩放，再按目标范围调整尺寸；玩家环无法从信标取色，预览会列出改为固定白色的环。超出主环或子环数量上限时整组不导入，不会裁掉多余的环。开发版不再需要 Bonus 开关：每名玩家最多 3 条主环，每个信标等级最多「等级 + 3」条主环。初始环数不变，旧配置里的 `special.bonus` 会被忽略，下次保存时移除。
+跨类型时会按组等比缩放，再按目标范围调整尺寸；玩家环无法从信标取色，预览会列出改为固定白色的环。超出主环或子环数量上限时整组不导入，不会裁掉多余的环。alpha.19 不再需要 Bonus 开关：每名玩家最多 3 条主环，每个信标等级最多「等级 + 3」条主环。初始环数不变，旧配置里的 `special.bonus` 会被忽略，下次保存时移除。
 
 ## 开发和源码目录
 

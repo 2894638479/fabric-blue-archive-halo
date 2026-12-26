@@ -1,0 +1,19 @@
+version: 2.0.0-alpha.19
+type: alpha
+targets: [fabric-26.2, fabric-1.20.1]
+platforms: [modrinth, curseforge, github]
+changelog: |
+  ## Blue Archive Halo 2.0.0-alpha.19 · Fabric
+  适用于 Minecraft 26.2（Java 25）和 1.20.1（Java 17），按游戏版本选择一个客户端 jar。服务器无需安装。
+
+  ### 升级前请注意：现在需要 KotlinMCUI 1.0.0-alpha.35.1
+  请安装 Fabric API，使用 Fabric Loader 0.19.5、Fabric Language Kotlin 1.14.1+kotlin.2.4.20 或更高兼容版本。KotlinMCUI 请二选一：
+  - 只看光环、手动编辑 JSON：安装 [Fabric Headless 组合包](https://modrinth.com/mod/kotlinmcui-backend/version/JPRZeBtD)。无需 Mod Menu，没有游戏内配置页。
+  - 游戏内配置：安装 Mod Menu 和对应游戏版本的图形组合包（[26.2](https://modrinth.com/mod/kotlinmcui-backend/version/z5pjJJyS) / [1.20.1](https://modrinth.com/mod/kotlinmcui-backend/version/ziSW9T3r)）。
+
+  组合包已含 Core。若启动器已安装独立 [Core 35.1](https://modrinth.com/mod/kotlinmcui/version/ESe79wA4)，请搭配一个独立后端：[Headless](https://modrinth.com/mod/kotlinmcui-backend/version/7L9L99N5)、[图形 26.2](https://modrinth.com/mod/kotlinmcui-backend/version/Lvf0WSL9) 或[图形 1.20.1](https://modrinth.com/mod/kotlinmcui-backend/version/KkJpqbaH)。不要重复安装 Core 或同时装两个后端。
+
+  ### 配置变更
+  - 取消 Bonus 开关。每名玩家最多 3 条主环，信标最多为等级 + 3。新增、分享码导入和保存使用相同上限。
+  - 修复新版 Mod Menu 在 Headless 下错误启用配置按钮的问题。使用图形后端时，Halo 和 KotlinMCUI 两个入口共用同一配置页。
+  - 升级前请备份 config 目录。已有 2.0 配置沿用原文件；识别到 1.x 旧配置时先备份，再写入 2.0 默认配置，不会自动转换旧环。[安装与回退说明](https://github.com/2894638479/fabric-blue-archive-halo/blob/v2.0.0-alpha.19/readme.md)
