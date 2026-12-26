@@ -4,18 +4,38 @@ import java.security.MessageDigest
 // are the previously verified, flattened candidate jars; this script never builds.
 def repo = file('../..').canonicalFile
 def common = new Properties()
-new File(repo, 'gradle.properties').withInputStream { common.load(it) }
 def target = providers.gradleProperty('haloTarget').getOrNull()
 def store = providers.gradleProperty('store').orNull
 def tag = providers.gradleProperty('publishTag').orNull
 def releaseDir = providers.gradleProperty('releaseDir').getOrNull()
 def sha = providers.environmentVariable('GITHUB_SHA').getOrNull()
 def event = providers.environmentVariable('GITHUB_EVENT_NAME').getOrNull()
-if (tag != "v${common.mod_version}" || !releaseDir || event != 'workflow_dispatch' || !(sha ==~ /[0-9a-f]{40}/)) {
+if (!releaseDir || event != 'workflow_dispatch' || !(sha ==~ /[0-9a-f]{40}/)) {
     throw new GradleException('Publication requires a manual workflow dispatch, version tag, candidate directory and full commit SHA')
 }
 
-def targets = new groovy.json.JsonSlurper().parse(new File(repo, 'gradle/targets.json'))
+def archive = providers.gradleProperty('archiveVersion').orNull
+def metadata = repo
+def digest = { File path -> MessageDigest.getInstance('SHA-256').digest(path.bytes).encodeHex().toString() }
+if (archive != null) {
+    // Only the explicit supplement path can use a SHA other than the dispatch SHA.
+    if (!(archive ==~ /[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?/) ||
+            tag != "v${archive}" || releaseDir != 'build/restore/candidate') {
+        throw new GradleException('Invalid archive version, tag or directory')
+    }
+    def pin = new groovy.json.JsonSlurper().parse(new File(repo, "releases/verified/${archive}.json"))
+    if (pin.version != archive || !(pin.sha ==~ /[0-9a-f]{40}/) ||
+            pin.receipt_sha256 != digest(new File(repo, releaseDir + '/release.json')) ||
+            pin.changelog_sha256 != digest(new File(repo, releaseDir + '/changelog.md'))) {
+        throw new GradleException('Archive does not match reviewed release pin')
+    }
+    metadata = new File(repo, 'build/restore/source')
+    sha = pin.sha
+}
+new File(metadata, 'gradle.properties').withInputStream { common.load(it) }
+if (tag != "v${common.mod_version}") throw new GradleException('Tag does not match reviewed version')
+
+def targets = new groovy.json.JsonSlurper().parse(new File(metadata, 'gradle/targets.json'))
 def spec = targets[target]
 def reviewed = (common.kotlinmcui_headless_minecraft ?: '').split(',').toList()
 def pins = [common.kotlinmcui_headless_sha256, common.kotlinmcui_headless_bundle_sha256]
@@ -51,7 +71,7 @@ def binaryName = "${common.archives_base_name}-${project.version}.jar".toString(
 def binary = new File(candidate, binaryName)
 def record = manifest.files[binaryName]
 if (!binary.isFile() || record?.target != target ||
-        record.sha256 != MessageDigest.getInstance('SHA-256').digest(binary.bytes).encodeHex().toString()) {
+        record.sha256 != digest(binary)) {
     throw new GradleException("Candidate jar missing or modified: ${binaryName}")
 }
 

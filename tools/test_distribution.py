@@ -73,6 +73,35 @@ class PublicationTests(unittest.TestCase):
             self.claim(target="fabric-1.20.1")
         self.assertEqual(4, len(self.records))
 
+    def test_supplement_preserves_prior_success_and_requires_a_published_tag(self):
+        def supplement(preview=True):
+            return dist.claim(self.receipt, 37, 55, "curseforge", "fabric-26.2",
+                              supplement=True, preview=preview)
+
+        with self.assertRaisesRegex(ValueError, "successful GitHub"):
+            supplement()
+        github = self.claim("github", "")
+        self.tag()
+        with self.assertRaisesRegex(ValueError, "successful GitHub"):
+            supplement()
+        dist.success(github)
+        self.tags[0]["object"]["sha"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "Tag conflicts"):
+            supplement()
+        self.tags[0]["object"]["sha"] = self.receipt["sha"]
+        self.assertIsNone(supplement())
+        self.assertEqual(1, len(self.records))
+        key = supplement(False)
+        self.assertEqual(2, key)
+        with self.assertRaisesRegex(ValueError, "confirmed outcome"):
+            supplement()
+        dist.success(key)
+        self.assertIsNone(supplement(False))
+        self.assertEqual(2, len(self.records))
+        self.tags.clear()
+        with self.assertRaisesRegex(ValueError, "missing its tag"):
+            supplement()
+
     def test_upload_timeout_requires_audited_resolution(self):
         first = self.claim()
         for outcome in [[], [{"state": "failure"}], [{"state": "inactive"}],

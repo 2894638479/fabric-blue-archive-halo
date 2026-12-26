@@ -1,0 +1,99 @@
+name: Supplement a published release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed version in releases/verified (without v)
+        required: true
+        type: string
+      store:
+        description: One approved store
+        type: choice
+        options: [curseforge, modrinth]
+        required: true
+      target:
+        description: One approved target (e.g. fabric-26.2)
+        type: string
+        required: true
+      confirmation:
+        description: Leave blank for preview. Upload only with vVERSION:store:target
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  # Actual uploads share the normal release lock. Previews cannot displace a pending publish.
+  group: ${{ inputs.confirmation && format('publish-{0}', inputs.version) || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  STORE: ${{ inputs.store }}
+  TARGET: ${{ inputs.target }}
+  CONFIRMATION: ${{ inputs.confirmation }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the default branch and validate any confirmation
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          [[ -z "$CONFIRMATION" || "$CONFIRMATION" == "v$VERSION:$STORE:$TARGET" ]]
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install -r tools/requirements-release.txt
+      - name: Verify release, original jars, tag and deployment history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/supplement.py preview "$VERSION" "$STORE" "$TARGET"
+      - uses: actions/setup-java@v4
+        with: { java-version: '25', distribution: microsoft }
+      - name: Check upload inputs without store credentials
+        run: |
+          bash gradlew --dry-run -p builds/publish "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
+            "-ParchiveVersion=$VERSION" -PreleaseDir=build/restore/candidate "-Pstore=$STORE" "publish${STORE^}"
+
+  upload:
+    needs: preview
+    if: inputs.confirmation != ''
+    permissions:
+      contents: read
+      deployments: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install -r tools/requirements-release.txt
+      - uses: actions/setup-java@v4
+        with: { java-version: '25', distribution: microsoft }
+      - id: claim
+        name: Reverify and reserve only a missing upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/supplement.py claim "$VERSION" "$STORE" "$TARGET"
+      - name: Upload the original reviewed file
+        if: steps.claim.outputs.deployment != ''
+        env:
+          STORE_TOKEN: ${{ secrets[inputs.store == 'modrinth' && 'MODRINTH_TOKEN' || 'CURSEFORGE_TOKEN'] }}
+        run: |
+          set -euo pipefail
+          : "${STORE_TOKEN:?Missing platform token}"
+          bash gradlew --no-daemon -p builds/publish "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
+            "-ParchiveVersion=$VERSION" -PreleaseDir=build/restore/candidate "-Pstore=$STORE" "publish${STORE^}"
+      - name: Record successful upload
+        if: steps.claim.outputs.deployment != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT: ${{ steps.claim.outputs.deployment }}
+        run: python tools/distribution.py success "$DEPLOYMENT"

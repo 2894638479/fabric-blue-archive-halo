@@ -39,13 +39,18 @@ def fail(message):
     raise ValueError(message)
 
 
-def manifest(version):
+def validate_version(version):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?", version):
         fail("invalid version path")
-    props = halo.properties(ROOT / "gradle.properties")
+
+
+def manifest(version, *, root=None):
+    validate_version(version)
+    root = root or ROOT
+    props = halo.properties(root / "gradle.properties")
     if props.get("mod_version") != version:
         fail("version does not match gradle.properties")
-    path = ROOT / "releases" / f"{version}.yml"
+    path = root / "releases" / f"{version}.yml"
     if not path.is_file():
         fail("release manifest not found")
     data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
@@ -54,7 +59,7 @@ def manifest(version):
         fail("expected version, type, targets, platforms, changelog")
     if data["version"] != version or data["type"] not in {"alpha", "beta", "release"}:
         fail("invalid manifest version or type")
-    targets_data = json.loads((ROOT / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=halo.unique)
+    targets_data = json.loads((root / "gradle/targets.json").read_text(encoding="utf-8"), object_pairs_hook=halo.unique)
     targets = data["targets"]
     platforms = data["platforms"]
     if not isinstance(targets, list) or not targets or len(set(targets)) != len(targets):
@@ -78,10 +83,10 @@ def artifact_name(version, config):
     return f"{MOD_ID}-{version}+{config['minecraft']}+{config['loader']}.jar"
 
 
-def inspect_jar(path, version, config):
+def inspect_jar(path, version, config, *, root=None):
     try:
         binary_version = f"{version}+{config['minecraft']}+{config['loader']}"
-        halo.inspect_binary(ROOT, path, binary_version, config)
+        halo.inspect_binary(root or ROOT, path, binary_version, config)
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
         fail(f"invalid mod jar {path.name}: {exc}")
@@ -107,7 +112,7 @@ def plan(version, channels="all"):
     print(json.dumps(publication_plan(version, channels), ensure_ascii=False, separators=(",", ":")))
 
 
-def receipt(version, sha, data, configs, source, *, build_tree=False):
+def receipt(version, sha, data, configs, source, *, build_tree=False, root=None):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         fail("sha must be 40 lowercase hex characters")
     records = {}
@@ -115,7 +120,7 @@ def receipt(version, sha, data, configs, source, *, build_tree=False):
         config = configs[target]
         name = artifact_name(version, config)
         directory = source / target / "libs" if build_tree else source
-        digest = inspect_jar(directory / name, version, config)
+        digest = inspect_jar(directory / name, version, config, root=root)
         records[name] = {"target": target, "sha256": digest}
     return {**release_fields(data), "sha": sha, "files": records}
 
@@ -133,10 +138,10 @@ def bundle(version, sha, source, output):
     (output / "release.json").write_bytes((json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode())
 
 
-def verify(version, sha, source):
-    data, configs = manifest(version)
+def verify(version, sha, source, *, root=None):
+    data, configs = manifest(version, root=root)
     source = Path(source)
-    expected = receipt(version, sha, data, configs, source)
+    expected = receipt(version, sha, data, configs, source, root=root)
     if {p.name for p in source.iterdir()} != {"release.json", "changelog.md", *expected["files"]}:
         fail("bundle has missing or extra files")
     if (source / "changelog.md").read_bytes() != (data["changelog"].rstrip() + "\n").encode():

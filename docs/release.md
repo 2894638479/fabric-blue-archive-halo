@@ -57,6 +57,16 @@ python tools/release.py plan 2.0.0-alpha.19 --channels modrinth,github
 python tools/release.py plan 2.0.0-alpha.19 --channels curseforge
 ```
 
-- **适用边界**：仅对采用此流程的新发布有效，旧流程没有上传记录。补发仍要求原候选未过期、默认分支停在原提交、原 run ID 和 artifact ID 不变。分支前进后不能直接补发；完全未分发时重新准备、审核候选，已部分分发时先人工核对原件，不能用新候选冒充原包。
+- **适用边界**：仅对采用此流程的新发布有效，旧流程没有上传记录。常规 publish 要求原候选未过期、默认分支停在原提交、原 run ID 和 artifact ID 不变。分支前进后，完全未分发时重新准备、审核候选；已发布 GitHub 的版本可以走下方独立补发流程，不能用新候选冒充原包。
 - 同版本工作流串行。上传前写入 [GitHub Deployment](https://docs.github.com/en/rest/deployments/deployments)，环境为 `halo-v<版本>`，任务为 `halo:<商店>:<目标>` 或 `halo:github`。成功后写入 [success 状态](https://docs.github.com/en/rest/deployments/statuses)。再次运行只补缺项，已成功的跳过。不删除记录、不移动 tag。存在无记录的 tag 或指向不同提交的 tag 时停止。
 - 只有预约、没有成功记录（包括取消、上传超时、写回失败）时，**不会自动重传**。先看失败日志里的 deployment ID，对照平台上的项目、游戏版本、文件名和 SHA-256。确定已完整收到，人工给对应 deployment 追加 `state=success`、`auto_inactive=false`；确定完全未收到，追加 `state=error`、`description=verified-absent:<该 deployment 数字 ID>`，再对同一候选补发。无法确认或 Release 不完整时停止人工核对，不得用一般失败状态代替确认。其他已核对的平台可单独继续。
+
+## 默认分支前进或候选过期后补发商店
+
+仅限**已成功发布到 GitHub 且有原始部署记录**的版本。GitHub Release 的附件不作为唯一信任依据。先在候选仍可下载时，核对成功的手动 candidate run、提交和 artifact ID，下载该 ID 的原包，校验压缩包摘要、运行上述 `release.py verify`，将每个 jar 和 `release.json` 与 GitHub 附件逐字节对照。核对原 tag、Release ID、正文和部署记录后，单独提交 [版本校验记录](../releases/verified/2.0.0-alpha.19.json)：两个 SHA-256 分别取自**原候选**的 `release.json`、`changelog.md` 原始字节。不要用当前在线附件反推缺失的记录。
+
+1. 选择 **Supplement a published release**、默认分支，填写不带 v 的版本、一个商店和一个目标，例如 `2.0.0-alpha.19` / `curseforge` / `fabric-26.2`。**确认栏留空**只做只读预检和 Gradle 演练，不提供商店密钥，不预约上传。
+2. 日志应为 `Pending` 或 `Already published`。预检检查原提交中的配置、清单、访问规则、GitHub Release 全套文件、标签与部署记录。只从历史提交读取数据，用当前工具重新验包，不执行旧脚本、不重新构建、不移动 tag。
+3. `Pending` 不代表商店依赖已就绪。**单独确认该商店的依赖均公开支持目标版本**、检查预检结果后，才可在同一工作流输入完整 `v版本:商店:目标`。每次仅处理一项；上传前再次校验，沿用同版本锁、原候选身份和防重记录。已成功则跳过；结果不明按上节核对。任何校验不通过先停下，不放宽正常发布的同提交要求。
+
+本地只读检查需要完整 Git 历史、已登录的 `gh` 和环境变量 `GITHUB_REPOSITORY=2894638479/fabric-blue-archive-halo`。运行 `python tools/supplement.py preview 2.0.0-alpha.19 curseforge fabric-26.2`；结果保存在 `build/restore`，再次演练前移走该目录。此命令不调用 Gradle 或商店。

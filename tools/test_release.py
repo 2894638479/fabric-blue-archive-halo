@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import halo
 import release
+import supplement
 import widener
 
 
@@ -67,6 +68,88 @@ class ReleaseTests(unittest.TestCase):
             for entry in ["assets/blue-archive-halo/lang/zh_cn.json",
                           "mix/M.class", f"{halo.PACKAGE}/Entry.class", f"{halo.PACKAGE}/config/RingShare.class"]:
                 zf.writestr(entry, b"test")
+
+    def test_restore_verifies_frozen_inputs_without_using_current_properties(self):
+        version, sha = self.manifest["version"], "a" * 40
+        self.manifest["platforms"].append("curseforge")
+        (self.root / f"releases/{version}.yml").write_text(json.dumps(self.manifest), encoding="utf8")
+        source, bundle = self.root / "input", self.root / "bundle"
+        name = release.artifact_name(version, self.targets["fabric-26.2"])
+        self.jar(source / "fabric-26.2/libs" / name)
+        release.bundle(version, sha, source, bundle)
+        blobs = {p.name: p.read_bytes() for p in bundle.iterdir()}
+        pin = dict(version=version, sha=sha, candidate_run=7, artifact=8, release_id=9,
+                   receipt_sha256=hashlib.sha256(blobs["release.json"]).hexdigest(),
+                   changelog_sha256=hashlib.sha256(blobs["changelog.md"]).hexdigest())
+        pins = self.root / "releases/verified"
+        pins.mkdir()
+        path = pins / f"{version}.json"
+        path.write_text(json.dumps(pin), encoding="utf8")
+        self.assertEqual(pin, supplement.read_pin(self.root, version))
+        with self.assertRaisesRegex(ValueError, "invalid version"):
+            supplement.read_pin(self.root, "../" + version)
+        path.write_text(json.dumps(dict(pin, artifact=True)), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "pin"):
+            supplement.read_pin(self.root, version)
+        files = ["release.json", name]
+        assets = [dict(name=n, id=i, state="uploaded", digest="sha256:" + hashlib.sha256(blobs[n]).hexdigest())
+                  for i, n in enumerate(files, 1)]
+        info = dict(id=9, tag_name="v" + version, draft=False, prerelease=True, assets=assets,
+                    body=self.manifest["changelog"].replace("\n", "\r\n"))
+        history = {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        (self.root / "gradle.properties").write_text("mod_version=9.9.9\n", encoding="utf8")
+        self.widener.unlink()
+
+        def show(git, action, ref):
+            self.assertEqual((git, action), ("git", "show"))
+            commit, filename = ref.split(":")
+            self.assertEqual(commit, sha)
+            return history[filename]
+
+        def github(resource, *, binary=False):
+            if not binary:
+                self.assertEqual(resource, "releases/9")
+                return info
+            return blobs[files[int(resource.split("/")[-1]) - 1]]
+
+        def restore(case, target="fabric-26.2"):
+            return supplement.restore(pin, self.root / case, "curseforge", target)
+
+        with patch.object(supplement, "command", show), patch.object(supplement, "github", github):
+            self.assertEqual(json.loads(blobs["release.json"]), restore("original"))
+            with self.assertRaisesRegex(ValueError, "target"):
+                restore("extra", "fabric-1.21.1")
+            assets.append(assets[0])
+            with self.assertRaisesRegex(ValueError, "assets"):
+                restore("duplicates")
+            assets.pop()
+            info["draft"] = True
+            with self.assertRaisesRegex(ValueError, "GitHub release"):
+                restore("draft")
+            info["draft"] = False
+            for n in files:
+                with self.subTest(name=n), patch.dict(blobs, {n: b"changed"}):
+                    with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                        restore("invalid-" + n)
+            # Even consistent changes to both assets and the GitHub-side hash are untrusted.
+            assets[0]["digest"] = "sha256:" + hashlib.sha256(b"changed").hexdigest()
+            blobs["release.json"] = b"changed"
+            with self.assertRaisesRegex(ValueError, "asset metadata"):
+                restore("replaced")
+
+    def test_supplement_authorization_binds_every_input(self):
+        env = dict(GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch", DEFAULT_BRANCH="master",
+                   GITHUB_REF="refs/heads/master", CONFIRMATION="v1.2.3:curseforge:fabric-26.2")
+        with patch.dict("os.environ", env):
+            supplement.authorize("1.2.3", "curseforge", "fabric-26.2")
+            for key, value in dict(GITHUB_ACTIONS="false", GITHUB_EVENT_NAME="push",
+                                   GITHUB_REF="refs/heads/test", CONFIRMATION="").items():
+                with patch.dict("os.environ", {key: value}), self.assertRaises(ValueError):
+                    supplement.authorize("1.2.3", "curseforge", "fabric-26.2")
+            for inputs in [("1.2.4", "curseforge", "fabric-26.2"), ("1.2.3", "modrinth", "fabric-26.2"),
+                           ("1.2.3", "curseforge", "fabric-1.20.1")]:
+                with self.assertRaises(ValueError):
+                    supplement.authorize(*inputs)
 
     def legacy(self):
         key = "fabric-1.20.1"

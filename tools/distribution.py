@@ -36,8 +36,8 @@ def task_for(receipt, platform, target):
     raise ValueError("Invalid publication target")
 
 
-def claim(receipt, run, artifact, platform, target):
-    """Called only after the immutable artifact was fetched by ID and verified."""
+def claim(receipt, run, artifact, platform, target, *, supplement=False, preview=False):
+    """Check the verified candidate against the ledger before any reservation."""
     task = task_for(receipt, platform, target)
     version, sha = receipt["version"], receipt["sha"]
     environment = f"halo-v{version}"
@@ -70,8 +70,14 @@ def claim(receipt, run, artifact, platform, target):
             raise ValueError("Tag conflicts with the reviewed candidate or GitHub release is incomplete")
     elif "halo:github" in completed:
         raise ValueError("Recorded GitHub release is missing its tag")
+    if supplement and (platform == "github" or "halo:github" not in completed):
+        raise ValueError("Supplement requires a successful GitHub deployment for the original candidate")
     if task in completed:
         print(f"Already published: {task}, {identity}")
+        return None
+
+    if preview:
+        print(f"Pending: {task}, {identity} (preview only)")
         return None
 
     # The workflow has checked the candidate workflow, approval, SHA and all
@@ -91,6 +97,13 @@ def success(key):
         raise ValueError("Upload finished but could not confirm deployment status")
 
 
+def output_deployment(key):
+    if key is not None:
+        print(f"Reserved deployment {key}")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"deployment={key}", file=output)
+
+
 def main():
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
@@ -107,10 +120,7 @@ def main():
     if not all(re.fullmatch("[1-9][0-9]*", n) for n in (run, artifact)) or receipt["sha"] != os.environ["GITHUB_SHA"]:
         raise ValueError("Invalid candidate identity")
     key = claim(receipt, run, artifact, os.environ["PLATFORM"], os.environ.get("TARGET", ""))
-    if key is not None:
-        print(f"Reserved deployment {key}")
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print(f"deployment={key}", file=output)
+    output_deployment(key)
 
 
 if __name__ == "__main__":
