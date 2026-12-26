@@ -51,6 +51,10 @@ repositories {
     // cached POM/module is consulted. Keep Kotlin and its annotations together.
     withType(MavenArtifactRepository).configureEach { repo ->
         if (repo.url.host == 'libraries.minecraft.net') {
+            // In fresh Actions caches use normal Central metadata, not Loom's extra
+            // artifact URL: even parent POMs trigger HEAD <parent>.jar there.
+            // Changing this URL also changes the cache key, so keep local installs intact.
+            if (System.getenv('GITHUB_ACTIONS') == 'true') repo.setArtifactUrls([])
             repo.content {
                 excludeModule 'org.jetbrains', 'annotations'
                 excludeGroup 'org.jetbrains.kotlin'

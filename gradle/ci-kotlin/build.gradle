@@ -6,6 +6,10 @@ plugins {
 
 apply from: file('../halo-architectury.gradle')
 loomRepositories(repositories)
+repositories.exclusiveContent {
+    forRepository { repositories.maven { url = 'https://jitpack.io' } }
+    filter { includeModule('com.github.2894638479', 'KotlinMCUI') }
+}
 def common = new Properties()
 file('../../gradle.properties').withInputStream { common.load(it) }
 def legacy = new Properties()
@@ -48,10 +52,15 @@ fabricJson.dependencies.addAllLater(providers.provider {
         }
     }
 })
-def warmup = (configs + [flk, fabricJson]).collect { config ->
+// Loom requests Core's API variant (SLF4J and serialization). The runtime
+// variant alone brings only kotlin-stdlib into the shared cache.
+def ui = configurations.detachedConfiguration(
+    dependencies.create("com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"))
+def warmup = (configs + [flk, fabricJson, ui]).collect { config ->
+    def usage = config == ui ? Usage.JAVA_API : Usage.JAVA_RUNTIME
     // tiny-remapper ships both standalone and shadowed variants.
     config.attributes {
-        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, usage))
         attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
         attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
     }
