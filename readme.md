@@ -115,7 +115,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-Forge 和 NeoForge 从 alpha.20 起在本仓库发布，[版本表](docs/versions.md)区分已验证的组合与仅构建目标。两者均使用原生 JavaFML，Halo 本身不指定 KFF 或 KLF；运行库按所选 KotlinMCUI 后端的要求安装，不要混用 Fabric 的依赖包。
+Forge 和 NeoForge 从 alpha.20 起在本仓库发布，[版本表](docs/versions.md)区分可安装的组合与仅作开发测试的目标。两者均使用原生 JavaFML，Halo 本身不指定 KFF 或 KLF；运行库按所选 KotlinMCUI 后端的要求安装，不要混用 Fabric 的依赖包。
 
 ## 光影适配
 如果看不到环，先尝试在特殊设置中增加 `Extra Far Plane`、关闭光影的边界雾（Border Fog），或提高光环的不透明度。不同光影对信标透明度和雾效的处理不同。

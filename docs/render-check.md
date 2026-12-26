@@ -49,7 +49,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 
 | 分支 | 顶点提交 |
 | --- | --- |
-| 1.20.1、1.20.4、1.20.6（含 Forge 和已接入的 NeoForge） | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
+| 1.20.1、1.20.4、1.20.6（含 Forge；NeoForge 从 1.20.4 起） | 立即写入，`vertex(matrix, x, y, z).color(argb).next()` |
 | 1.21.1～1.21.4（含 NeoForge）、Forge 1.21.1、1.21.3、1.21.4 | 立即写入，`vertex(matrix, x, y, z).color(argb)`，没有 `next()` |
 | Fabric、Forge、NeoForge 1.21.5～1.21.8 | 立即写入；无 Iris 用 `POSITION_COLOR` 三角带，安装 Iris 后按下文信标格式写四边形 |
 | Fabric、Forge、NeoForge 1.21.9～1.21.11 | `OrderedRenderCommandQueue.submitCustom`，顶点格式与 1.21.5～1.21.8 的选择相同。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |

@@ -50,7 +50,10 @@ def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(s
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
 roots.add(new File(src, hooks.contains('queued') ? 'loaders/fml/queued' : 'loaders/fml/buffered'))
-if (!neo) {
+def earlyNeo = neo && spec.fmlMajor == '2'
+if (neo) {
+    roots.add(new File(src, earlyNeo ? 'loaders/neoforge/host/fml2' : 'loaders/neoforge/host/current'))
+} else {
     def bus = spec.fmlMajor.toInteger() >= 56 ? 'typed' : 'classic'
     roots.add(new File(src, 'loaders/forge/yarn'))
     roots.add(new File(src, "loaders/forge/bus/${bus}"))
@@ -98,8 +101,10 @@ dependencies {
         neoForge "net.neoforged:neoforge:${spec.loaderVersion}"
         mappings loom.layered {
             it.mappings("net.fabricmc:yarn:${spec.yarn}:v2")
-            def patch = spec.minecraft == '1.20.6' ? '1.20.6' : '1.21'
-            it.mappings("dev.architectury:yarn-mappings-patch-neoforge:${patch}+build.6")
+            if (!earlyNeo) {
+                def patch = spec.minecraft == '1.20.6' ? '1.20.6' : '1.21'
+                it.mappings("dev.architectury:yarn-mappings-patch-neoforge:${patch}+build.6")
+            }
         }
     } else {
         forge "net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}"
@@ -130,6 +135,11 @@ if (loader == 'forge') {
 }
 processResources {
     inputs.properties(metadata)
+    inputs.property('earlyNeo', earlyNeo)
+    if (earlyNeo) {
+        // FML 2 reads mods.toml, with NeoForge's dependency types and mixin table.
+        filesMatching('META-INF/neoforge.mods.toml') { name = 'mods.toml' }
+    }
     from(rules)
     filesMatching(['META-INF/*.toml', 'pack.mcmeta']) { expand(metadata) }
     from(new File(src, 'main/resources')) { include 'assets/blue-archive-halo/icon.png' }

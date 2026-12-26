@@ -27,7 +27,7 @@ python tools/halo.py build fabric-1.20.1
 python tools/halo.py build neoforge-1.21.11 neoforge-1.21.10 neoforge-1.21.9
 python tools/halo.py build neoforge-1.21.8 neoforge-1.21.7 neoforge-1.21.6 neoforge-1.21.5
 python tools/halo.py build neoforge-1.21.4 neoforge-1.21.3 neoforge-1.21.2 neoforge-1.21.1
-python tools/halo.py build neoforge-1.20.6
+python tools/halo.py build neoforge-1.20.6 neoforge-1.20.4
 python tools/halo.py build forge-1.21.11 forge-1.21.10 forge-1.21.9
 python tools/halo.py build forge-1.21.8 forge-1.21.7 forge-1.21.6 forge-1.21.5
 python tools/halo.py build forge-1.21.4 forge-1.21.3
@@ -43,34 +43,40 @@ python tools/halo.py verify --all --plan
 | 目标 | 工程 / 映射 | 渲染适配器 | 游戏内后端 | 当前范围 |
 | --- | --- | --- | --- | --- |
 | fabric-26.2 | 根工程 / modern | 26.2 | alpha.35.1 | 基准，可列入候选 |
-| fabric-26.1.2、fabric-26.1.1、fabric-26.1 | 根工程 / modern | 共用 26.1 | 待适配 | 仅构建 |
-| fabric-1.21.11 | builds/fabric-legacy / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
-| fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
-| fabric-1.21.6、fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
-| fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
-| fabric-1.21.2、fabric-1.21.3、fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
-| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
-| fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
+| fabric-26.1.2、fabric-26.1.1、fabric-26.1 | 根工程 / modern | 共用 26.1 | 待适配 | 开发实装 |
+| fabric-1.21.11 | builds/fabric-legacy / Yarn | 1.21.11 + queued-setup | 待适配 | 开发实装 |
+| fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 待适配 | 开发实装 |
+| fabric-1.21.6、fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 开发实装 |
+| fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 开发实装 |
+| fabric-1.21.2、fabric-1.21.3、fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 开发实装 |
+| fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 开发实装 |
+| fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 开发实装 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
-| neoforge-26.2 | builds/neoforge-modern / official | 26.2 | 待适配 | 仅构建 |
-| neoforge-26.1.2、neoforge-26.1.1、neoforge-26.1 | builds/neoforge-modern / official | 共用 26.1 | 待适配 | 仅构建 |
-| neoforge-1.21.11 | builds/neoforge / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
-| neoforge-1.21.9、neoforge-1.21.10 | builds/neoforge / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
-| neoforge-1.21.6、neoforge-1.21.7、neoforge-1.21.8 | builds/neoforge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
-| neoforge-1.21.5 | builds/neoforge / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
-| neoforge-1.21.2、neoforge-1.21.3、neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
+| neoforge-26.2 | builds/neoforge-modern / official | 26.2 | 待适配 | 组件预检 |
+| neoforge-26.1.2、neoforge-26.1.1、neoforge-26.1 | builds/neoforge-modern / official | 共用 26.1 | 待适配 | 组件预检 |
+| neoforge-1.21.11 | builds/neoforge / Yarn | 1.21.11 + queued-setup | 待适配 | 组件预检 |
+| neoforge-1.21.9、neoforge-1.21.10 | builds/neoforge / Yarn | 1.21.9 + queued | 待适配 | 组件预检 |
+| neoforge-1.21.6、neoforge-1.21.7、neoforge-1.21.8 | builds/neoforge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 组件预检 |
+| neoforge-1.21.5 | builds/neoforge / Yarn | 1.21.5 + pipeline | 待适配 | 组件预检 |
+| neoforge-1.21.2、neoforge-1.21.3、neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 组件预检 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
-| neoforge-1.20.6 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
-| forge-26.2 | builds/forge-modern / official | 26.2 | 待适配 | 仅构建 |
-| forge-26.1.2、forge-26.1.1、forge-26.1 | builds/forge-modern / official | 共用 26.1 | 待适配 | 仅构建 |
-| forge-1.21.11 | builds/forge / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
-| forge-1.21.10、forge-1.21.9 | builds/forge / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
-| forge-1.21.8、forge-1.21.7、forge-1.21.6 | builds/forge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
-| forge-1.21.5 | builds/forge / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
-| forge-1.21.4、forge-1.21.3 | builds/forge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
-| forge-1.21.1 | builds/forge / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
-| forge-1.20.6、forge-1.20.4 | builds/forge / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
+| neoforge-1.20.6 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 组件预检 |
+| neoforge-1.20.4 | builds/neoforge / Yarn | 1.20.1 + entity-120 | 待适配 | 组件预检 |
+| forge-26.2 | builds/forge-modern / official | 26.2 | 待适配 | 组件预检 |
+| forge-26.1.2、forge-26.1.1、forge-26.1 | builds/forge-modern / official | 共用 26.1 | 待适配 | 组件预检 |
+| forge-1.21.11 | builds/forge / Yarn | 1.21.11 + queued-setup | 待适配 | 组件预检 |
+| forge-1.21.10、forge-1.21.9 | builds/forge / Yarn | 1.21.9 + queued | 待适配 | 组件预检 |
+| forge-1.21.8、forge-1.21.7、forge-1.21.6 | builds/forge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 组件预检 |
+| forge-1.21.5 | builds/forge / Yarn | 1.21.5 + pipeline | 待适配 | 组件预检 |
+| forge-1.21.4、forge-1.21.3 | builds/forge / Yarn | 1.21.1 + state | 待适配 | 组件预检 |
+| forge-1.21.1 | builds/forge / Yarn | 1.21.1 + entity | 待适配 | 组件预检 |
+| forge-1.20.6、forge-1.20.4 | builds/forge / Yarn | 1.20.1 + entity-120 | 待适配 | 组件预检 |
 | forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
+
+**维护范围和安装范围不同。** 当前 18 个 MC 版本，52 个开发目标（18 Fabric、17 Forge、17 NeoForge）。只有表中可列候选的 4 项开放发布，其余均未开放，不能据此混装其他版本的后端。
+
+- Fabric 的“开发实装”指完整 Halo 与公开 35.1 Headless 组合包。包内声明允许 MC `>=1.20.1`，可用于隔离回归；不等于发布平台已逐版标注兼容，也不表示有图形后端。光影可见性另看每个场景的报告。
+- Forge / NeoForge 的“组件预检”只覆盖[真实加载器中的回调和绘制](#批量原生预检不需要-kotlinmcui)，不是加载了完整 Halo 的实装。没有匹配的公开依赖时不要尝试安装。Forge 没有 1.21.2 的对应发行条目；NeoForge 1.20.1 没有独立目标。
 
 `backend` 列只表示游戏内图形后端。对 Fabric，根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
 
@@ -112,14 +118,15 @@ python tools/fml_smoke.py neoforge-26.2 preflight --check-pass --instance <NeoFo
 - Forge 的 profile 为 `<mc>-forge-<版本>`，使用 ForgeBootstrap、client 与 universal、`-XX:+UseCompactObjectHeaders`，ModList 与注册渲染器的总线为静态接口。NeoForge 的 profile 为 `neoforge-<版本>`，使用 FML 11 的 `net.neoforged.fml.startup.Client`、`minecraft-client-patched` 与 NeoForge universal。不要交叉复用参数。
 - 测试世界写入 `Version.Id` 和 `data/minecraft/world_gen_settings.dat`。26.1 与 26.2 的屏幕、HUD 和截图差异在 [View](../tools/fml-test/official) 中处理。
 - 单项 `fml_smoke.py ... preflight` **不安装 Halo 或 KotlinMCUI**。默认验证 Java 25、静音、鼠标保护、信标底座与光柱、两种视角及截图。加 `--check-pass` 时需先构建，探针直接使用该 jar 的 `RenderSetupMixin` 和 `LevelRendererMixin`，核对纹理可用、每帧恰好提交一次；替代绘制的[计数器](../tools/fml-test/dispatch)不随成品分发。
-- 预检禁止传入 `--mod` 和候选包。日志与原图在 `build/production-test/preflight/`，不能当成 Halo 渲染、光影、配置或发布证据。有对应依赖后再用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 验收；没有原生配置文件时 `--all` 跳过，显式点名则报错。
+- 预检禁止传入 `--mod` 和候选包。日志与原图在 `build/production-test/preflight/`，其中的原版场景与回调计数不能当成 Halo 渲染、光影、配置或发布证据。有对应依赖后再用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 验收；没有原生配置文件时 `--all` 跳过，显式点名则报错。
 
 ### Forge 与 NeoForge 1.x
 
-NeoForge 1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
+NeoForge 1.20.4、1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
 
 | MC | NeoForge / FML | levelStage | 重点检查 |
 | --- | --- | --- | --- |
+| 1.20.4 | 20.4.253 / 2 | enum | Java 17、FML 2 宿主、原生方法名、RGB 浮点数组 |
 | 1.20.6 | 20.6.144 / 3 | enum | 原生方法名、RGB 浮点数组、直接传入部分刻 |
 | 1.21.1 | 21.1.219 / 4 | enum | `renderLevel`、玩家实体 |
 | 1.21.2 | 21.2.1-beta / 4 | enum | 共享 state 渲染适配器 |
@@ -135,20 +142,21 @@ NeoForge 1.20.6、1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享�
 
 - `enum` 过滤 `Stage.AFTER_ENTITIES`，`typed` 订阅 `RenderLevelStageEvent.AfterEntities`，两者和 Forge 使用 `loaders/fml/buffered` 直接提交缓存。
 - `queued` 只注册信标渲染器，缓存由共享的 `QueuedWorldMixin` 在原版队列分发前提交一次，不再注册第二个世界渲染事件。信标去重的目标方法由各加载器单独指定，详见[渲染检查](render-check.md)。
-- `--affected` 只选使用相应入口的目标。NeoForge 只在客户端加载 Halo，FML 3～10 统一使用 `@Mod` 的 `dist` 限定，避免引用已变化的 `FMLEnvironment.dist` 字段。
+- [FML 2 宿主](../src/loaders/neoforge/host/fml2)沿用 NeoForge 的依赖与 Mixin 表，但按 [1.20.4 元数据规范](https://docs.neoforged.net/docs/1.20.4/gettingstarted/modfiles/)打包为 `META-INF/mods.toml`。不套用 1.20.6 的映射补丁。此版 `@Mod` 没有 `dist`，入口先用 `FMLEnvironment.dist` 限定客户端，使用 `TickEvent.ClientTickEvent` 的 END 阶段和 `ConfigScreenHandler.ConfigScreenFactory`。
+- [后续宿主](../src/loaders/neoforge/host/current)统一使用 `@Mod` 的 `dist` 限定、`ClientTickEvent.Post` 和 `IConfigScreenFactory`。两者共用客户端初始化与 UI 注册时机。`--affected` 按宿主和渲染入口分别选取目标。
 
 #### NeoForge 1.x 生产环境
 
-同为 Java 21，启动器、启动参数和游戏分包也可能独立变化。使用各版本安装器生成的 `versions/neoforge-<版本>/` 与 `libraries/`。探针从版本清单读取准确的参数，不沿用相邻版本：
+1.20.4 使用 Java 17，此后 1.x 使用 Java 21。启动器、启动参数和游戏分包也可能独立变化。使用各版本安装器生成的 `versions/neoforge-<版本>/` 与 `libraries/`。探针从版本清单读取准确的参数，不沿用相邻版本：
 
 | MC | 启动器 | 启动目标与游戏包 |
 | --- | --- | --- |
-| 1.20.6、1.21.1～1.21.3 | BootstrapLauncher | `forgeclient`，模块路径及拆分包 |
+| 1.20.4、1.20.6、1.21.1～1.21.3 | BootstrapLauncher | `forgeclient`，模块路径及拆分包 |
 | 1.21.4～1.21.8 | BootstrapLauncher | `neoforgeclient`，模块路径及拆分包 |
 | 1.21.9 | FML 10 Client | 无 `--launchTarget` 和模块路径，仍用拆分包 |
 | 1.21.10、1.21.11 | FML 10 Client | 无 `--launchTarget` 和模块路径，改为 `minecraft-client-patched` |
 
-1.20.6 的配置页工厂接收 Minecraft 实例而不是 ModContainer。1.21.9～1.21.11 与 Forge 共用每帧提交及区块过滤探针。更早版本检查实际事件订阅和渲染器注册。
+1.20.4 和 1.20.6 的配置页工厂接收 Minecraft 实例而不是 ModContainer。1.21.9～1.21.11 与 Forge 共用每帧提交及区块过滤探针。更早版本检查实际事件订阅和渲染器注册。
 
 KotlinMCUI 35.1 的 NeoForge Headless 包仅支持 1.21.1，不跨版本复用。其余目标即使预检通过，也不算 Halo 实装验收。1.21.2、1.21.6、1.21.7、1.21.9 使用 NeoForge 的 beta 构建，不放宽发布校验。
 
@@ -161,7 +169,7 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 | Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
-`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 的 phase 渲染目标与 NeoForge 1.20.6 共用渲染常量访问规则，只有 Forge 嵌套 MixinExtras。NeoForge 1.20.6 使用 [1.20.6 映射补丁](https://maven.architectury.dev/dev/architectury/yarn-mappings-patch-neoforge/)，误用 1.21 补丁会出现 renderHotbar 映射冲突。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 的 phase 渲染目标与 NeoForge 1.20.4、1.20.6 共用渲染常量访问规则，只有 Forge 嵌套 MixinExtras。NeoForge 1.20.6 使用 [1.20.6 映射补丁](https://maven.architectury.dev/dev/architectury/yarn-mappings-patch-neoforge/)，误用 1.21 补丁会出现 renderHotbar 映射冲突。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
 
 #### Forge 生产环境
 
@@ -197,10 +205,10 @@ python tools/fml_smoke.py forge-1.21.11 preflight --check-pass --instance <独�
 
 单项 `preflight` 默认只检查原版场景。加 `--check-pass` 后，探针会先检查本地开发 jar，再原样取出实际的信标回调代码。计数器在世界渲染方法的头尾独立计数，每帧必须恰好触发一次，至少观测 16 帧。
 
-- **事件入口**（Forge 1.20.1～1.21.1、NeoForge 1.20.6～1.21.8）：将实际加载器提供的上下文或事件总线交给成品中的 `BeaconStageKt`，按需带入 `ForgeEventsKt` 或 `TickProgressKt`。构造渲染器时必须能观测到注册结果。测试替身只画原版光柱，信标缓存的最终绘制替换成计数器。此类预检把构建缓存内与编译器同版本的 Kotlin 标准库放上测试类路径，检查其散列；不加载 KFF、KLF 或 KotlinMCUI，不写入发布包。
+- **事件入口**（Forge 1.20.1～1.21.1、NeoForge 1.20.4～1.21.8）：将实际加载器提供的上下文或事件总线交给成品中的 `BeaconStageKt`，按需带入 `ForgeEventsKt` 或 `TickProgressKt`。构造渲染器时必须能观测到注册结果。测试替身只画原版光柱，信标缓存的最终绘制替换成计数器。此类预检把构建缓存内与编译器同版本的 Kotlin 标准库放上测试类路径，检查其散列；不加载 KFF、KLF 或 KotlinMCUI，不写入发布包。
 - **注入入口**（`pass`、`queued`）：从已校验的开发 jar 中原样抽出对应 Java 注入类。`queued` 还检查 Linux 临时目录中最终变换后的 `LevelRenderer`，信标过滤必须在区块实体提取阶段出现恰好一次。只检查方法声明不能证明 MixinExtras 已完成注入。在 60/61 的独立实例中，仅靠安装清单里的 MixinExtras 仍会漏掉过滤，Yarn 版继续通过 JarJar 声明并嵌套，不要求玩家单独安装。
 
-这些预检只装测试探针，不验证光环像素或配置页，不可用于发布。正式验收必须提供当前目标的依赖和 Halo，见下文。
+单项原版场景与计数探针不验证光环像素或配置页，不可用于发布。要测实际光环绘制，请用下面的 `--render`。正式验收必须提供当前目标的依赖和 Halo，见下文。
 
 ### 批量原生预检（不需要 KotlinMCUI）
 

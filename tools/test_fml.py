@@ -41,7 +41,7 @@ class FmlTests(unittest.TestCase):
                           "forge-1.21.5": "55", "forge-1.21.6": "56", "forge-1.21.7": "57", "forge-1.21.8": "58",
                           "forge-1.21.9": "59", "forge-1.21.10": "60", "forge-1.21.11": "61",
                           "forge-26.1": "62", "forge-26.1.1": "63", "forge-26.1.2": "64", "forge-26.2": "65",
-                          "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
+                          "neoforge-1.20.4": "2", "neoforge-1.20.6": "3", "neoforge-1.21.1": "4",
                           "neoforge-1.21.2": "4", "neoforge-1.21.3": "5", "neoforge-1.21.4": "6",
                           "neoforge-1.21.5": "7"}
                 by_hook = {"pipeline-fog": "9", "queued": "10", "queued-setup": "10", "modern": "11"}
@@ -57,6 +57,31 @@ class FmlTests(unittest.TestCase):
                                      ("versionRange", "*"), ("modId", "kotlinmcuibackend")]:
                     with patch.dict(dep, {field: value}), self.assertRaisesRegex(ValueError, "dependency"):
                         fml.descriptor(data, t, self.props)
+
+    def test_neo_fml2_has_its_own_filename_client_guard_and_hooks(self):
+        old = self.targets["neoforge-1.20.4"]
+        new = self.targets["neoforge-1.20.6"]
+        self.assertEqual(fml.FORGE_TOML, fml.descriptor_path(old))
+        self.assertEqual(fml.NEO_TOML, fml.descriptor_path(new))
+        self.assertEqual(fml.FORGE_TOML, fml.descriptor_path(self.targets["forge-1.20.4"]))
+        entry = bytes(6) + (61).to_bytes(2, "big") + b"FMLEnvironment CLIENT"
+        client = b"onNeoClientTick registerNeoConfigScreen"
+        classic = client + b" TickEvent$ClientTickEvent TickEvent$Phase ConfigScreenHandler$ConfigScreenFactory"
+        current = client + b" ClientTickEvent$Post client/gui/IConfigScreenFactory"
+        fml.check_neo_host(old, entry, client, classic)
+        fml.check_neo_host(new, b"", client, current)
+        for bad in (entry.replace(b"CLIENT", b"SERVER"), entry[8:], entry.replace(b"FMLEnvironment", b"")):
+            with self.assertRaisesRegex(ValueError, "client guard"):
+                fml.check_neo_host(old, bad, client, classic)
+        for target, host in [(old, current), (new, classic), (old, current + classic),
+                             (new, current + classic), (old, classic.replace(b"TickEvent$Phase", b""))]:
+            with self.assertRaisesRegex(ValueError, "hook"):
+                fml.check_neo_host(target, entry, client, host)
+        with self.assertRaisesRegex(ValueError, "hook"):
+            fml.check_neo_host(old, entry, b"onNeoClientTick", classic)
+        approved = self.targets["neoforge-1.21.1"]["nativeReview"]
+        borrowed = dict(approved, target="neoforge-1.20.4@" + old["loaderVersion"])
+        self.assertFalse(fml.release_enabled(dict(old, releaseReady=True, nativeReview=borrowed), self.props))
 
     def test_26x_patched_minecraft_must_match_both_adapter_and_fog_call(self):
         adapter = "26.2"
@@ -737,10 +762,14 @@ class FmlTests(unittest.TestCase):
         self.assertEqual(newer, selected("src/loaders/forge/bus/typed/yarn/kotlin/RenderBus.kt"))
         self.assertEqual((events | passes) - newer, selected("src/loaders/forge/bus/classic/kotlin/ForgeEvents.kt"))
         self.assertEqual(events, selected("src/loaders/forge/stages/event/kotlin/BeaconStage.kt"))
+        fml2 = {"neoforge-1.20.4"}
+        self.assertEqual(fml2, selected("src/loaders/neoforge/host/fml2/kotlin/NeoHost.kt"))
+        self.assertEqual({k for k in self.native if k.startswith("neoforge-")} - fml2,
+                         selected("src/loaders/neoforge/host/current/kotlin/NeoHost.kt"))
         self.assertEqual(passes, selected("src/loaders/forge/stages/pass/java/BeaconPassMixin.java"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
         self.assertEqual(yarn, set(self.native) & selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
-        for hook, owners in [("entity", events | {"neoforge-1.21.1", "neoforge-1.20.6"}),
+        for hook, owners in [("entity", events | {"neoforge-1.21.1", "neoforge-1.20.6", "neoforge-1.20.4"}),
                              ("state", passes | {f"neoforge-1.21.{i}" for i in range(2, 9)}),
                              ("queued", queued | {f"neoforge-1.21.{i}" for i in range(9, 12)})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")

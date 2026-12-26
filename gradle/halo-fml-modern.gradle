@@ -22,7 +22,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 def adapter = new File(src, "adapters/${spec.adapter}")
 def roots = ['core', 'common', 'gui', 'families/fabric-modern/client', "loaders/${loader}",
              "loaders/${loader}/stages/modern"].collect { new File(src, it) } + new File(adapter, 'client')
-if (forge) roots.add(new File(src, 'loaders/forge/bus/typed'))
+roots.add(new File(src, forge ? 'loaders/forge/bus/typed' : 'loaders/neoforge/host/current'))
 sourceSets.main {
     java.setSrcDirs(roots.collect { new File(it, 'java') })
     kotlin.setSrcDirs(roots.collect { new File(it, 'kotlin') })

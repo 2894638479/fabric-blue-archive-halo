@@ -1,6 +1,6 @@
 # Forge 适配顺序
 
-范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1、1.21.3～1.21.11 及 [26.x](versions.md#java-25-原生环境预检) 已接入开发构建和[空载预检](versions.md#forge-生产环境)，不是安装支持声明。** 不自动跟随 latest。
+范围：仅评估 [targets.json](../gradle/targets.json) 中已维护的 Minecraft 版本。下表按 [Forge 官方下载索引](https://files.minecraftforge.net/net/minecraftforge/forge/) 和 [promotions_slim.json](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json) 核对（2026-12-27）。版本号是当次调研值，优先列 recommended，* 表示只有 latest。**1.20.1 已发布；1.20.4、1.20.6、1.21.1、1.21.3～1.21.11 及 [26.x](versions.md#java-25-原生环境预检) 已接入开发构建和[原生预检](versions.md#批量原生预检不需要-kotlinmcui)，不是安装支持声明。** 不自动跟随 latest。
 
 | 优先级 | MC → Forge 调研版本 | 可复用部分 | 必须先验证的部分 |
 | --- | --- | --- | --- |
@@ -16,6 +16,6 @@
 ## 每批的验收条件
 
 1. 从安装器和 Maven 产物核对实际 Java、加载器和映射。先用一版编译，检查最终 jar 中的入口、依赖与注入签名，再扩展同族，不复制渲染代码。
-2. 只给已编译验证的目标登记 `releaseReady: false`。用独立实例和私有显示器校验加载器、信标底座与光柱；该预检不代表 Halo 通过。
+2. 只给已编译验证的目标登记 `releaseReady: false`。用独立实例和私有显示器校验加载器、底座、光柱与每帧回调；另用 `--render cached` 和 `--render direct` 检查双环、玩家光环和第一人称隐藏。组件预检不代表完整 Halo 实装通过。
 3. 检查 [KotlinMCUI 后端公开版本](https://modrinth.com/mod/kotlinmcui-backend/versions) 对 MC、加载器及运行时的精确覆盖。没有匹配包时不发版，不给 Halo 新增 KFF/KLF 硬依赖来掩盖缺口。
 4. 以原生 Halo 包实测缓存、直绘、双视角、两种 UI 入口、编辑预览和 HUD 恢复；有光影组合的目标另测关闭/开启。候选包仍按[发布流程](release.md)按哈希复验。

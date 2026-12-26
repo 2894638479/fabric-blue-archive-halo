@@ -348,6 +348,8 @@ def compile_probe(folder, target, cp, formats, payload=None):
     # Keep the tick/menu probe shared across native factory signatures.
     if target["family"] == "forge-modern":
         driver_source = adapt_source(folder, driver_source, "ModList.get().", "ModList.")
+    elif target["loader"] == "neoforge" and halo.neo_host(target) == "fml2":
+        driver_source = driver / "fml2/Driver.java"
     elif target["loader"] == "neoforge" and target["fmlMajor"] == "3":
         driver_source = adapt_source(folder, driver_source, "createScreen(mod,", "createScreen(mc(),")
     extra = []
@@ -380,7 +382,10 @@ def compile_probe(folder, target, cp, formats, payload=None):
         view = adapt_source(folder, view, "m_109825_", "m_294493_")
         extra.append(driver / "StartFromTitle.java")
     if official:
-        extra.append(PROBE / "official/OfficialProbe.java")
+        base = PROBE / "official/OfficialProbe.java"
+        if target["loader"] == "neoforge" and halo.neo_host(target) == "fml2":
+            base = adapt_source(folder, base, ".openWorld(", ".checkForBackupAndLoad(")
+        extra.append(base)
         view = PROBE / "official" / official_view(target) / "View.java"
     cmd = ["javac", "--release", str(release), "-proc:none", "-encoding", "UTF-8",
            "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver_source, view, *extra,
@@ -413,7 +418,7 @@ def compile_probe(folder, target, cp, formats, payload=None):
         else:
             jar.writestr("META-INF/MANIFEST.MF",
                          f"Manifest-Version: 1.0\r\nMixinConfigs: {','.join(configs)}\r\n\r\n")
-        jar.writestr(fml.NEO_TOML if neo else fml.FORGE_TOML, toml)
+        jar.writestr(fml.descriptor_path(target), toml)
         jar.writestr("halotest.mixins.json", json.dumps({"required": True, "minVersion": "0.8",
                      "package": "test.mixin", "compatibilityLevel": "JAVA_17",
                      "client": ["NoCursorMixin", "FrameMixin"] if payload and not render else ["NoCursorMixin"]}))

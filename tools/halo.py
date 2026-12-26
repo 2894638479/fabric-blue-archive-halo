@@ -40,6 +40,10 @@ def unique(pairs):
     return result
 
 
+def neo_host(target):
+    return "fml2" if target["fmlMajor"] == "2" else "current"
+
+
 def forge_bus(t):
     return "typed" if int(t["fmlMajor"]) >= 56 else "classic"
 
@@ -87,6 +91,9 @@ def check_sources(src, target):
             roots.append(src / "loaders/fml")
             required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
         if target["loader"] == "neoforge":
+            host = loader / "host" / neo_host(target)
+            roots.append(host)
+            required.append(host / "kotlin" / PACKAGE / "NeoHost.kt")
             stages = ("modern",) if modern else ("enum", "typed", "queued")
         else:
             required.append(loader / "resources/pack.mcmeta")
@@ -297,6 +304,12 @@ def check(root):
         if family in FML:
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
+            if loader == "neoforge" and (target["minecraft"] == "1.20.4" or target.get("fmlMajor") == "2"):
+                if (target["minecraft"] != "1.20.4" or target.get("fmlMajor") != "2"
+                        or not re.fullmatch(r"20\.4\.\d+", str(target.get("loaderVersion")))
+                        or target.get("levelStage") != "enum" or target.get("releaseReady") is not False
+                        or "nativeReview" in target):
+                    raise ValueError(f"{name}: invalid NeoForge FML 2 runtime or release status")
             profiles = {"entity", "entity-120", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
             if not legacy:
                 mc = target["minecraft"]
@@ -414,6 +427,8 @@ def affected(targets, changed, root=ROOT):
         elif parts[:3] == ["src", "loaders", "fml"] and len(parts) > 3 and parts[3] in {"buffered", "queued"}:
             owners = [n for n, t in targets.items() if t["family"] in FML_YARN
                       and (t.get("levelStage") == "queued") == (parts[3] == "queued")]
+        elif parts[:4] == ["src", "loaders", "neoforge", "host"] and len(parts) > 4:
+            owners = [n for n, t in targets.items() if t["loader"] == "neoforge" and neo_host(t) == parts[4]]
         elif parts[:4] == ["src", "loaders", "forge", "yarn"]:
             owners = [n for n, t in targets.items() if t["family"] == "forge-yarn"]
         elif parts[:4] == ["src", "loaders", "forge", "bus"] and len(parts) > 4:

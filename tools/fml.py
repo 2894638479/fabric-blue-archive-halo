@@ -19,6 +19,11 @@ FORGE_TOML = "META-INF/mods.toml"
 NEO_TOML = "META-INF/neoforge.mods.toml"
 
 
+def descriptor_path(target):
+    # NeoForge FML 2 uses the old filename but its own dependency and mixin tables.
+    return NEO_TOML if target["loader"] == "neoforge" and halo.neo_host(target) == "current" else FORGE_TOML
+
+
 def release_enabled(target, props):
     """Never borrow a Fabric or another loader's public dependency review."""
     review = target.get("nativeReview")
@@ -26,6 +31,7 @@ def release_enabled(target, props):
     mc = target.get("minecraft", "")
     version = target.get("loaderVersion", "")
     if (target.get("family") not in halo.FML_YARN or "forgeBootstrap" in target
+            or (loader == "neoforge" and (mc == "1.20.4" or target.get("fmlMajor") == "2"))
             or target.get("releaseReady") is not True or not loader or target.get("loader") != loader
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version)
             or not re.fullmatch(r"[1-9][0-9]*", target.get("fmlMajor", ""))
@@ -198,10 +204,23 @@ def bundles_extras(target):
     return target["family"] == "forge-yarn"
 
 
+def check_neo_host(target, entry, listener, host):
+    early = halo.neo_host(target) == "fml2"
+    if early and (int.from_bytes(entry[6:8], "big") != 61 or b"FMLEnvironment" not in entry
+                  or b"CLIENT" not in entry):
+        raise ValueError("expected a Java 17 client guard on NeoForge FML 2")
+    classic = (b"TickEvent$ClientTickEvent", b"TickEvent$Phase", b"ConfigScreenHandler$ConfigScreenFactory")
+    current = (b"ClientTickEvent$Post", b"client/gui/IConfigScreenFactory")
+    expected, forbidden = (classic, current) if early else (current, classic)
+    if (not all(x in host for x in expected) or any(x in host for x in forbidden)
+            or not all(x in listener and x in host for x in (b"onNeoClientTick", b"registerNeoConfigScreen"))):
+        raise ValueError("wrong NeoForge tick or config screen hook")
+
+
 def inspect_binary(path, version, target, props):
     neo = target["loader"] == "neoforge"
     modern = target["family"] in halo.FML_MODERN
-    descriptor_name = NEO_TOML if neo else FORGE_TOML
+    descriptor_name = descriptor_path(target)
     pkg = halo.PACKAGE
     if version != f"{props['mod_version']}+{target['minecraft']}+{target['loader']}":
         raise ValueError("wrong FML binary version")
@@ -213,7 +232,7 @@ def inspect_binary(path, version, target, props):
                     *(f"{pkg}/{cls}.class" for cls in ("Entry", "HaloMod", "Client", "GuiEntry", "config/RingShare",
                                                         "render/BeaconHaloRenderer",
                                                         "ModernClientKt" if modern else "FmlClientKt"))}
-        forbidden = {FORGE_TOML if neo else NEO_TOML, "fabric.mod.json", "bahalo.accesswidener",
+        forbidden = {FORGE_TOML if descriptor_name == NEO_TOML else NEO_TOML, "fabric.mod.json", "bahalo.accesswidener",
                      halo.LEGACY_MARKER, f"{pkg}/ModMenuEntry.class"}
         if (not required <= files or forbidden & files or len(files) != len(jar.namelist()) or jar.testzip()
                 or any(n.startswith(("test/", "META-INF/services/io.github.u2894638479.kotlinmcui.")) for n in files)):
@@ -274,6 +293,12 @@ def inspect_binary(path, version, target, props):
                     if "com/llamalad7/mixinextras/injector/ModifyExpressionValue.class" not in runtime.namelist():
                         raise ValueError("missing bundled ModifyExpressionValue")
         listener = jar.read(f"{pkg}/Client.class")
+        # Older builds registered the events and menu inline. FML 2 has never used that layout.
+        host = f"{pkg}/NeoHostKt.class"
+        if neo and (halo.neo_host(target) == "fml2" or host in files or b"onNeoClientTick" in listener):
+            if host not in files:
+                raise ValueError("missing NeoForge host")
+            check_neo_host(target, entry, listener, jar.read(host))
         events = f"{pkg}/ForgeEventsKt.class"
         stage = f"{pkg}/BeaconStageKt.class"
         bootstrap = target.get("forgeBootstrap")

@@ -401,6 +401,18 @@
     "releaseReady": false,
     "levelStage": "enum"
   },
+  "neoforge-1.20.4": {
+    "family": "neoforge-yarn",
+    "minecraft": "1.20.4",
+    "loader": "neoforge",
+    "adapter": "1.20.1",
+    "renderHook": "entity-120",
+    "yarn": "1.20.4+build.3",
+    "loaderVersion": "20.4.253",
+    "fmlMajor": "2",
+    "releaseReady": false,
+    "levelStage": "enum"
+  },
   "forge-26.2": {
     "family": "forge-modern",
     "minecraft": "26.2",
