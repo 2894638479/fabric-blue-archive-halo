@@ -48,16 +48,20 @@ loom {
 
 repositories {
     // Loom's Mojang repository may probe Central for bare jars before the
-    // cached POM/module is consulted. Kotlin belongs to Central in every target.
+    // cached POM/module is consulted. Keep Kotlin and its annotations together.
     withType(MavenArtifactRepository).configureEach { repo ->
         if (repo.url.host == 'libraries.minecraft.net') {
             repo.content {
+                excludeModule 'org.jetbrains', 'annotations'
                 excludeGroup 'org.jetbrains.kotlin'
                 excludeGroup 'org.jetbrains.kotlinx'
             }
         }
     }
-    maven { url "https://maven.terraformersmc.com" }
+    exclusiveContent {
+        forRepository { maven { url "https://maven.terraformersmc.com" } }
+        filter { includeModule("com.terraformersmc", "modmenu") }
+    }
     exclusiveContent {
         forRepository { maven { url "https://jitpack.io" } }
         filter {

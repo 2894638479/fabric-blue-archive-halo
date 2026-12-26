@@ -21,6 +21,8 @@ def coordinates = [
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.20',
     "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",
     "org.jetbrains.kotlin:kotlin-stdlib:${common.fabric_kotlin_version.split('kotlin[.]').last()}",
+    // Loom adds a newer annotations jar separately from Kotlin's transitive versions.
+    'org.jetbrains:annotations:26.0.2',
     // The plugin alone does not resolve the Kotlin compiler used by every build.
     "org.jetbrains.kotlin:kotlin-metadata-jvm:${gradle.haloKotlinVersion}",
     "org.jetbrains.kotlin:kotlin-build-tools-compat:${gradle.haloKotlinVersion}",
