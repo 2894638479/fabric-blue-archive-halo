@@ -1,16 +1,22 @@
+import java.security.MessageDigest
+
 // Run a separate Fabric test mod, never part of the release jar.
+def testJava = files(
+    fileTree('src/clientTest/java') { include '**/*.java' },
+    fileTree("src/adapters/${project.haloAdapter}/clientTest/java") { include '**/*.java' }
+)
+def testResources = fileTree('src/clientTest/resources')
 def testClasses = layout.buildDirectory.dir('classes/haloClientTest')
 def compileTest = tasks.register('compileHaloClientTest', JavaCompile) {
-    source = fileTree('src/clientTest/java') { include '**/*.java' }
-    source fileTree("src/adapters/${project.haloAdapter}/clientTest/java") { include '**/*.java' }
+    source = testJava
     classpath = sourceSets.client.compileClasspath
     destinationDirectory = testClasses
 }
 def testMod = tasks.register('haloClientTestJar', Jar) {
     archiveFileName = 'halo-client-test.jar'
     destinationDirectory = layout.buildDirectory.dir('halo-client-test')
-    from compileTest
-    from 'src/clientTest/resources'
+    from(compileTest) { include '**/*.class' }
+    from testResources
 }
 
 // Export only the exact runtime artifacts needed by the standalone production
@@ -29,7 +35,12 @@ tasks.register('prepareHaloProduction') {
             if (matches.size() != 1) throw new GradleException("Expected a single ${name} jar: ${matches}")
             [(name): matches.first().file.absolutePath]
         }
+        // Refuse --prepared after a driver edit, including an added or removed source.
+        def sha256 = { File f -> MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        def sources = files(testJava, testResources, 'gradle/halo-client-test.gradle').files
+        def hashes = sources.collectEntries { [(project.relativePath(it).replace(File.separator, '/')): sha256(it)] }
         def data = [minecraft: project.minecraft_version, jars: paths,
+                    driver: [sha256: sha256(testMod.get().archiveFile.get().asFile), inputs: hashes.sort()],
                     cache: new File(gradle.gradleUserHomeDir, 'caches').absolutePath]
         output.get().asFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)), 'UTF-8')
     }

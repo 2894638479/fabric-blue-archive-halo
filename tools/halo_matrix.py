@@ -122,21 +122,9 @@ def modern(args, name, target, cases, binary, sha, folder):
     if not args.prepared:
         halo.gradle(halo.ROOT, name, target, "prepareHaloProduction", args.offline)
     driver = halo.ROOT / "build/targets" / name / "halo-client-test"
-    prepared = json.loads((driver / "production.json").read_text(encoding="utf-8"))
     mc = target["minecraft"]
-    test_jar = driver / "halo-client-test.jar"
-    with zipfile.ZipFile(test_jar) as archive:
-        if any(m in {"menu", "full"} for m, _ in cases) and "test/HaloUiTest.class" not in archive.namelist():
-            raise ValueError("outdated UI driver; rerun without --prepared")
-    if prepared["minecraft"] != mc:
-        raise ValueError("wrong test driver target; rerun without --prepared")
     props = halo.properties(halo.ROOT / "gradle.properties")
-    jars = {k: Path(v) for k, v in prepared["jars"].items()}
-    cache = Path(prepared["cache"])
-    for mod, version in [("fabric-api", target["fabricApi"]), ("fabric-loader", props["loader_version"]),
-                         ("fabric-language-kotlin", props["fabric_kotlin_version"])]:
-        if jars[mod].name != f"{mod}-{version}.jar":
-            raise ValueError(f"outdated {mod}; rerun without --prepared")
+    test_jar, jars, cache = prod.load_driver(driver, target, props, root=halo.ROOT)
     isolated = halo_isolated.settings(args)
     runtime = None
     deps = graphics_dir(args, name)

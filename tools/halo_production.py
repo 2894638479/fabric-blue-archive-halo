@@ -24,6 +24,46 @@ def digest(path, algorithm="sha256"):
         return hashlib.file_digest(f, algorithm).hexdigest()
 
 
+def driver_inputs(root, adapter):
+    """Match the Java sources and resources in gradle/halo-client-test.gradle."""
+    sources = [root / "gradle/halo-client-test.gradle"]
+    for tree in (root / "src/clientTest", root / "src/adapters" / adapter / "clientTest"):
+        sources.extend((tree / "java").rglob("*.java"))
+    sources.extend((root / "src/clientTest/resources").rglob("*"))
+    return {p.relative_to(root).as_posix(): digest(p) for p in sources if p.is_file()}
+
+
+def load_driver(folder, target, props, *, root=ROOT):
+    """Validate both the cached test code and the pinned runtime before launching Java."""
+    rebuild = "rerun prepareHaloProduction or verify without --prepared"
+    jar = folder / "halo-client-test.jar"
+    try:
+        data = json.loads((folder / "production.json").read_bytes(), object_pairs_hook=halo.unique)
+        if data["minecraft"] != target["minecraft"]:
+            raise ValueError("wrong driver target")
+        if "driver" not in data:
+            raise ValueError("missing driver fingerprint")
+        driver = data["driver"]
+        if driver["inputs"] != driver_inputs(root, target["adapter"]):
+            raise ValueError("outdated driver sources or resources")
+        if driver["sha256"] != digest(jar):
+            raise ValueError("driver jar hash mismatch")
+        required = {"test/HaloTest.class", "test/HaloUiTest.class", "test/HaloPixels.class",
+                    "test/HaloCapture.class", "test/mixin/NoCursorMixin.class"}
+        with zipfile.ZipFile(jar) as archive:
+            if not required.issubset(archive.namelist()):
+                raise ValueError("incomplete driver jar")
+        jars = {mod: Path(data["jars"][mod]) for mod in (
+            "fabric-api", "fabric-loader", "fabric-language-kotlin", "fabric-client-gametest-api-v1")}
+        for mod, version in [("fabric-api", target["fabricApi"]), ("fabric-loader", props["loader_version"]),
+                             ("fabric-language-kotlin", props["fabric_kotlin_version"])]:
+            if jars[mod].name != f"{mod}-{version}.jar":
+                raise ValueError(f"outdated {mod}")
+        return jar, jars, Path(data["cache"])
+    except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile) as exc:
+        raise ValueError(f"invalid prepared driver ({exc}); {rebuild}") from exc
+
+
 def classpath(cache, loader, mc, launcher_libraries=None, *, isolated=None):
     """Match the Fabric installer and Mojang client manifests, not a dev run."""
     def library(group, name, version, filename=None, sha1=None, artifact=None):
@@ -318,15 +358,13 @@ def main():
     name = release.artifact_name(receipt["version"], config)
     sha = receipt["files"][name]["sha256"]
     tests = ROOT / "build/targets" / args.target / "halo-client-test"
-    prepared = json.loads((tests / "production.json").read_text(encoding="utf8"))
+    props = halo.properties(ROOT / "gradle.properties")
+    driver, jars, cache = load_driver(tests, config, props)
     mc = config["minecraft"]
-    if prepared["minecraft"] != mc:
-        parser.error("wrong target: rerun prepareHaloProduction")
-    jars = prepared["jars"]
-    mods = [Path(jars[n]) for n in ("fabric-api", "fabric-language-kotlin", "fabric-client-gametest-api-v1")]
-    mods.append(tests / "halo-client-test.jar")
-    mods.extend(ui_mods(Path(prepared["cache"]), config, halo.properties(ROOT / "gradle.properties"), "bare", args.headless))
-    runtime = classpath(Path(prepared["cache"]), Path(jars["fabric-loader"]), mc, isolated=isolated)
+    mods = [jars[n] for n in ("fabric-api", "fabric-language-kotlin", "fabric-client-gametest-api-v1")]
+    mods.append(driver)
+    mods.extend(ui_mods(cache, config, props, "bare", args.headless))
+    runtime = classpath(cache, jars["fabric-loader"], mc, isolated=isolated)
     cases = [("vanilla", None)]
     if args.iris_off or args.pack:
         cases.append(("iris-off", None))

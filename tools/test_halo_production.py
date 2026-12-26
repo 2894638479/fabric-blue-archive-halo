@@ -11,6 +11,87 @@ import halo_production as prod
 import legacy_production as legacy
 
 
+class PreparedDriverTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.target = {"minecraft": "26.1.1", "adapter": "26.1", "fabricApi": "2"}
+        self.props = {"loader_version": "1", "fabric_kotlin_version": "3"}
+        self.jar = self.root / "halo-client-test.jar"
+        self.receipt = self.root / "production.json"
+        self.paths = ["gradle/halo-client-test.gradle", "src/clientTest/java/test/HaloPixels.java",
+                      "src/adapters/26.1/clientTest/java/test/HaloCapture.java", "src/clientTest/resources/fabric.mod.json"]
+        for path in self.paths:
+            source = self.root / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(b"source")
+        with zipfile.ZipFile(self.jar, "w") as z:
+            for cls in ["HaloTest", "HaloUiTest", "HaloCapture", "HaloPixels", "mixin/NoCursorMixin"]:
+                z.writestr(f"test/{cls}.class", b"code")
+        self.data = {
+            "minecraft": "26.1.1", "cache": str(self.root),
+            "jars": {k: f"{k}-{n}.jar" for n, k in enumerate((
+                "fabric-loader", "fabric-api", "fabric-language-kotlin", "fabric-client-gametest-api-v1"), 1)},
+            "driver": {"sha256": prod.digest(self.jar), "inputs": {p: prod.digest(self.root / p) for p in self.paths}}
+        }
+
+    def load(self):
+        self.receipt.write_text(json.dumps(self.data), encoding="utf8")
+        return prod.load_driver(self.root, self.target, self.props, root=self.root)
+
+    def test_prepared_driver_ignores_runtime_fixture_and_other_adapters(self):
+        for path in ["src/clientTest/config/test.json", "src/adapters/26.2/clientTest/java/test/HaloCapture.java"]:
+            other = self.root / path
+            other.parent.mkdir(parents=True)
+            other.write_bytes(b"updated")
+        jar, jars, cache = self.load()
+        self.assertEqual((self.jar, Path("fabric-api-2.jar"), self.root), (jar, jars["fabric-api"], cache))
+
+    def test_prepared_driver_checks_contents_not_just_paths_and_mtimes(self):
+        for path in self.paths:
+            with self.subTest(source=path):
+                source = self.root / path
+                before = source.stat()
+                source.write_bytes(b"edited")
+                os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+                with self.assertRaisesRegex(ValueError, "outdated driver.*without --prepared"):
+                    self.load()
+                source.write_bytes(b"source")
+        added = self.root / "src/clientTest/java/test/New.java"
+        added.touch()
+        with self.assertRaisesRegex(ValueError, "outdated driver"):
+            self.load()
+        added.unlink()
+        (self.root / self.paths[-1]).unlink()
+        with self.assertRaisesRegex(ValueError, "outdated driver"):
+            self.load()
+
+    def test_prepared_driver_rejects_old_metadata_wrong_target_and_stale_dependencies(self):
+        self.data["minecraft"] = "26.1"
+        with self.assertRaisesRegex(ValueError, "wrong driver target"):
+            self.load()
+        self.data["minecraft"] = "26.1.1"
+        self.props["loader_version"] = "0"
+        with self.assertRaisesRegex(ValueError, "outdated fabric-loader"):
+            self.load()
+        del self.data["driver"]
+        with self.assertRaisesRegex(ValueError, "missing driver fingerprint"):
+            self.load()
+        self.receipt.write_bytes(b"{")
+        with self.assertRaisesRegex(ValueError, "without --prepared"):
+            prod.load_driver(self.root, self.target, self.props, root=self.root)
+
+    def test_prepared_driver_rejects_unmatched_and_incomplete_jar(self):
+        with zipfile.ZipFile(self.jar, "w") as z:
+            z.writestr("test/HaloTest.class", b"truncated")
+        with self.assertRaisesRegex(ValueError, "driver jar hash mismatch"):
+            self.load()
+        self.data["driver"]["sha256"] = prod.digest(self.jar)
+        with self.assertRaisesRegex(ValueError, "incomplete driver"):
+            self.load()
+
+
 class ProductionTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
