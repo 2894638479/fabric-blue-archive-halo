@@ -87,6 +87,34 @@ class PluginResolutionTests(unittest.TestCase):
         self.run_build(RATE_LIMIT, offline=True)
         self.run_build(RATE_LIMIT, task="prepareHaloProduction")
 
+    def test_central_throttling_while_resolving_the_compile_classpath(self):
+        get = RATE_LIMIT.splitlines()[-1]
+        lazy = (b"> Task :classes\n"
+                b"> Task :compileClientKotlin FAILED\n\n"
+                b"FAILURE: Build failed with an exception.\n\n"
+                b"* What went wrong:\n"
+                b"Execution failed for task ':compileClientKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').\n"
+                b"> Could not resolve all files for configuration ':clientCompileClasspath'.\n"
+                b"   > Could not resolve com.github.oshi:oshi-parent:6.4.5.\n" + get + b"\n* Try:\n")
+        self.run_build(lazy, b"")
+        self.run_build(lazy.replace(b"\n", b"\r\n"), lazy)
+        self.run_build(lazy.replace(b"compileClientKotlin", b"compileJava").replace(
+            b"clientCompileClasspath", b"compileClasspath"), b"")
+        self.run_build(lazy, b"compilation failed")
+        self.run_build(lazy, offline=True)
+        self.run_build(lazy, actions="false")
+        self.run_build(lazy, task="prepareHaloProduction")
+        for bad in (lazy.replace(b"clientCompileClasspath", b"testCompileClasspath"),
+                    lazy.replace(b"compileClientKotlin", b"test"),
+                    lazy.replace(b"compileClientKotlin FAILED", b"compileClientJava FAILED"),
+                    lazy.replace(b"429", b"403"), lazy.replace(b"repo.maven.apache.org", b"another.repo"),
+                    lazy.replace(get, get + b"\n" + get.replace(b"429", b"503")),
+                    lazy.replace(b"resolve all files", b"compile source files"),
+                    lazy.replace(get, b"") + get, b"> Task :test FAILED\n" + lazy):
+            with self.subTest(bad=bad):
+                self.assertFalse(halo.central_rate_limit(bad))
+                self.run_build(bad)
+
     def test_retry_only_once_in_online_ci_build(self):
         self.run_build(FAILURE, b"")
         self.run_build(FAILURE, FAILURE)

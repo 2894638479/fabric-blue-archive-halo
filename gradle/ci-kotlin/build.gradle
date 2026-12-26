@@ -5,6 +5,32 @@ plugins {
 }
 
 apply from: file('../halo-architectury.gradle')
+// Some launcher libraries resolve through Mojang, but their parent POMs
+// and imported BOMs come from Central. Seed metadata only, no game files.
+// These are cache hints from 1.20.1–26.2, not constraints on any build.
+// A new version missing here still follows Loom's normal dependency graph.
+def libraryMetadata = [
+    'com.azure:azure-client-sdk-parent': ['1.7.0'],
+    'com.fasterxml.jackson:jackson-base': ['2.13.4'],
+    'com.fasterxml.jackson:jackson-parent': ['2.13'],
+    'com.github.oshi:oshi-parent': ['6.2.2', '6.4.5', '6.4.10', '6.6.5', '6.9.0'],
+    'com.google.code.gson:gson-parent': ['2.10', '2.10.1', '2.11.0', '2.13.2', '2.14.0'],
+    'com.google.guava:guava-parent': ['26.0-android', '31.1-jre', '32.1.2-jre', '33.3.1-jre', '33.4.0-android', '33.5.0-jre', '33.6.0-jre'],
+    'io.netty:netty-parent': ['4.1.82.Final', '4.1.97.Final', '4.1.115.Final', '4.1.118.Final', '4.2.7.Final', '4.2.15.Final'],
+    'org.apache.commons:commons-parent': ['34', '52', '54', '58', '64', '65', '66', '71', '72', '73', '74', '85', '88', '92', '98'],
+    'org.apache.httpcomponents:httpcomponents-client': ['4.5.13', '4.5.14'],
+    'org.apache.httpcomponents:httpcomponents-core': ['4.4.15', '4.4.16'],
+    'org.apache.logging.log4j:log4j': ['2.19.0', '2.22.1', '2.24.1', '2.25.2', '2.26.0'],
+    'org.junit:junit-bom': ['5.7.1', '5.7.2', '5.9.1'],
+    'org.ow2:ow2': ['1.5'],
+    'org.slf4j:slf4j-parent': ['2.0.1', '2.0.7', '2.0.9', '2.0.16', '2.0.17'],
+    'org.sonatype.oss:oss-parent': ['7']
+]
+repositories.mavenCentral {
+    content {
+        libraryMetadata.keySet().each { includeModule(*it.split(':')) }
+    }
+}
 loomRepositories(repositories)
 repositories.exclusiveContent {
     forRepository { repositories.maven { url = 'https://jitpack.io' } }
@@ -66,9 +92,17 @@ def warmup = (configs + [flk, fabricJson, ui]).collect { config ->
     }
     config.incoming.artifactView { lenient = true }.artifacts
 }
+// Isolate versions so conflict resolution does not discard older parents.
+// Request POMs explicitly: a parent generally has no JAR.
+def metadata = libraryMetadata.collectMany { module, versions ->
+    versions.collect { version ->
+        def config = configurations.detachedConfiguration(dependencies.create("${module}:${version}@pom"))
+        config.incoming.artifactView { lenient = true }.artifacts
+    }
+}
 tasks.register('warmLoomMetadata') {
     doLast {
-        warmup.each { artifacts ->
+        (warmup + metadata).each { artifacts ->
             artifacts.artifacts.each { logger.lifecycle("Cached ${it.id.componentIdentifier}") }
             artifacts.failures.each { logger.warn("Cache miss; game builds will resolve normally: ${it.message}") }
         }

@@ -4,14 +4,15 @@
 
 ## 怎么构建
 
-各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)。CI 在矩阵开始前预下载 Kotlin 编译器、序列化插件、Fabric Language Kotlin 及其传递依赖、Fabric / Architectury Loom 插件和 Forge 1.x 配置期的 Installertools。只解析构建依赖，不应用 Loom 或解析游戏。
+各构建工程和 [CI 预下载工程](../gradle/ci-kotlin)共用 [Kotlin 插件版本和解析规则](../gradle/halo-kotlin-plugins.gradle)。CI 在矩阵开始前预下载 Kotlin 编译器、序列化插件、Fabric Language Kotlin 及其传递依赖、Fabric / Architectury Loom 插件和 Forge 1.x 配置期的 Installertools。只取构建依赖和依赖元数据，不应用 Loom，不下载游戏或资源。
 
 - [Fabric 构建](../gradle/halo-fabric.gradle)把 Mod Menu 限定在 Terraformers 仓库；在 Mojang 库仓库中排除 `org.jetbrains.kotlin`、`org.jetbrains.kotlinx` 和 `org.jetbrains:annotations`，让它们使用正常的 Maven 元数据。否则 Loom 可能先通过 Mojang 仓库的备用地址向 Central 逐个探测裸 JAR，即便只读缓存已经有了 POM 和文件。Actions 的临时构建环境还移除该仓库的备用 JAR 地址，避免对只有 POM 的父模块请求不存在的 JAR。正常 Central 仓库照常使用；不改本地仓库地址，以免使既有离线缓存失效。
 - 预下载工程从 Fabric Language Kotlin 的依赖图读取序列化 JVM 版本，补齐同版本的多平台元数据；并从 JitPack 预取已固定版本的 KotlinMCUI Core，解析编译时所需的 API 变体及其 SLF4J 依赖。不下载图形或 Headless 后端，不改 Halo 的依赖版本。
 - Forge / NeoForge 1.x 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)。各版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时要复查所需的 `kotlin-metadata-jvm` 和 `annotations` 版本。
+- 预下载工程中的 `libraryMetadata` 记录已维护版本的客户端库所引用的 Maven 父 POM 和导入的 BOM。每个版本单独取 `@pom`，不取游戏库 JAR。这里不会给任何模组加依赖或锁定版本。新增版本不依赖此清单；若日志里出现来自 Central 的父 POM 或 BOM 限流，核对客户端库的 POM 后补充缓存提示。
 - 构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
 
-仅 GitHub Actions 的在线 `build` 可在 Gradle 任务执行前重试。Kotlin 插件解析失败等 10 秒，明确的 Maven Central 配置期下载 HTTP 429 则随机等 20～45 秒，错开矩阵请求。保留原始日志，两类失败合计最多以 `--info` 重试一次。不会重试编译、测试、上传或发布。
+仅 GitHub Actions 的在线 `build` 可重试。任务执行前的 Kotlin 插件解析失败等 10 秒。明确的 Maven Central 下载 HTTP 429 随机等 20～45 秒，适用于配置期，或单一 Java / Kotlin 编译任务在开始编译前解析对应 `compileClasspath` 或 `clientCompileClasspath` 失败的情况。保留原日志，合计最多以 `--info` 重试一次。不重试编译错误、测试失败、上传或发布。
 
 仓库根目录，使用 JDK 25 和 Python 3.12。构建入口只依赖 Python 标准库和仓库内的 Gradle Wrapper；运行完整工具测试还需安装 `tools/requirements-release.txt`。
 

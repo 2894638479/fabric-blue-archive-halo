@@ -498,11 +498,27 @@ def kotlin_plugin_failure(output):
 
 
 def central_rate_limit(output):
-    """Only Gradle configuration-time downloads from the canonical Central repository."""
-    return (b"> Task " not in output and b"Execution failed for task" not in output
-            and b"A problem occurred configuring root project " in output
-            and re.search(rb"(?m)^\s*> Could not resolve all (?:files|artifacts|dependencies) for configuration ", output)
-            is not None
+    """Retry a single dependency-resolution failure, never a compiler or test diagnostic."""
+    if b"> Task " in output or b"Execution failed for task" in output:
+        # Gradle also resolves classpaths lazily, after other tasks have succeeded.
+        # Require the actual failure header, task and its matching configuration.
+        failed = re.findall(rb"(?m)^> Task :(\S+) FAILED\r?$", output)
+        if (len(failed) != 1 or not re.fullmatch(rb"compile(?:Client)?(?:Kotlin|Java)", failed[0])
+                or output.count(b"Execution failed for task") != 1
+                or output.count(b"FAILURE: Build failed with an exception.") != 1):
+            return False
+        task = failed[0]
+        config = b"clientCompileClasspath" if b"Client" in task else b"compileClasspath"
+        reason = output.partition(b"* What went wrong:")[2].partition(b"* Try:")[0].strip()
+        lines = reason.splitlines()
+        if (len(lines) < 3 or not lines[0].startswith(b"Execution failed for task ':" + task + b"'")
+                or lines[1] != b"> Could not resolve all files for configuration ':" + config + b"'."):
+            return False
+        output = reason
+    elif b"A problem occurred configuring root project " not in output:
+        return False
+    return (re.search(rb"(?m)^\s*> Could not resolve all (?:files|artifacts|dependencies) for configuration ", output)
+            is not None and not re.search(rb"Received status code (?!429 )\d+ from server:", output)
             and re.search(rb"(?m)^\s*> Could not (?:GET|HEAD) 'https://repo\.maven\.apache\.org/maven2/[^'\r\n]+'"
                           rb"\. Received status code 429 from server:", output) is not None)
 
@@ -535,7 +551,7 @@ def gradle(root, name, target, task, offline=False):
         else:
             result.check_returncode()
             return
-        print(f"::warning::{reason} before any tasks; retrying once in {delay}s", flush=True)
+        print(f"::warning::{reason}; retrying once in {delay}s", flush=True)
         cmd = [*cmd, "--info"]
         time.sleep(delay)
 
