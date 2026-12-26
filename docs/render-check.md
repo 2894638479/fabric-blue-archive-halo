@@ -45,7 +45,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 ## 2.0 渲染适配边界
 
 `ringGeometry` 先按角度采样颜色，返回给提交回调的写入函数可以稍后执行。不要把采样移到提交后。
-各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge / NeoForge 使用[原生探针](versions.md#隔离客户端回归)，而不是 Fabric 测试入口。缺少公开后端时可先[批量预检](versions.md#批量原生预检不需要-kotlinmcui)，在实际客户端测量每帧信标回调次数，但不算 Halo 画面验收：
+各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge / NeoForge 使用[原生探针](versions.md#隔离客户端回归)，而不是 Fabric 测试入口。缺少公开后端时可先[批量预检](versions.md#批量原生预检不需要-kotlinmcui)，在实际客户端测量每帧信标回调次数。另用 `--render cached` 与 `--render direct` 检查成品渲染组件的信标环与玩家环，不加载完整模组，不替代发布验收：
 
 | 分支 | 顶点提交 |
 | --- | --- |

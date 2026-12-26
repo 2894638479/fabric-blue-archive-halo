@@ -2,7 +2,7 @@ import argparse
 import io
 import json
 from pathlib import Path
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -48,6 +48,31 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(batch.run(args, self.targets), 0)
             launch.assert_not_called()
             self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_render_probe_has_separate_evidence_and_no_dispatch_or_backend(self):
+        key = "neoforge-26.2"
+        self.profile(self.work, key)
+        args = self.args(key, "--instance", self.work, "--render", "cached", "--offline")
+        self.assertFalse(batch.plan(args, self.targets)[0][3])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.args(key, "--render", "cached", "--vanilla")
+
+        def probe(folder, options, target, *, render):
+            self.assertFalse(options.mod or options.check_pass or options.pack or options.sha or options.candidate)
+            self.assertEqual(render, "cached")
+            self.assertEqual(options.mode, "preflight")
+            return "a" * 64
+
+        with patch("fml_smoke.preflight", side_effect=probe), patch("fml_smoke.WORK", self.work), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(batch.run(args, self.targets), 0)
+        report, = (self.work / "preflight/batches").glob("*/report.html")
+        self.assertIn("未安装完整 Halo", report.read_text(encoding="utf8"))
+        summary = json.loads((report.parent / "summary.json").read_bytes())
+        self.assertEqual(summary["scope"], "preflight")
+        row, = summary["results"]
+        self.assertEqual((row["source_sha256"], row["render"], row["dispatch"]), ("a" * 64, "cached", False))
+        self.assertFalse(list(self.work.rglob("case.json")))
 
     def test_affected_shares_only_the_selected_adapter(self):
         with patch("halo.changed_paths", return_value=["src/adapters/26.2/client/java/X.java"]):

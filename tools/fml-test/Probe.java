@@ -14,6 +14,8 @@ abstract class Probe {
     private static final Path SHOTS = Path.of("screenshots");
     private final String mode = System.getProperty("halo.mode");
     private final boolean preflight = "preflight".equals(mode);
+    private final String renderProbe = System.getProperty("halo.renderProbe");
+    Runnable renderTick;
     private final boolean shader = "shader".equals(mode);
     private final boolean edit = "edit".equals(mode);
     private final boolean full = edit || "full".equals(mode);
@@ -35,7 +37,7 @@ abstract class Probe {
     abstract boolean hasChunk(int x, int z);
     abstract boolean isAir(BlockPos pos);
     abstract boolean activeBeam(BlockPos pos);
-    abstract void refreshSection(int x, int y, int z);
+    abstract void refreshTerrain();
     abstract boolean uploadsDone();
     abstract Object screen();
     abstract boolean hudHidden();
@@ -157,6 +159,7 @@ abstract class Probe {
         try {
             if (ticks % 200 == 0) System.out.println("FMLPROBE step=" + step + " screen=" + screen());
             if (++ticks > 2400) throw new AssertionError("Timeout: " + step + " waiting for " + waitingFor);
+            if (renderTick != null && inWorld()) renderTick.run();
             if (delay > 0) { delay--; return; }
             runStep();
         } catch (Throwable failure) {
@@ -175,6 +178,9 @@ abstract class Probe {
                 if (preflight) {
                     if (getClass().getResource("/io/github/u2894638479/bahalo/HaloMod.class") != null)
                         throw new AssertionError("Expected preflight without Halo");
+                    if ((renderProbe != null) != (renderTick != null))
+                        throw new AssertionError("Unexpected render probe");
+                    if (renderProbe != null) checkCache(renderProbe.equals("cached"));
                     System.out.println("FMLPROBE Java " + Runtime.version().feature() + " world");
                 } else {
                     checkRegistry();
@@ -202,10 +208,9 @@ abstract class Probe {
             }
             case UPLOAD -> {
                 if (!terrainReady()) return;
-                // Newly populated air sections can still have an empty mesh. Requeue
-                // the fixture and its neighbors once, before either screenshot.
-                refreshSection(0, 195 >> 4, 0);
-                refreshSection(0, 210 >> 4, 25 >> 4);
+                // Sections previously culled as empty can stay absent even when
+                // marked dirty. Rebuild the vanilla visibility graph once, as on Fabric.
+                refreshTerrain();
                 System.out.println("FMLPROBE fixture sections refreshed");
                 readyTicks = 0;
                 // Keep the full 240 ticks so setup chat has faded even on 26.x.
@@ -228,14 +233,19 @@ abstract class Probe {
             }
             case MENU -> {
                 if (preflight) {
-                    // Check the actual vanilla beam, not Halo's ring criteria. Never emit a Halo PASS.
+                    // Component checks and plain loader checks never emit a full-mod PASS.
                     var first = ImageIO.read(SHOTS.resolve("beacon.png").toFile());
                     var third = ImageIO.read(SHOTS.resolve("player.png").toFile());
                     if (first.getWidth() != 960 || first.getHeight() != 540
                             || third.getWidth() != 960 || third.getHeight() != 540)
                         throw new AssertionError("Unexpected framebuffer");
-                    if (!HaloPixels.checkVanillaFixture(first))
+                    if (renderProbe != null) {
+                        if (!HaloPixels.check(first, third, false) || !HaloPixels.checkLegacyScene(first))
+                            throw new AssertionError("Missing render component halo or incomplete scene");
+                        System.out.println("FMLPROBE component pixels " + renderProbe);
+                    } else if (!HaloPixels.checkVanillaFixture(first)) {
                         throw new AssertionError("Incomplete vanilla scene");
+                    }
                     int changed = 0;
                     for (int y = 245; y < 410; y++)
                         for (int x = 432; x < 528; x++)

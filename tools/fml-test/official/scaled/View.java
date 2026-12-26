@@ -9,6 +9,7 @@ abstract class View extends OfficialProbe {
     void setScreen(Screen screen) { mc().setScreen(screen); }
     String title() { return screen().getTitle().getString(); }
     boolean hudHidden() { return mc().options.hideGui; }
+    void refreshTerrain() { mc().levelRenderer.allChanged(); }
     void capture(String name) {
         Screenshot.grab(new File("."), name, mc().getMainRenderTarget(), 1,
                 result -> System.out.println("FMLPROBE shot=" + name));

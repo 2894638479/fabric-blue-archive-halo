@@ -20,7 +20,7 @@ abstract class View extends Probe {
     boolean activeBeam(BlockPos pos) {
         return mc().f_91073_.m_7702_(pos) instanceof BeaconBlockEntity beacon && !beacon.m_58702_().isEmpty();
     }
-    void refreshSection(int x, int y, int z) { mc().f_91073_.m_104793_(x, y, z); }
+    void refreshTerrain() { mc().f_91060_.m_109818_(); }
     boolean uploadsDone() { return mc().f_91060_.m_109825_(); }
     void command(String text) { mc().m_91403_().m_246623_(text); }
     void thirdPerson() { mc().f_91066_.m_92157_(CameraType.THIRD_PERSON_BACK); }

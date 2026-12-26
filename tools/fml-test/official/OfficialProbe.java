@@ -31,7 +31,6 @@ abstract class OfficialProbe extends Probe {
     boolean activeBeam(BlockPos pos) {
         return mc().level.getBlockEntity(pos) instanceof BeaconBlockEntity beacon && !beacon.getBeamSections().isEmpty();
     }
-    void refreshSection(int x, int y, int z) { mc().level.setSectionDirtyWithNeighbors(x, y, z); }
     boolean uploadsDone() { return mc().levelRenderer.hasRenderedAllSections(); }
     void command(String text) { mc().getConnection().sendCommand(text); }
     void thirdPerson() {

@@ -11,6 +11,7 @@ import subprocess
 import zipfile
 
 import fml
+import fml_render
 import forge_client
 import halo
 import halo_isolated
@@ -131,7 +132,7 @@ def profile_id(target):
 
 
 EVENT_STAGES = {"event", "enum", "typed"}
-STAGE_CLASS = f"{halo.PACKAGE}/BeaconStageKt.class"
+STAGE_CLASS = fml_render.STAGE
 
 
 def event_runtime(cache):
@@ -274,6 +275,8 @@ def runtime(folder, instance, cache, target, offline, payload=None):
                 add(group, name, version)
     if payload and STAGE_CLASS in payload:
         cp.append(event_runtime(cache))
+        if fml.MIXINS in payload:
+            cp.extend(fml_render.libraries(cache, ROOT))
     compile_probe(folder, target, extras + cp, formats, payload)
     if defer_world(target):
         quick_play = []
@@ -315,10 +318,15 @@ def event_driver(folder, driver, target, payload):
                 else "net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext")
     constructor = (f"public Driver({receiver} bus) {{\n"
                    "        io.github.u2894638479.bahalo.BeaconStageKt.registerBeaconStage(bus);")
-    # Expose only the subscription's signature to javac, not the full mod jar.
+    # Expose only the required signatures to javac, not the full mod jar.
     api = folder / "event-api"
     (api / STAGE_CLASS).parent.mkdir(parents=True)
     (api / STAGE_CLASS).write_bytes(payload[STAGE_CLASS])
+    if fml.MIXINS in payload:
+        ticker = fml_render.ticker(target)
+        tick_class = f"{halo.PACKAGE}/{ticker}.class"
+        (api / tick_class).write_bytes(payload[tick_class])
+        constructor += f"\n        renderTick = io.github.u2894638479.bahalo.{ticker}::endClientTick;"
     return adapt_source(folder, driver, "public Driver() {", constructor), api
 
 
@@ -345,7 +353,11 @@ def compile_probe(folder, target, cp, formats, payload=None):
     extra = []
     if target["loader"] == "forge":
         extra.append(driver / halo.forge_bus(target) / "Ticks.java")
-    if payload:
+    render = bool(payload and fml.MIXINS in payload)
+    if payload and STAGE_CLASS in payload:
+        driver_source, api = event_driver(folder, driver_source, target, payload)
+        cp = [api, *cp]
+    if payload and not render:
         check = PROBE / "dispatch"
         extra.append(check / "BeaconFrames.java")
         if modern:
@@ -355,8 +367,6 @@ def compile_probe(folder, target, cp, formats, payload=None):
         else:
             frame = check / "FrameMixin.java"
             if STAGE_CLASS in payload:
-                driver_source, api = event_driver(folder, driver_source, target, payload)
-                cp = [api, *cp]
                 extra.append(check / "BeaconHaloRenderer.java")
                 if not official:
                     frame = adapt_source(folder, frame, '"renderLevel"', '"m_109599_"', count=2)
@@ -395,8 +405,7 @@ def compile_probe(folder, target, cp, formats, payload=None):
                 '[[mods]]\nmodId="halotest"\nversion="1.0.0"\ndisplayName="Halo test"\n')
         configs = ["halotest.mixins.json"]
         if payload:
-            if STAGE_CLASS not in payload:
-                configs.append(fml.FORGE_PASS)
+            configs.extend(n for n in (fml.MIXINS, fml.FORGE_PASS) if n in payload)
             for name, data in payload.items():
                 jar.writestr(name, data)
         if neo:
@@ -407,7 +416,7 @@ def compile_probe(folder, target, cp, formats, payload=None):
         jar.writestr(fml.NEO_TOML if neo else fml.FORGE_TOML, toml)
         jar.writestr("halotest.mixins.json", json.dumps({"required": True, "minVersion": "0.8",
                      "package": "test.mixin", "compatibilityLevel": "JAVA_17",
-                     "client": ["NoCursorMixin", "FrameMixin"] if payload else ["NoCursorMixin"]}))
+                     "client": ["NoCursorMixin", "FrameMixin"] if payload and not render else ["NoCursorMixin"]}))
 
 
 def verify_result(folder, mode, code, pack=None):
@@ -456,19 +465,26 @@ def isolated_options(p):
     p.add_argument("--offline", action="store_true")
 
 
-def preflight(folder, args, target):
+def preflight(folder, args, target, *, render=None):
     if (args.mode != "preflight" or not preflight_supported(target) or args.mod or args.pack
             or args.candidate or args.sha or (args.check_pass and not supports_pass_check(target))):
         raise ValueError("Expected an isolated preflight without Halo, candidate or other mods")
     print(folder, flush=True)
     (folder / "mods").mkdir(parents=True)
     (folder / "config").mkdir()
-    payload = pass_payload(target) if args.check_pass else None
-    code = launch(folder, args, target, None, payload)
+    source = None
+    if render is not None:
+        if render not in fml_render.MODES or args.check_pass:
+            raise ValueError("Render and dispatch probes must run separately")
+        payload, source = fml_render.load(ROOT, target)
+    else:
+        payload = pass_payload(target) if args.check_pass else None
+    code = launch(folder, args, target, None, payload, render=render)
     java = halo_isolated.game_java(target["minecraft"])
-    verify_preflight(folder, code, java, payload, after_title=defer_world(target))
-    check = "beacon dispatch checked" if payload else "vanilla scene only"
-    print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no Halo rendering or UI")
+    verify_preflight(folder, code, java, payload, after_title=defer_world(target), render=render)
+    check = f"render components ({render})" if render else ("beacon dispatch" if payload else "vanilla scene")
+    print("PREFLIGHT", args.target, f"Java {java} isolated {check}; no full mod or UI")
+    return source
 
 
 def main():
@@ -518,7 +534,7 @@ def preflight_supported(target):
     return target["family"] in halo.FML
 
 
-def verify_preflight(folder, code, java, payload=None, *, after_title=False):
+def verify_preflight(folder, code, java, payload=None, *, after_title=False, render=None):
     log = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     required = (halo_isolated.MARKER, "OpenAL initialized on device No Output", "HALOTEST CURSOR suppressed",
                 f"FMLPROBE Java {java} world", "FMLPROBE PREFLIGHT world and cameras ready")
@@ -527,7 +543,14 @@ def verify_preflight(folder, code, java, payload=None, *, after_title=False):
         raise ValueError(f"Expected one settled fixture before capture; see {folder / 'run.log'}")
     if after_title and log.count("FMLPROBE loading fixture after title") != 1:
         raise ValueError(f"Expected one launch after title; see {folder / 'run.log'}")
-    if payload:
+    pixels = "FMLPROBE component pixels "
+    if render is not None:
+        if (render not in fml_render.MODES or not payload or fml.MIXINS not in payload
+                or log.count(pixels) != 1 or pixels + render not in log):
+            raise ValueError(f"Missing or mismatched render component check; see {folder / 'run.log'}")
+    elif pixels in log or (payload and fml.MIXINS in payload):
+        raise ValueError("Unexpected render components in loader or dispatch preflight")
+    elif payload:
         required += ("FMLPROBE one beacon callback per frame",)
         if STAGE_CLASS in payload:
             required += ("FMLPROBE event beacon renderer constructed",)
@@ -535,9 +558,15 @@ def verify_preflight(folder, code, java, payload=None, *, after_title=False):
             required += ("FMLPROBE render setup textures available",)
         if f"{halo.PACKAGE}/mixin/WorldRendererMixin.class" in payload:
             required += ("FMLPROBE section filter installed once",)
+    if payload:
         with zipfile.ZipFile(folder / "mods/halo-probe.jar") as probe:
+            if render:
+                classes = {n for n in probe.namelist() if n.startswith(halo.PACKAGE + "/")}
+                if (classes != {n for n in payload if n.startswith(halo.PACKAGE + "/")}
+                        or halo.UI_MARKER in probe.namelist()):
+                    raise ValueError("Unexpected classes or UI entry in component preflight")
             if any(probe.read(n) != body for n, body in payload.items()):
-                raise ValueError("Probe did not use the verified beacon dispatch code")
+                raise ValueError("Probe did not use the verified beacon dispatch or render code")
     if (code or "FMLPROBE FAIL" in log or "FMLPROBE PASS" in log or not all(m in log for m in required)
             or {f.name for f in (folder / "mods").iterdir()} != {"halo-probe.jar"}
             or not all((folder / "screenshots" / f).is_file() for f in ("beacon.png", "player.png"))):
@@ -582,7 +611,9 @@ def record(folder, target, binary, mode, mods, pack, run, *, expected=None, stan
     return data["result"]
 
 
-def launch(folder, args, target, binary, payload=None):
+def launch(folder, args, target, binary, payload=None, *, render=None):
+    if (render is not None) != bool(payload and fml.MIXINS in payload) or (render and render not in fml_render.MODES):
+        raise ValueError("Invalid render component preflight")
     if payload and args.mode != "preflight":
         raise ValueError("Render instrumentation is only allowed in preflight")
     if args.mode == "preflight":
@@ -593,9 +624,9 @@ def launch(folder, args, target, binary, payload=None):
         if dest.exists() or mod.suffix != ".jar" or mod.name == "halo-probe.jar":
             raise ValueError("Unexpected or duplicate mod: " + mod.name)
         shutil.copyfile(mod, dest)
-    if args.mode != "preflight":
+    if args.mode != "preflight" or render:
         fixture = json.loads((ROOT / "src/clientTest/config" / CONFIG).read_bytes())
-        if args.mode == "direct":
+        if args.mode == "direct" or render == "direct":
             fixture["special"]["clientCache"] = False
         (folder / "config" / CONFIG).write_text(json.dumps(fixture), encoding="utf8")
     (folder / "options.txt").write_text(
@@ -609,7 +640,9 @@ def launch(folder, args, target, binary, payload=None):
     opts, staged = runtime(folder, args.instance, args.cache, target, args.offline, payload)
     if args.pack:
         opts.insert(0, "-Dhalo.pack=" + args.pack.name)
-    if payload and target["levelStage"] == "queued":
+    if render:
+        opts.insert(0, "-Dhalo.renderProbe=" + render)
+    elif payload and target["levelStage"] == "queued":
         # Only the target class, only in the private temporary Linux workdir.
         opts[:0] = ["-Dmixin.debug.export=true", "-Dmixin.debug.export.decompile=false",
                     "-Dmixin.debug.export.filter=net.minecraft.client.renderer.LevelRenderer"]

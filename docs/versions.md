@@ -111,7 +111,7 @@ python tools/fml_smoke.py neoforge-26.2 preflight --check-pass --instance <NeoFo
 
 - Forge 的 profile 为 `<mc>-forge-<版本>`，使用 ForgeBootstrap、client 与 universal、`-XX:+UseCompactObjectHeaders`，ModList 与注册渲染器的总线为静态接口。NeoForge 的 profile 为 `neoforge-<版本>`，使用 FML 11 的 `net.neoforged.fml.startup.Client`、`minecraft-client-patched` 与 NeoForge universal。不要交叉复用参数。
 - 测试世界写入 `Version.Id` 和 `data/minecraft/world_gen_settings.dat`。26.1 与 26.2 的屏幕、HUD 和截图差异在 [View](../tools/fml-test/official) 中处理。
-- `preflight` **不安装 Halo 或 KotlinMCUI**。默认验证 Java 25、静音、鼠标保护、信标底座与光柱、两种视角及截图。加 `--check-pass` 时需先构建，探针直接使用该 jar 的 `RenderSetupMixin` 和 `LevelRendererMixin`，核对纹理可用、每帧恰好提交一次；替代绘制的[计数器](../tools/fml-test/dispatch)不随成品分发。
+- 单项 `fml_smoke.py ... preflight` **不安装 Halo 或 KotlinMCUI**。默认验证 Java 25、静音、鼠标保护、信标底座与光柱、两种视角及截图。加 `--check-pass` 时需先构建，探针直接使用该 jar 的 `RenderSetupMixin` 和 `LevelRendererMixin`，核对纹理可用、每帧恰好提交一次；替代绘制的[计数器](../tools/fml-test/dispatch)不随成品分发。
 - 预检禁止传入 `--mod` 和候选包。日志与原图在 `build/production-test/preflight/`，不能当成 Halo 渲染、光影、配置或发布证据。有对应依赖后再用 `headless`、`direct`、`edit` 等模式或 `halo.py verify --native` 验收；没有原生配置文件时 `--all` 跳过，显式点名则报错。
 
 ### Forge 与 NeoForge 1.x
@@ -197,7 +197,7 @@ python tools/fml_smoke.py forge-1.21.11 preflight --check-pass --instance <独�
 
 单项 `preflight` 默认只检查原版场景。加 `--check-pass` 后，探针会先检查本地开发 jar，再原样取出实际的信标回调代码。计数器在世界渲染方法的头尾独立计数，每帧必须恰好触发一次，至少观测 16 帧。
 
-- **事件入口**（Forge 1.20.1～1.21.1、NeoForge 1.20.6～1.21.8）：将实际加载器提供的上下文或事件总线交给成品中的 `BeaconStageKt`，按需带入 `ForgeEventsKt` 或 `TickProgressKt`。构造渲染器时必须能观测到注册结果。测试替身只画原版光柱，信标缓存的最终绘制替换成计数器。仅在此类预检中把构建缓存内与编译器同版本的 Kotlin 标准库放上测试类路径，检查其散列；不加载 KFF、KLF 或 KotlinMCUI，不写入发布包。
+- **事件入口**（Forge 1.20.1～1.21.1、NeoForge 1.20.6～1.21.8）：将实际加载器提供的上下文或事件总线交给成品中的 `BeaconStageKt`，按需带入 `ForgeEventsKt` 或 `TickProgressKt`。构造渲染器时必须能观测到注册结果。测试替身只画原版光柱，信标缓存的最终绘制替换成计数器。此类预检把构建缓存内与编译器同版本的 Kotlin 标准库放上测试类路径，检查其散列；不加载 KFF、KLF 或 KotlinMCUI，不写入发布包。
 - **注入入口**（`pass`、`queued`）：从已校验的开发 jar 中原样抽出对应 Java 注入类。`queued` 还检查 Linux 临时目录中最终变换后的 `LevelRenderer`，信标过滤必须在区块实体提取阶段出现恰好一次。只检查方法声明不能证明 MixinExtras 已完成注入。在 60/61 的独立实例中，仅靠安装清单里的 MixinExtras 仍会漏掉过滤，Yarn 版继续通过 JarJar 声明并嵌套，不要求玩家单独安装。
 
 这些预检只装测试探针，不验证光环像素或配置页，不可用于发布。正式验收必须提供当前目标的依赖和 Halo，见下文。
@@ -210,14 +210,18 @@ python tools/fml_smoke.py forge-1.21.11 preflight --check-pass --instance <独�
 python tools/halo.py preflight --affected HEAD~1 --plan
 python tools/halo.py build forge-26.2 neoforge-26.2
 python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --offline
+python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --render cached --offline
+python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --render direct --offline
 python tools/halo.py preflight --all --plan
 ```
 
 - 点名目标、`--affected [基准]` 和 `--all` 三选一。后两者只选支持预检的版本，不会把其他版本算作通过。点名不支持的版本则报错。未提供 `--instance` 的 `--plan` 仅列出需要的 profile，不搜索本机目录。
 - 可重复传 `--instance`。按安装清单路径精确匹配，每个选中目标必须在且只在一个目录中找到，缺失或有歧义时不启动任何客户端。可加 `--linux-root` 和 `--wsl-distro`。
 - 所有已登记原生目标默认检查原版场景及每帧回调，并按入口检查渲染器注册、区块过滤或纹理读取。对应的本地开发 jar 缺失或无效会失败，不会自动降级。只检查原版场景时显式加 `--vanilla`，此时不用构建 Halo，也不需要 Kotlin 标准库。
-- 信标平台横跨四个区块，探针等客户端收到区块和相机脚下的玻璃后才搭建场景。铁块、染色玻璃、活动光柱和地形上传连续 3 刻就绪后，仅重新提交一次相关区段及相邻网格，再等上传完成。仍按原阈值检查截图；不依据像素重拍，也不能用服务端指令成功代替画面。
-- 逐个启动并记录结果，单项运行失败仍检查其余目标，最终返回非零。报告在 `build/production-test/preflight/batches/<时间>/report.html`，附截图、日志与 `summary.json`。FML 分包直接复制到 Linux 临时目录并核对摘要，报告中不再为每项测试保留整份游戏。**预检不写入 `status` 或候选验收记录。** 要看实际光环和 UI，使用下一节的实装回归。
+- 要看实际绘制，另跑 `--render cached`（信标缓存）与 `--render direct`（关闭缓存）。这两种**渲染组件测试**与每帧计数分开，不能与 `--vanilla` 混用。均要求底座、原版光柱、品红外环、青色内环通过像素检查，并要求第三人称出现黄色玩家环，第一人称不出现。不会在不满足条件时换图或退回仅测启动。
+- [组件选择器](../tools/fml_render.py)先检查本地成品，按渲染注册、客户端 tick 和 Mixin 的引用关系提取所需类，保留原始字节码、访问规则、Mixin 配置和白色纹理。测试探针调用成品的渲染注册和缓存维护，使用构建缓存里固定版本的 Kotlin 标准库与序列化库，记录来源 jar 的 SHA-256，并逐项比对探针内容。不会加载 Halo 的模组入口、KotlinMCUI 或伪造后端，不能验证完整安装链、菜单入口或光影。
+- 信标平台横跨四个区块，探针等客户端收到区块和相机脚下的玻璃后才搭建场景。铁块、染色玻璃、活动光柱和地形上传连续 3 刻就绪后，用原版的区块重载流程重建一次可见性和网格，再等上传完成。只把附近区段标为待更新不足以消除初始空区段的剔除状态。仍按原阈值检查截图；不依据像素重拍，也不能用服务端指令成功代替画面。
+- 逐个启动并记录结果，单项运行失败仍检查其余目标，最终返回非零。报告在 `build/production-test/preflight/batches/<时间>/report.html`，附截图、日志与 `summary.json`。FML 分包直接复制到 Linux 临时目录并核对摘要，报告中不再为每项测试保留整份游戏。**预检不写入 `status` 或候选验收记录。** 完整安装、光影与 UI 仍须通过下一节的实装回归。
 
 ### 隔离客户端回归
 
