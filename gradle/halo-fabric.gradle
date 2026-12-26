@@ -47,6 +47,16 @@ loom {
 }
 
 repositories {
+    // Loom's Mojang repository may probe Central for bare jars before the
+    // cached POM/module is consulted. Kotlin belongs to Central in every target.
+    withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url.host == 'libraries.minecraft.net') {
+            repo.content {
+                excludeGroup 'org.jetbrains.kotlin'
+                excludeGroup 'org.jetbrains.kotlinx'
+            }
+        }
+    }
     maven { url "https://maven.terraformersmc.com" }
     exclusiveContent {
         forRepository { maven { url "https://jitpack.io" } }

@@ -21,13 +21,32 @@ def coordinates = [
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.20',
     "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",
     "org.jetbrains.kotlin:kotlin-stdlib:${common.fabric_kotlin_version.split('kotlin[.]').last()}",
+    // The plugin alone does not resolve the Kotlin compiler used by every build.
+    "org.jetbrains.kotlin:kotlin-metadata-jvm:${gradle.haloKotlinVersion}",
+    "org.jetbrains.kotlin:kotlin-build-tools-compat:${gradle.haloKotlinVersion}",
+    "org.jetbrains.kotlin:kotlin-build-tools-impl:${gradle.haloKotlinVersion}",
+    "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:${gradle.haloKotlinVersion}",
+    "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:${gradle.haloKotlinVersion}",
     "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}",
     "fabric-loom:fabric-loom.gradle.plugin:${legacy.loom_version}",
     "net.fabricmc.fabric-loom:net.fabricmc.fabric-loom.gradle.plugin:${common.loom_version}",
     "dev.architectury:architectury-loom:${architecturyLoomVersion}"
 ]
-def warmup = coordinates.collect { coordinate ->
-    def config = configurations.detachedConfiguration(dependencies.create(coordinate))
+def configs = coordinates.collect { configurations.detachedConfiguration(dependencies.create(it)) }
+// FLK ships the JVM variant. Loom also requests matching multiplatform metadata.
+// Follow FLK's graph without baking a second serialization version into CI.
+def flk = configurations.detachedConfiguration(
+    dependencies.create("net.fabricmc:fabric-language-kotlin:${common.fabric_kotlin_version}"))
+def fabricJson = configurations.detachedConfiguration()
+fabricJson.dependencies.addAllLater(providers.provider {
+    flk.incoming.resolutionResult.allComponents.findResults { component ->
+        def id = component.moduleVersion
+        if (id?.group == 'org.jetbrains.kotlinx' && id.name == 'kotlinx-serialization-json-jvm') {
+            return dependencies.create("${id.group}:kotlinx-serialization-json:${id.version}")
+        }
+    }
+})
+def warmup = (configs + [flk, fabricJson]).collect { config ->
     // tiny-remapper ships both standalone and shadowed variants.
     config.attributes {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
