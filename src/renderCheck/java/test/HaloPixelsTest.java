@@ -12,7 +12,29 @@ public final class HaloPixelsTest {
         return i;
     }
     private static void check(boolean condition,String name) { if(!condition) throw new AssertionError(name); }
+    private static void bloom() {
+        BufferedImage scene = new BufferedImage(960, 540, BufferedImage.TYPE_INT_RGB);
+        for (int side : new int[]{-1, 1}) {
+            for (int y = 301; y < 341; y++) {
+                for (int x = 0; x < 20; x++) {
+                    scene.setRGB(480 + side * (210 + x), y, 0xffffb9ff);
+                    scene.setRGB(480 + side * (125 + x), y, 0xff88fbfb);
+                }
+            }
+            if (side < 0) check(!HaloPixels.framePasses(scene, HaloPixels.count(scene), false, true), "one side only");
+        }
+        check(HaloPixels.framePasses(scene, HaloPixels.count(scene), false, true), "bloom at both ring positions");
+        check(!HaloPixels.framePasses(scene, HaloPixels.count(scene), false, false), "no vanilla fallback");
+        check(!HaloPixels.framePasses(scene, HaloPixels.count(scene), true, true), "missing head ring");
+        for (int y = 208; y < 221; y++) for (int x = 430; x < 530; x++) scene.setRGB(x, y, 0xffffffbf);
+        check(HaloPixels.framePasses(scene, HaloPixels.count(scene), true, true), "bloom and head ring");
+        check(!HaloPixels.framePasses(scene, HaloPixels.count(scene), false, true), "head ring in first person");
+        for (int y = 301; y < 341; y++) for (int x = 605; x < 625; x++) scene.setRGB(x, y, 0xffffffff);
+        check(!HaloPixels.framePasses(scene, HaloPixels.count(scene), true, true), "white is not a cyan inner ring");
+    }
+
     public static void main(String[] args) {
+        bloom();
         BufferedImage player=image();
         for(int y=208;y<221;y++) for(int x=430;x<474;x++) player.setRGB(x,y,0xffffffbf);
         for(int y=208;y<221;y++) for(int x=486;x<530;x++) player.setRGB(x,y,0xffffffbf);

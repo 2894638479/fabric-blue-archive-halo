@@ -1,0 +1,9 @@
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+        maven { url = 'https://maven.neoforged.net/releases/' }
+    }
+}
+rootProject.name = 'halo-neoforge-modern'
+apply from: file('../../gradle/halo-kotlin-plugins.gradle')

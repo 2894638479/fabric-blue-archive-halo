@@ -17,7 +17,7 @@ class TargetTests(unittest.TestCase):
         # Mutate a private source snapshot, never a working tree or a Gradle cache.
         shutil.copytree(halo.ROOT / "src", self.root / "src")
         for path in ["gradle.properties", "gradle/targets.json", "build.gradle", "builds/fabric-legacy/build.gradle",
-                     "builds/forge/build.gradle", "builds/neoforge/build.gradle"]:
+                     "builds/forge/build.gradle", "builds/neoforge/build.gradle", "builds/neoforge-modern/build.gradle"]:
             to = self.root / path
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(halo.ROOT / path, to)
@@ -30,13 +30,35 @@ class TargetTests(unittest.TestCase):
     def test_build_routing(self):
         targets = halo.check(self.root)
         for name, where in [("fabric-26.2", "."), ("fabric-1.21.1", "builds/fabric-legacy"),
-                            ("forge-1.20.1", "builds/forge"), ("neoforge-1.21.1", "builds/neoforge")]:
-            with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify:
+                            ("forge-1.20.1", "builds/forge"), ("neoforge-1.21.1", "builds/neoforge"),
+                            ("neoforge-26.2", "builds/neoforge-modern")]:
+            with patch("halo.subprocess.run") as run, patch("halo.check_jar") as verify, \
+                    patch("neo_modern.check_game") as game:
                 run.return_value.stdout = b""
                 halo.build(self.root, name, targets[name])
                 self.assertEqual(self.root / where, run.call_args.kwargs["cwd"])
                 self.assertIn("-PhaloTarget=" + name, run.call_args.args[0])
                 verify.assert_called_once_with(self.root, name, targets[name])
+                self.assertEqual(game.called, name == "neoforge-26.2")
+
+    def test_neo_modern_does_not_borrow_yarn_a_fabric_loader_or_a_release_review(self):
+        name = "neoforge-26.2"
+        target = self.targets[name]
+        self.assertFalse(halo.release_enabled(dict(target, releaseReady=True), {}))
+        for change in [dict(adapter="26.1"), dict(loaderVersion="26.1.2.130"), dict(yarn="26.2+build.1"),
+                       dict(renderHook="queued"), dict(levelStage="typed"), dict(fabricApi="1"),
+                       dict(fmlMajor="10"), dict(nativeReview={}), dict(releaseReady=True)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.targets[name] = {**target, **change}
+                self.write()
+                halo.check(self.root)
+
+    def test_fabric_events_cannot_leak_into_modern_neo(self):
+        src = self.root / "src"
+        path = src / "families/fabric-modern/client/kotlin" / halo.PACKAGE / "HaloPipeline.kt"
+        path.write_text("import net.fabricmc.loader.api.FabricLoader", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "foreign loader"):
+            halo.check_sources(src, self.targets["neoforge-26.2"])
 
     def test_reject_divergent_core_copy(self):
         path = self.root / "src/adapters/1.20.1/client/kotlin" / halo.PACKAGE / "config/RingShare.kt"

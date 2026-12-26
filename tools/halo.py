@@ -13,9 +13,12 @@ import zipfile
 import widener
 
 ROOT = Path(__file__).resolve().parents[1]
-FML = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
+FML_YARN = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
+FML = {**FML_YARN, "neoforge-modern": "neoforge"}
+MODERN = {"fabric-modern", "neoforge-modern"}
 BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy",
-          **{family: "builds/" + loader for family, loader in FML.items()}}
+          "neoforge-modern": "builds/neoforge-modern",
+          **{family: "builds/" + loader for family, loader in FML_YARN.items()}}
 PACKAGE = "io/github/u2894638479/bahalo"
 UI_MARKER = "META-INF/kotlinmcui/entries"
 LEGACY_MARKER = "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui"
@@ -37,7 +40,8 @@ def unique(pairs):
 
 def check_sources(src, target):
     fml = target["family"] in FML
-    family = src / "families" / ("fabric-legacy" if fml else target["family"]) / "client"
+    modern = target["family"] in MODERN
+    family = src / "families" / ("fabric-modern" if modern else "fabric-legacy") / "client"
     loader = src / "loaders" / target["loader"]
     adapter = src / "adapters" / target["adapter"]
     roots = [src / "core", src / "common", family, adapter / "client"]
@@ -47,19 +51,22 @@ def check_sources(src, target):
                 adapter / "main/resources/bahalo.accesswidener"]
     roots.append(loader)
     if fml:
-        roots.append(src / "loaders/fml")
+        if not modern:
+            roots.append(src / "loaders/fml")
+            required.append(src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt")
         if target["loader"] == "neoforge":
-            if target.get("levelStage") not in ("enum", "typed", "queued"):
+            stages = ("modern",) if modern else ("enum", "typed", "queued")
+            if target.get("levelStage") not in stages:
                 raise ValueError("missing or unknown NeoForge levelStage")
             stage = loader / "stages" / target["levelStage"]
             roots.append(stage)
             required.append(stage / "kotlin" / PACKAGE / "BeaconStage.kt")
         descriptor = "neoforge.mods.toml" if target["loader"] == "neoforge" else "mods.toml"
         required.extend([loader / "resources/META-INF" / descriptor,
-                         src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt"])
+                         loader / "kotlin" / PACKAGE / "Entry.kt"])
     else:
         required.extend([loader / "kotlin" / PACKAGE / name for name in ("ModMenuEntry.kt", "ConfigDirectory.kt")])
-    if fml or target["family"] == "fabric-legacy":
+    if not modern:
         profiles = json.loads((family.parent / "hooks.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
         profile = target.get("renderHook")
         if not isinstance(profile, str) or not re.fullmatch("[a-z0-9-]+", profile) or profile not in profiles:
@@ -108,8 +115,17 @@ def check_sources(src, target):
         for rel in legacy_sources:
             if not any((root / rel).is_file() for root in roots):
                 raise ValueError(f"missing {rel} in {profile}")
-    elif "renderHook" in target:
-        raise ValueError("legacy renderHook on modern target")
+    else:
+        if "renderHook" in target:
+            raise ValueError("legacy renderHook on modern target")
+        if not fml:
+            roots.append(family / "fabric")
+            required.append(family / "fabric/kotlin" / PACKAGE / "FabricClient.kt")
+        required.extend([family / "kotlin" / PACKAGE / "ModernClient.kt",
+                         family / "kotlin" / PACKAGE / "HaloPipeline.kt",
+                         family / "kotlin" / PACKAGE / "render/BeaconHaloRenderer.kt",
+                         adapter / "client/java" / PACKAGE / "mixin/LevelRendererMixin.java",
+                         adapter / "client/java" / PACKAGE / "mixin/RenderSetupMixin.java"])
     if not any((root / "resources/blue-archive-halo-client.mixin.json").is_file() for root in roots):
         raise ValueError(f"missing mixin configuration for {target['family']}")
     gui = src / "gui"
@@ -193,7 +209,7 @@ def check(root):
             raise ValueError(f"{name}: missing build for {family}")
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", "")):
             raise ValueError(f"{name}: invalid adapter")
-        legacy = family != "fabric-modern"
+        legacy = family not in MODERN
         yarn = target.get("yarn")
         if legacy != bool(yarn) or (legacy and not str(yarn).startswith(target["minecraft"] + "+")):
             raise ValueError(f"{name}: wrong mappings for {family}")
@@ -205,8 +221,15 @@ def check(root):
             base = targets.get("fabric-" + target["minecraft"], {})
             profiles = ({"entity", "state", "pipeline", "pipeline-fog", "queued", "queued-setup"}
                         if loader == "neoforge" else {"entity-120"})
+            if not legacy:
+                mc = target["minecraft"]
+                prefix = mc + (".0" if mc.count(".") == 1 else "")
+                if (base.get("family") != "fabric-modern" or "yarn" in target or "nativeReview" in target
+                        or target.get("fmlMajor") != "11" or target.get("releaseReady") is not False
+                        or not re.fullmatch(re.escape(prefix) + r"\.\d+(?:-beta)?", str(target.get("loaderVersion")))):
+                    raise ValueError(f"{name}: invalid official NeoForge target or release status")
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
-                    or target.get("renderHook") not in profiles
+                    or (legacy and target.get("renderHook") not in profiles)
                     or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
                     or {"fabricApi", "modMenu", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)):
                 raise ValueError(f"{name}: invalid FML adapter or loader dependencies")
@@ -275,7 +298,12 @@ def inspect_binary(root, path, version, target):
                 [line.split() for line in jar.read(UI_MARKER).decode("utf-8").splitlines() if line.strip()] != expected):
             raise ValueError(f"wrong GUI entry declaration in {path}")
         gui_keys = {"modmenu", "kotlinmcui", "kotlinmcuibackend"}
-        for key, name in (("client", "Entry"), ("modmenu", "ModMenuEntry")):
+        # Historical Fabric 26.x jars used Entry directly; new jars separate loader callbacks.
+        modern_entry = f"{PACKAGE}/ModernClientKt.class" in files
+        if modern_entry != (f"{PACKAGE}/FabricClient.class" in files):
+            raise ValueError(f"incomplete modern client entry in {path}")
+        client = "FabricClient" if modern_entry else "Entry"
+        for key, name in (("client", client), ("modmenu", "ModMenuEntry")):
             if meta.get("entrypoints", {}).get(key) != [{"value": f"{package}.{name}", "adapter": "kotlin"}]:
                 raise ValueError(f"wrong {key} entry in {path}")
         if (not {f"{PACKAGE}/GuiEntry.class", f"{PACKAGE}/ModMenuEntry.class"} <= files
@@ -298,16 +326,21 @@ def affected(targets, changed, root=ROOT):
             owners = [n for n, t in targets.items() if parts[4] in hooks.get(t.get("renderHook"), [])
                       and (parts[5:6] != ["fabric"] or t["loader"] == "fabric")]
         elif parts[:3] == ["src", "families", "fabric-legacy"]:
-            owners = [n for n, t in targets.items() if t["family"] != "fabric-modern"]
+            owners = [n for n, t in targets.items() if t["family"] not in MODERN]
+        elif parts[:3] == ["src", "families", "fabric-modern"]:
+            owners = [n for n, t in targets.items() if t["family"] in MODERN
+                      and (parts[3:5] != ["client", "fabric"] or t["loader"] == "fabric")]
         elif parts[:4] == ["src", "loaders", "fml", "buffered"]:
-            owners = [n for n, t in targets.items() if t["family"] in FML and t.get("levelStage") != "queued"]
+            owners = [n for n, t in targets.items() if t["family"] in FML_YARN and t.get("levelStage") != "queued"]
         elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:
             owners = [n for n, t in targets.items() if t.get("levelStage") == parts[4]]
         elif parts[:2] == ["src", "loaders"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["loader"] == parts[2]
-                      or (parts[2] == "fml" and t["family"] in FML)]
+                      or (parts[2] == "fml" and t["family"] in FML_YARN)]
         elif parts[:2] == ["src", "families"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["family"] == parts[2]]
+        elif path.startswith("builds/neoforge-modern/"):
+            owners = [n for n, t in targets.items() if t["family"] == "neoforge-modern"]
         elif path.startswith("builds/fabric-legacy/"):
             owners = [n for n, t in targets.items() if t["family"] == "fabric-legacy"]
         else:
@@ -387,6 +420,9 @@ def gradle(root, name, target, task, offline=False):
 def build(root, name, target, offline=False):
     gradle(root, name, target, "build", offline)
     check_jar(root, name, target)
+    if target["family"] == "neoforge-modern":
+        import neo_modern
+        neo_modern.check_game(root, name, target)
 
 
 def main():

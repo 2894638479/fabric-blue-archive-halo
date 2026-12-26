@@ -87,6 +87,7 @@ sourceSets {
                               new File(family, 'kotlin'), new File(adapter, 'client/kotlin')])
     client.kotlin.srcDir new File(src, 'gui/kotlin')
     client.kotlin.srcDir new File(src, 'loaders/fabric/kotlin')
+    if (modern) client.kotlin.srcDir new File(family, 'fabric/kotlin')
     client.kotlin.srcDir new File(adapter, 'client/fabric/kotlin')
     client.output.resourcesDir = layout.buildDirectory.dir('resources/client-ui').get().asFile
     client.resources.setSrcDirs([new File(src, 'common/resources'), new File(family, 'resources'),
@@ -118,6 +119,7 @@ sourceSets {
 }
 
 def metadata = [version: project.version.toString(), minecraft_version: target.minecraft,
+                client_entry: modern ? 'FabricClient' : 'Entry',
                 min_loader: project.haloMinLoader, min_java: project.haloJava,
                 fabric_kotlin_version: common.fabric_kotlin_version, kotlinmcui_version: common.kotlinmcui_version]
 processResources {

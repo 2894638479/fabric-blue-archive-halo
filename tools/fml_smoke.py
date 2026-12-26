@@ -183,7 +183,7 @@ def verify_result(folder, mode, code, pack=None):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     targets = halo.check(ROOT)
-    p.add_argument("target", choices=[n for n, t in targets.items() if t["family"] in halo.FML])
+    p.add_argument("target", choices=[n for n, t in targets.items() if t["family"] in halo.FML_YARN])
     p.add_argument("--candidate", type=Path, help="verified candidate directory, never fallback to local jars")
     p.add_argument("--sha", help="full commit SHA required with --candidate")
     p.add_argument("mode", choices=sorted(fml.MODES))

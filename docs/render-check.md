@@ -45,7 +45,7 @@ foreach ($entry in $targets.PSObject.Properties) {
 ## 2.0 渲染适配边界
 
 `ringGeometry` 先按角度采样颜色，返回给提交回调的写入函数可以稍后执行。不要把采样移到提交后。
-各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 使用共享的旧版渲染适配器，已加入构建矩阵，实装用[原生探针](release.md)而非 Fabric 探针：
+各系列使用自己的映射和入口。以下是 `renderRing.kt` 需要保留的差别；Forge 和 NeoForge 1.x 实装用[原生探针](release.md)而非 Fabric 探针；NeoForge 26.x 仅验证构建和打过补丁的游戏方法：
 
 | 分支 | 顶点提交 |
 | --- | --- |
@@ -54,6 +54,8 @@ foreach ($entry in $targets.PSObject.Properties) {
 | Fabric、NeoForge 1.21.5～1.21.8 | 立即写入；无 Iris 用 `POSITION_COLOR` 三角带，安装 Iris 后按下文信标格式写四边形 |
 | Fabric、NeoForge 1.21.9～1.21.11 | `OrderedRenderCommandQueue.submitCustom`，顶点格式与 1.21.5～1.21.8 的选择相同。在入队前确定颜色，在回调内使用队列保存的矩阵写顶点 |
 | 26.1、26.1.1、26.1.2、26.2 | `submitCustomGeometry`，按原版信标的 `BLOCK` 格式提交独立四边形，补齐白色贴图 UV、光照和法线 |
+
+光影截图检查优先使用原有颜色阈值。如果泛光把品红色冲淡，才在固定构图中分别检查左、右两侧的青色内环与品红外环，每块至少 500 个采样点。玩家头环的第一、第三人称要求不变；此补充规则不用于未开光影的场景。
 
 26.x 默认直接使用 `BEACON_BEAM_TRANSLUCENT`，不修改共享管线或其数组。仅用同一个 snippet 构建新对象不会继承 Iris 的映射。固定测试配置会检查对象身份，日志应包含 `HALOTEST PIPELINE`。检查截图时还要确认中央原版光柱正常，不能只看环。
 

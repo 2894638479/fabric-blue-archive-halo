@@ -13,6 +13,7 @@ import halo
 import halo_status
 import fml
 import fml_smoke
+import neo_modern
 import halo_isolated
 import halo_report
 
@@ -34,7 +35,8 @@ class FmlTests(unittest.TestCase):
             with self.subTest(target=name):
                 fml.descriptor(data, t, self.props)
                 self.assertEqual({"entity-120": "47", "entity": "4", "state": "6",
-                                  "pipeline": "7", "pipeline-fog": "9", "queued": "10", "queued-setup": "10"}[t["renderHook"]], t["fmlMajor"])
+                                  "pipeline": "7", "pipeline-fog": "9", "queued": "10", "queued-setup": "10",
+                                  "modern": "11"}[t.get("renderHook", "modern")], t["fmlMajor"])
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
@@ -45,6 +47,36 @@ class FmlTests(unittest.TestCase):
                                      ("versionRange", "*"), ("modId", "kotlinmcuibackend")]:
                     with patch.dict(dep, {field: value}), self.assertRaisesRegex(ValueError, "dependency"):
                         fml.descriptor(data, t, self.props)
+
+    def test_26x_patched_minecraft_must_match_both_adapter_and_fog_call(self):
+        def javap(cmd, **kwargs):
+            from types import SimpleNamespace
+            world, setup = neo_modern.signatures("26.2")
+            method, descriptor = {
+                "LevelRenderer": ("submitBlockEntities", world),
+                "RenderSetup": ("net.minecraft.client.renderer.rendertype.RenderSetup", setup),
+                "LivingEntityRenderer": ("submit", neo_modern.PLAYER),
+                "BeaconRenderer": ("submitBeaconBeam", f"({neo_modern.POSE}{neo_modern.COLLECTOR}FFIII)V"),
+                "GameRenderer": ("extractCamera", "(Lnet/minecraft/client/DeltaTracker;FF)V"),
+            }[cmd[-1].split(".")[-1]]
+            text = f"  public void {method}();\n    descriptor: {descriptor}\n"
+            if method == "extractCamera":
+                text += "    Code:\n       // Method " + fog + "\n"
+            return SimpleNamespace(stdout=text.encode())
+
+        fog = "net/minecraft/client/renderer/fog/FogRenderer.setupFog:(Lnet/minecraft/client/Camera;" \
+              "ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)" \
+              "Lnet/minecraft/client/renderer/fog/FogData;"
+        with patch("neo_modern.subprocess.run", side_effect=javap):
+            def check(mc):
+                key = "neoforge-" + mc
+                neo_modern.check_game(halo.ROOT, key, self.native[key])
+            check("26.2")
+            with self.assertRaisesRegex(ValueError, "submitBlockEntities"):
+                check("26.1.2")
+            fog = "missing"
+            with self.assertRaisesRegex(ValueError, "fog setup"):
+                check("26.2")
 
     def test_neo_render_state_uses_the_typed_overload_and_its_own_pass(self):
         t = self.targets["neoforge-1.21.4"]
@@ -72,6 +104,10 @@ class FmlTests(unittest.TestCase):
         typed = b"(L" + event + b"$AfterEntities;)V renderCachedBeacons"
         for name, t in self.native.items():
             if t["loader"] != "neoforge":
+                continue
+            if t["family"] == "neoforge-modern":
+                self.assertEqual(t["levelStage"], "modern")
+                self.assertFalse(t["releaseReady"])
                 continue
             if t["renderHook"].startswith("queued"):
                 self.assertEqual(t["levelStage"], "queued")
@@ -269,10 +305,11 @@ class FmlTests(unittest.TestCase):
     def test_affected_includes_users_of_the_shared_yarn_family(self):
         def selected(path):
             return set(halo.affected(self.targets, [path]))
-        self.assertEqual(set(self.native), selected("src/loaders/fml/kotlin/common.kt"))
+        yarn = {n for n, t in self.native.items() if t["family"] in halo.FML_YARN}
+        self.assertEqual(yarn, selected("src/loaders/fml/kotlin/common.kt"))
         self.assertEqual({"forge-1.20.1"}, selected("src/loaders/forge/kotlin/Entry.kt"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
-        self.assertTrue(set(self.native) <= selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
+        self.assertEqual(yarn, set(self.native) & selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
         for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}),
                              ("state", {f"neoforge-1.21.{i}" for i in range(4, 9)}),
                              ("queued", {f"neoforge-1.21.{i}" for i in range(9, 12)})]:

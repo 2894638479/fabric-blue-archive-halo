@@ -18,7 +18,7 @@
 	"entrypoints": {
 		"client": [
 			{
-				"value": "io.github.u2894638479.bahalo.Entry",
+				"value": "io.github.u2894638479.bahalo.${client_entry}",
 				"adapter": "kotlin"
 			}
 		],

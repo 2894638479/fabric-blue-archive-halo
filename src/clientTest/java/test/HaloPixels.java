@@ -15,6 +15,10 @@ public final class HaloPixels {
             if (magenta < 300) return false;
             if (!shader) return thirdPerson ? yellow >= 30 : yellow <= 20;
             if (magentaLeft < 50 || magentaRight < 50) return false;
+            return shaderHead(thirdPerson);
+        }
+
+        private boolean shaderHead(boolean thirdPerson) {
             return thirdPerson ? headLeft >= 100 && headRight >= 100 : headLeft + headRight <= 20;
         }
     }
@@ -82,12 +86,34 @@ public final class HaloPixels {
         return platform && beam >= 300 && left >= 500 && right >= 500;
     }
 
+    // Bloom can lift the outer ring's green channel above 140. Only accept that
+    // alternative in the fixed shader scene, with BOTH nested colors on each side.
+    // Keep the original head-ring test and the non-shader thresholds unchanged.
+    static boolean framePasses(BufferedImage image, Counts counts, boolean thirdPerson, boolean shader) {
+        if (counts.passes(thirdPerson, shader)) return true;
+        if (!shader || !counts.shaderHead(thirdPerson)) return false;
+        for (int side : new int[]{-1, 1}) {
+            int inner = 0, outer = 0;
+            for (int y = 276; y <= 360; y++) {
+                for (int dx = 90; dx < 290; dx++) {
+                    int rgb = image.getRGB((480 + side * dx) * image.getWidth() / 960, y * image.getHeight() / 540);
+                    int r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, b = rgb & 255;
+                    if (dx < 175 && Math.min(g, b) > 210 && Math.min(g, b) - r >= 60) inner++;
+                    if (dx >= 190 && Math.min(r, b) > 220 && Math.min(r, b) - g >= 55) outer++;
+                }
+            }
+            if (inner < 500 || outer < 500) return false;
+        }
+        System.out.println("HALOTEST BLOOM nested ring check passed thirdPerson=" + thirdPerson);
+        return true;
+    }
+
     public static boolean check(BufferedImage beacon, BufferedImage player, boolean shader) {
         Counts a = count(beacon), b = count(player);
         System.out.printf("HALOTEST PIXELS beacon magenta=%d yellow=%d player magenta=%d yellow=%d"
                 + " beaconHead=%d/%d playerHead=%d/%d%n", a.magenta, a.yellow, b.magenta, b.yellow,
                 a.headLeft, a.headRight, b.headLeft, b.headRight);
-        return a.passes(false, shader) && b.passes(true, shader);
+        return framePasses(beacon, a, false, shader) && framePasses(player, b, true, shader);
     }
 
     /** Replay two ordered PNGs (beacon/first-person, then player/third-person). */

@@ -28,6 +28,13 @@ class MatrixTests(unittest.TestCase):
         self.targets = {"fabric-26.2": self.modern,
                         "fabric-1.21.1": {**self.modern, "family": "fabric-legacy", "minecraft": "1.21.1"}}
 
+    def test_no_legacy_or_fabric_probe_for_java25_neo(self):
+        modern = {"neoforge-26.2": dict(family="neoforge-modern", loader="neoforge", minecraft="26.2")}
+        with self.assertRaisesRegex(ValueError, "Java 25"):
+            matrix.plan(options("neoforge-26.2"), modern)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(set(matrix.plan(options("--all"), {**self.targets, **modern})), set(self.targets))
+
     def test_fabric_runtime_never_launches_a_native_target(self):
         native = {"family": "forge-yarn", "loader": "forge", "minecraft": "1.20.1"}
         targets = {**self.targets, "forge-1.20.1": native}
@@ -210,8 +217,15 @@ class MatrixTests(unittest.TestCase):
     def test_changed_hook_and_adapter_select_their_real_owners(self):
         targets = matrix.halo.check(matrix.halo.ROOT)
         affected = matrix.halo.affected
-        self.assertEqual(affected(targets, ["src/adapters/26.1/client/foo.kt"]),
-                         ["fabric-26.1.2", "fabric-26.1.1", "fabric-26.1"])
+        versions = {"26.1.2", "26.1.1", "26.1"}
+        self.assertEqual(set(affected(targets, ["src/adapters/26.1/client/foo.kt"])),
+                         {f"{loader}-{v}" for loader in ("fabric", "neoforge") for v in versions})
+        fabric = {"fabric-" + v for v in versions | {"26.2"}}
+        neo = {"neoforge-" + v for v in versions | {"26.2"}}
+        self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/kotlin/X.kt"])), fabric | neo)
+        self.assertEqual(set(affected(targets, ["src/families/fabric-modern/client/fabric/kotlin/X.kt"])), fabric)
+        self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/modern/kotlin/X.kt"])), neo)
+        self.assertEqual(set(affected(targets, ["builds/neoforge-modern/build.gradle"])), neo)
         typed = {f"neoforge-1.21.{i}" for i in (6, 7, 8)}
         queued = {f"neoforge-1.21.{i}" for i in (9, 10, 11)}
         self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/typed/kotlin/X.kt"])), typed)

@@ -15,6 +15,7 @@ python tools/halo.py list
 python tools/halo.py status
 python tools/halo.py check
 python tools/halo.py build fabric-26.2
+python tools/halo.py build neoforge-26.2 neoforge-26.1.2 neoforge-26.1.1 neoforge-26.1
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
 python tools/halo.py build neoforge-1.21.11 neoforge-1.21.10 neoforge-1.21.9
@@ -40,6 +41,8 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
+| neoforge-26.2 | builds/neoforge-modern / official | 26.2 | 待适配 | 仅构建 |
+| neoforge-26.1.2、neoforge-26.1.1、neoforge-26.1 | builds/neoforge-modern / official | 共用 26.1 | 待适配 | 仅构建 |
 | neoforge-1.21.11 | builds/neoforge / Yarn | 1.21.11 + queued-setup | 待适配 | 仅构建 |
 | neoforge-1.21.9、neoforge-1.21.10 | builds/neoforge / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
 | neoforge-1.21.6、neoforge-1.21.7、neoforge-1.21.8 | builds/neoforge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
@@ -62,7 +65,24 @@ python tools/halo.py verify --all --plan
 
 ## Forge 与 NeoForge（原生 JavaFML）
 
-NeoForge 各目标沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
+### NeoForge 26.x
+
+[独立构建工程](../builds/neoforge-modern/build.gradle)使用 JDK 25、ModDevGradle 2.0.151 和 FML 11。与 Fabric 26.x 共用 `src/families/fabric-modern/client` 中的渲染、缓存维护和 UI 桥接；`client/fabric` 中的入口与事件只由 Fabric 编译。NeoForge 复用原生加载器入口，`stages/modern` 只注册信标渲染器。两者都只在 `LevelRendererMixin` 提交一次缓存。
+
+| MC | NeoForge | 区块实体提交参数 | RenderSetup 构造器 |
+| --- | --- | --- | --- |
+| 26.2 | 26.2.0.95 | SubmitNodeCollector | 无 bufferSize |
+| 26.1.2 | 26.1.2.130 | SubmitNodeStorage | 带 bufferSize |
+| 26.1.1 | 26.1.1.15-beta | 同上 | 同上 |
+| 26.1 | 26.1.0.19-beta | 同上 | 同上 |
+
+- 不使用 Yarn。由适配器的 `official` access widener 生成原生 `META-INF/accesstransformer.cfg`，构建和打包共用，拒绝未知规则。开发构建和 CI 都使用二进制补丁，不反编译整套游戏。
+- 用 `python tools/halo.py build` 而不是只运行 Gradle：[校验器](../tools/neo_modern.py)还会对照 NeoForge 打过补丁的游戏字节码检查渲染重载、构造器和雾效调用点。
+- 这些目标尚未通过公开依赖和实装验收，禁止进入候选包。Fabric 的 26.x 探针和旧 NeoForge Java 21 探针都不能替代对应的 Java 25 原生探针。
+
+### Forge 1.20.1 与 NeoForge 1.21.x
+
+NeoForge 1.21.x 沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
 
 | MC | NeoForge / FML | levelStage | 重点检查 |
 | --- | --- | --- | --- |
@@ -91,7 +111,7 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 | Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
-`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存从各加载器的实体渲染后事件进入。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存按上表选择事件或队列。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
 
 ### 隔离客户端回归
 
@@ -199,7 +219,7 @@ Forge / NeoForge 先复用现有 Yarn 适配器，单独评估加载器事件、
 
 ## 核对访问声明
 
-构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。1.20.1 和 1.21.1 的 `renderBeam` 映射后同名但 JVM 参数签名不同。1.21.1～1.21.4 即使共用声明，也分别锁定映射指纹。
+构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。Fabric 26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。1.20.1 和 1.21.1 的 `renderBeam` 映射后同名但 JVM 参数签名不同。1.21.1～1.21.4 即使共用声明，也分别锁定映射指纹。
 
 新增旧版目标、变更 `yarn` 或修改访问声明时：
 

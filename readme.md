@@ -1,6 +1,6 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。NeoForge 1.21.4～1.21.11 目前只做编译和产物检查，尚无匹配的公开 KotlinMCUI 后端，不能直接安装 1.21.1 的组合包。
+这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。NeoForge 1.21.4～1.21.11、26.1～26.1.2 和 26.2 目前只做编译和产物检查，尚无匹配的公开 KotlinMCUI 后端，不能直接安装 1.21.1 的组合包。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
@@ -95,7 +95,7 @@
 | --- | --- |
 | `src/core/kotlin` | 和加载器无关的几何、颜色、旋转、单环配置模型；不要引入 MC、GUI 或具体平台类型 |
 | `src/common` | 所有目标共享的配置、持久化、缓存模型、语言和贴图 |
-| `src/families/<系列>/client` | 同一代 Fabric 的入口、Mixin、世界读取与渲染提交 |
+| `src/families/<系列>/client` | 同一代加载器共享的 Mixin、世界读取与渲染提交；26.x 的 Fabric 专属入口在 client/fabric |
 | `src/families/fabric-legacy/hooks/<入口>` | 旧版 Fabric、Forge 和 NeoForge 共享的玩家渲染、管线、雾效与方块实体入口，组合见 [hooks.json](src/families/fabric-legacy/hooks.json) |
 | `src/loaders` | 加载器专属入口、配置目录、NeoForge 渲染阶段和 Fabric Mod Menu 集成 |
 | `src/gui` | 共享配置页、编辑器与 KotlinMCUI 入口声明 |

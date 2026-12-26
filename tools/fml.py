@@ -23,7 +23,7 @@ def release_enabled(target, props):
     loader = halo.FML.get(target.get("family"))
     mc = target.get("minecraft", "")
     version = target.get("loaderVersion", "")
-    if (target.get("releaseReady") is not True or not loader or target.get("loader") != loader
+    if (target.get("family") not in halo.FML_YARN or target.get("releaseReady") is not True or not loader or target.get("loader") != loader
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version)
             or not re.fullmatch(r"[1-9][0-9]*", target.get("fmlMajor", ""))
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))
@@ -152,6 +152,7 @@ def check_pipeline(profile, fog, rules):
 
 def inspect_binary(path, version, target, props):
     neo = target["loader"] == "neoforge"
+    modern = target["family"] == "neoforge-modern"
     descriptor_name = NEO_TOML if neo else FORGE_TOML
     pkg = halo.PACKAGE
     if version != f"{props['mod_version']}+{target['minecraft']}+{target['loader']}":
@@ -162,7 +163,8 @@ def inspect_binary(path, version, target, props):
                     "assets/blue-archive-halo/lang/zh_cn.json", "assets/blue-archive-halo/icon.png",
                     "assets/blue-archive-halo/textures/pure_white.png",
                     *(f"{pkg}/{cls}.class" for cls in ("Entry", "HaloMod", "Client", "GuiEntry", "config/RingShare",
-                                                        "render/BeaconHaloRenderer", "FmlClientKt"))}
+                                                        "render/BeaconHaloRenderer",
+                                                        "ModernClientKt" if modern else "FmlClientKt"))}
         forbidden = {FORGE_TOML if neo else NEO_TOML, "fabric.mod.json", "bahalo.accesswidener",
                      halo.LEGACY_MARKER, f"{pkg}/ModMenuEntry.class"}
         if (not required <= files or forbidden & files or len(files) != len(jar.namelist()) or jar.testzip()
@@ -206,6 +208,12 @@ def inspect_binary(path, version, target, props):
                 with zipfile.ZipFile(io.BytesIO(nested.read(inner[0]["path"]))) as runtime:
                     if "com/llamalad7/mixinextras/injector/ModifyExpressionValue.class" not in runtime.namelist():
                         raise ValueError("missing bundled ModifyExpressionValue")
+        if modern:
+            import neo_modern
+            rules = jar.read(AT).decode().splitlines()
+            check_beam_rule("queued", rules)
+            neo_modern.check_jar(jar, target, rules)
+            return
         # Loom statically remaps these injectors; a class file alone isn't evidence
         # that the strings embedded in its annotations were remapped.
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),

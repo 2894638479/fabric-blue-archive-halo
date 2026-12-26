@@ -17,7 +17,6 @@ public class GameRendererMixin {
     private static FogData bluearchivehalo$setFogDistance(FogRenderer instance, Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount, ClientLevel level){
         var result = instance.setupFog(camera, renderDistanceInChunks, deltaTracker, darkenWorldAmount, level);
         var extend = (float) Config.Companion.getInstance().getSpecial().getExtraFarPlane();
-        result.renderDistanceEnd += extend;
         result.renderDistanceStart += extend;
         result.cloudEnd += extend;
         result.renderDistanceEnd += extend;
