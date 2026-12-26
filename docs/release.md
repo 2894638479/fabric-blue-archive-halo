@@ -41,11 +41,22 @@ if ($LASTEXITCODE) { throw '校验失败' }
 
 ## GitHub Actions：先准备，再确认
 
-首次启用需先把新工作流及配套代码合入仓库默认分支。不要直接推送尚有旧版自动发布逻辑的历史分支。按所选平台配置 Actions 密钥 `MODRINTH_TOKEN`、`CURSEFORGE_TOKEN`，GitHub Release 需要允许对应 job 使用 `GITHUB_TOKEN` 写入。不要在用户或项目的 Gradle 属性里持久设置发布参数。
+首次启用需先把新工作流及配套代码合入仓库默认分支。不要直接推送尚有旧版自动发布逻辑的历史分支。按所选平台配置 Actions 密钥 `MODRINTH_TOKEN`、`CURSEFORGE_TOKEN`，发布 job 需要 `deployments: write` 记录上传状态，只有 GitHub Release 另需 `contents: write`。不要在用户或项目的 Gradle 属性里持久设置发布参数。
 
 1. 打开 **Build and release → Run workflow**，选默认分支，`mode=candidate`，填不带 v 的 `version`，其余留空。只构建选中的目标。若选择了模组平台，还会逐个目标和平台运行 Gradle `--dry-run`，核对上传文件、加载器、版本与任务配置，不传商店密钥。通过后生成 `candidate-<版本>`，保存 30 天。此时不会打 tag 或对外发布。
 2. 下载并检查候选包、提交 SHA、目标、平台和更新说明，记录运行详情 URL 中 `/actions/runs/` 后的数字 ID（不是运行序号）。需要手动验证时，检出同一提交，将压缩包解压后对目录运行上面的 `verify`，然后按[渲染检查](render-check.md)对清单中的目标运行 `halo.py verify … --candidate <目录> --sha <完整提交>`。商店任务演练不验证平台凭据、远端项目状态或实机渲染。
-3. **确认发布后**，在同一默认分支、同一提交再手动运行，选 `mode=publish`，填同一版本、`candidate_run_id` 和 `confirmation=v<版本>`。分支前进后需要重新准备和审核。工作流检查候选运行来源、状态、SHA 和 tag，绑定原始 artifact ID。每个上传任务都重新核对该候选包，不重新编译。商店上传使用独立的 `builds/publish` 工程，不加载 Loom；`releaseDir` 相对仓库根目录解析。两个编译工程都拒绝 `-PpublishTag`。
-4. 每个目标和模组平台单独上传。若选 GitHub，等所选模组平台成功后才创建一个 `v<版本>` Release，指向对应提交，汇总主 jar 和校验清单；alpha、beta 标作预发布。只选 GitHub 时不需要模组平台密钥。
+3. **确认发布后**，在同一默认分支、同一提交再手动运行，选 `mode=publish`，填同一版本、`candidate_run_id` 和 `confirmation=v<版本>`。`channels` 默认 `all`，也可只填清单内的部分平台，例如 `modrinth,github`。只需要所选商店的密钥。候选仍保留全部已批准的平台，不能藉此增加目标、改变文件或改写清单。
+4. 工作流核对来源、状态、SHA、artifact ID；每个 job 都重新下载和校验原始候选包，不重新编译。商店通过独立的 `builds/publish` 工程按平台、按目标上传，不加载 Loom；`releaseDir` 相对仓库根目录解析。GitHub 独立创建一个 `v<版本>` Release，指向对应提交，汇总主 jar 和校验清单；alpha、beta 标作预发布。GitHub 成功不代表各商店均已成功。
 
-**部分失败时**：各平台写入不是原子操作。先查看失败任务对应的平台是否已经收到文件。确认未写入后，在同一次发布运行中仅重跑失败的 jobs，不要重新发起整次发布。超时但已收到、tag 已存在或 GitHub Release 不完整时先人工核对和补齐，不要覆盖、删 tag 或盲目重试。
+## 分批发布和中断恢复
+
+例如等待一个商店的公开依赖就绪时，先发布 `modrinth,github`，之后对同一候选再发 `curseforge`。每次上传前核对所选平台的依赖文件和版本范围，不能用其他平台可下载代替。可先本地查看计划（不检查远端上传记录）：
+
+```text
+python tools/release.py plan 2.0.0-alpha.19 --channels modrinth,github
+python tools/release.py plan 2.0.0-alpha.19 --channels curseforge
+```
+
+- **适用边界**：仅对采用此流程的新发布有效，旧流程没有上传记录。补发仍要求原候选未过期、默认分支停在原提交、原 run ID 和 artifact ID 不变。分支前进后不能直接补发；完全未分发时重新准备、审核候选，已部分分发时先人工核对原件，不能用新候选冒充原包。
+- 同版本工作流串行。上传前写入 [GitHub Deployment](https://docs.github.com/en/rest/deployments/deployments)，环境为 `halo-v<版本>`，任务为 `halo:<商店>:<目标>` 或 `halo:github`。成功后写入 [success 状态](https://docs.github.com/en/rest/deployments/statuses)。再次运行只补缺项，已成功的跳过。不删除记录、不移动 tag。存在无记录的 tag 或指向不同提交的 tag 时停止。
+- 只有预约、没有成功记录（包括取消、上传超时、写回失败）时，**不会自动重传**。先看失败日志里的 deployment ID，对照平台上的项目、游戏版本、文件名和 SHA-256。确定已完整收到，人工给对应 deployment 追加 `state=success`、`auto_inactive=false`；确定完全未收到，追加 `state=error`、`description=verified-absent:<该 deployment 数字 ID>`，再对同一候选补发。无法确认或 Release 不完整时停止人工核对，不得用一般失败状态代替确认。其他已核对的平台可单独继续。

@@ -18,6 +18,11 @@ on:
         description: Successful candidate workflow run ID (publish mode only)
         type: string
         required: false
+      channels:
+        description: Publish only (all approved, or e.g. modrinth,github)
+        type: string
+        required: true
+        default: all
       confirmation:
         description: Type exactly vVERSION (publish mode only)
         type: string
@@ -51,6 +56,8 @@ jobs:
           python -B -m unittest discover -s tools -v
       - id: plan
         env:
+          CHANNELS: ${{ inputs.channels }}
+          MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -58,7 +65,10 @@ jobs:
             echo "targets=$(jq -ce 'keys' gradle/targets.json)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python tools/release.py plan "$VERSION" > plan.json
+          [[ "$MODE" == publish || "$CHANNELS" == all ]] ||
+            { echo 'Candidates always include every approved platform'; exit 1; }
+          python tools/release.py plan "$VERSION" --channels "$CHANNELS" > plan.json
+          cat plan.json
           echo "targets=$(jq -c .targets plan.json)" >> "$GITHUB_OUTPUT"
           echo "platforms=$(jq -c .platforms plan.json)" >> "$GITHUB_OUTPUT"
           echo "stores=$(jq -c '.platforms - ["github"]' plan.json)" >> "$GITHUB_OUTPUT"
@@ -74,7 +84,7 @@ jobs:
           HAS_CURSEFORGE: ${{ secrets.CURSEFORGE_TOKEN != '' }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$CONFIRMATION" == "v$VERSION" ]]
           jq -e '(.platforms | index("modrinth") == null or env.HAS_MODRINTH == "true") and
                  (.platforms | index("curseforge") == null or env.HAS_CURSEFORGE == "true")' plan.json ||
@@ -89,8 +99,6 @@ jobs:
           artifact=$(gh api "$run/artifacts?per_page=100" | jq -er '
             [.artifacts[] | select(.name == ("candidate-" + env.VERSION) and .expired == false)]
             | if length == 1 then .[0].id else error("Missing or ambiguous candidate") end')
-          gh api "$repo/git/matching-refs/tags/v$VERSION" |
-            jq -e 'type == "array" and all(.[]; .ref != ("refs/tags/v" + env.VERSION))'
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
 
   build:
@@ -167,6 +175,10 @@ jobs:
           retention-days: 30
 
   publish:
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
     needs: plan
     if: inputs.mode == 'publish' && needs.plan.outputs.stores != '[]'
     runs-on: ubuntu-24.04
@@ -184,7 +196,17 @@ jobs:
           version: ${{ inputs.version }}
       - uses: actions/setup-java@v4
         with: { java-version: '25', distribution: microsoft }
+      - id: claim
+        name: Reserve upload or skip a recorded success
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          ARTIFACT: ${{ needs.plan.outputs.artifact }}
+          PLATFORM: ${{ matrix.store }}
+          TARGET: ${{ matrix.target }}
+        run: python tools/distribution.py claim
       - name: Publish one reviewed binary
+        if: steps.claim.outputs.deployment != ''
         env:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ inputs.version }}
@@ -195,17 +217,21 @@ jobs:
           : "${STORE_TOKEN:?Missing platform token}"
           bash gradlew --no-daemon -p builds/publish "-PhaloTarget=$TARGET" "-PpublishTag=v$VERSION" \
             -PreleaseDir=candidate "-Pstore=$STORE" "publish${STORE^}"
+      - name: Record successful upload
+        if: steps.claim.outputs.deployment != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT: ${{ steps.claim.outputs.deployment }}
+        run: python tools/distribution.py success "$DEPLOYMENT"
 
   github:
-    needs: [plan, publish]
-    if: >-
-      !cancelled() && inputs.mode == 'publish' && needs.plan.result == 'success' &&
-      contains(fromJSON(needs.plan.outputs.platforms), 'github') &&
-      (needs.publish.result == 'success' || needs.plan.outputs.stores == '[]')
+    needs: plan
+    if: inputs.mode == 'publish' && contains(fromJSON(needs.plan.outputs.platforms), 'github')
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: write
+      deployments: write
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -213,7 +239,16 @@ jobs:
         with:
           artifact: ${{ needs.plan.outputs.artifact }}
           version: ${{ inputs.version }}
+      - id: claim
+        name: Reserve upload or skip a recorded success
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          ARTIFACT: ${{ needs.plan.outputs.artifact }}
+          PLATFORM: github
+        run: python tools/distribution.py claim
       - name: Create a single GitHub release
+        if: steps.claim.outputs.deployment != ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -223,3 +258,9 @@ jobs:
           if [[ "$(jq -r .type candidate/release.json)" != release ]]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
             --notes-file candidate/changelog.md "${flags[@]}" candidate/*.jar candidate/release.json
+      - name: Record successful upload
+        if: steps.claim.outputs.deployment != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT: ${{ steps.claim.outputs.deployment }}
+        run: python tools/distribution.py success "$DEPLOYMENT"

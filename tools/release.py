@@ -91,9 +91,20 @@ def release_fields(data):
     return {k: data[k] for k in ("version", "type", "targets", "platforms")}
 
 
-def plan(version):
+def publication_plan(version, channels="all"):
     data, _ = manifest(version)
-    print(json.dumps(release_fields(data), ensure_ascii=False, separators=(",", ":")))
+    fields = release_fields(data)
+    if channels != "all":
+        requested = [name.strip() for name in channels.split(",")]
+        approved = fields["platforms"]
+        if len(set(requested)) != len(requested) or not set(requested) <= set(approved):
+            fail("channels must be all or a unique subset of the approved platforms")
+        fields["platforms"] = [name for name in approved if name in requested]
+    return fields
+
+
+def plan(version, channels="all"):
+    print(json.dumps(publication_plan(version, channels), ensure_ascii=False, separators=(",", ":")))
 
 
 def receipt(version, sha, data, configs, source, *, build_tree=False):
@@ -140,7 +151,9 @@ def main():
     for command in ("plan", "bundle", "verify"):
         p = subs.add_parser(command)
         p.add_argument("version")
-        if command != "plan":
+        if command == "plan":
+            p.add_argument("--channels", default="all", help="comma-separated subset of approved platforms")
+        else:
             p.add_argument("--sha", required=True)
             p.add_argument("--input", required=True, type=Path)
         if command == "bundle":
@@ -148,7 +161,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.cmd == "plan":
-            plan(args.version)
+            plan(args.version, args.channels)
         elif args.cmd == "bundle":
             bundle(args.version, args.sha, args.input, args.output)
         else:
