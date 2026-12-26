@@ -5,5 +5,5 @@ plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.4.0'
     id 'org.jetbrains.kotlin.plugin.serialization' version '2.4.0'
 }
-apply from: file('../../gradle/halo-kff.gradle')
+apply from: file('../../gradle/halo-fml.gradle')
 kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)

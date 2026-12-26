@@ -34,8 +34,8 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
-| neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF 待实装 | 仅构建 |
-| forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF 待实装 | 仅构建 |
+| neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 已实装，未开放发布 |
+| forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 已实装，未开放发布 |
 
 `backend` 列只表示游戏内图形后端。根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
 
@@ -47,18 +47,31 @@ python tools/halo.py verify --all --plan
 ./gradlew -p builds/fabric-legacy -PhaloTarget=fabric-1.20.1 -PwithHaloUi runClient
 ```
 
-## Forge 与 NeoForge（只构建）
+## Forge 与 NeoForge（开发构建，未开放发布）
 
-两个目标沿用历史 2.0 分支的 Kotlin for Forge（KFF）入口，使用同一套 Architectury Loom + Yarn 构建，不读取旧分支。保留原 FML 模组 ID `blue_archive_halo`，资源和 JSON 文件仍使用 `blue-archive-halo`。旧的两个 ServiceLoader 文件不随包分发，使用 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Halo 编译依赖 Core，不把 Core 或具体后端打入 jar。
+两者使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
 
-| 目标 | 构建基线 | 编译的渲染源码 | 待实装的图形组合包 |
-| --- | --- | --- | --- |
-| `neoforge-1.21.1` | Java 21 / NeoForge 21.1.219 / KFF 5.12.0 | 1.21.1 + entity | [NeoForge KFF 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) |
-| `forge-1.20.1` | Java 17 / Forge 47.4.6 / KFF 4.12.0 | 1.20.1 + entity-120 | [Forge KFF 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) |
+**运行时不是可省略的。** Halo 需要 KotlinMCUI Core 35.1 和可见的 Kotlin 标准库、协程、序列化 Core/JSON。按所选后端安装它需要的运行环境，不要为 Halo 额外混装 KFF 和 KLF。以下为本地实装样本，不是下载清单或发布承诺。每个加载器使用同一个 Halo 生产 jar 切换组合；两个加载器之间不能混用 jar。
 
-- `src/loaders` 提供配置目录、客户端注册和菜单入口。带 `fabric/kotlin` 的源码子目录仅被 Fabric 选取。KFF 复用 `families/fabric-legacy` 里的 Yarn 代码、缓存维护、玩家注入和顶点提交；场景渲染从各自的 AFTER_ENTITIES 事件进入。Forge 的额外渲染常量访问规则只参与 Forge 合并，不改动原 Fabric 映射指纹。Forge 自带嵌套的 MixinExtras；NeoForge 由环境提供。
-- `tools/kff.py` 检查 jar 内的加载器和依赖、类引用、配置页入口、原生 Mixin 命名空间和信标访问转换规则。它不是实装测试。现有 `verify` 只启动 Fabric；指定 FML 目标时拒绝启动；按 `--all` 或 `--affected` 选择时会列出跳过项。现有 `status --modrinth` 只检查 Fabric 依赖，不把相同游戏版本的结果套用到 FML。
-- 两个目标均未开放发布。验收需分别确认启动、双入口、编辑保存、预览、HUD 恢复、缓存和直绘及光影开关。不得用 Fabric 的 Mod Menu 或 Headless 包代替对应加载器。尤其是 [Forge Headless 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) 的声明为 KLF，并非当前 Halo 的 KFF 基线，不推荐混装两种 Kotlin 加载器。[NeoForge Headless 35.1](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo) 还需核对嵌套 Kotlin 运行时与 KFF 的组合。
+| 客户端 | KotlinMCUI 35.1 图形组合包 | KotlinMCUI 35.1 Headless 组合包 |
+| --- | --- | --- |
+| Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
+| NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
+
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，世界渲染从各自的 AFTER_ENTITIES 事件进入。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+
+### 隔离客户端回归
+
+先构建对应目标。准备可信的安装器客户端目录（含 `versions/<profile>/<profile>.json` 与完整的 `libraries`）、本机 Loom 客户端和资源缓存、Linux JDK、Xvfb。以下命令中的路径为示例；使用 WSL2 时按需加 `--linux-root` 和 `--wsl-distro`。缓存完整可加 `--offline`。
+
+```text
+python tools/fml_smoke.py forge-1.20.1 full --instance <Forge客户端目录> --mod <Forge图形组合包.jar> --mod <对应运行库.jar>
+python tools/fml_smoke.py neoforge-1.21.1 headless --instance <NeoForge客户端目录> --mod <NeoForge-Headless组合包.jar>
+```
+
+- 只读取已安装的客户端版本与库；不导入账号、存档、选项或 mods。用 `--mod` 逐个指定本次后端和运行库。临时测试模组不引入 Kotlin，也不随 Halo 分发。
+- 仅在 Linux 私有显示和空音频设备运行。测试进入新世界、玩家环及信标环像素、Core 注册表中唯一的 GuiEntry、原生配置扩展是否可用、图形页打开和关闭、HUD、保存时机和配置回读。检查结果、实际 mod 哈希及截图见 `build/production-test/fml/<批次>/run.log`、`isolated.json`、`screenshots/`。
+- 这不是完整发布验收：尚需从 KotlinMCUI 列表实际打开、手动编辑与预览、直绘和光影开关测试。原来的 `halo.py verify` 及 `status --modrinth` 仍只核验 Fabric，不能把相同游戏版本的结果套用到其他加载器。
 
 ## 改动放在哪里
 

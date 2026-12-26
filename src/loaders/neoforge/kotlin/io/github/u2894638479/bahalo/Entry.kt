@@ -3,7 +3,6 @@ package io.github.u2894638479.bahalo
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
 import net.minecraft.block.entity.BlockEntityType
-import net.minecraft.util.Identifier
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent
@@ -16,25 +15,20 @@ import net.neoforged.api.distmarker.Dist
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory
 import net.neoforged.neoforge.common.NeoForge.EVENT_BUS
-import org.slf4j.LoggerFactory
-import thedarkcolour.kotlinforforge.neoforge.forge.MOD_BUS
+import net.neoforged.bus.api.IEventBus
 
 internal val haloConfigDir get() = FMLPaths.CONFIGDIR.get()
 
 @Mod("blue_archive_halo")
-object Entry {
-    const val id = "blue-archive-halo"
-    val logger = LoggerFactory.getLogger(id)
-    val texture = requireNotNull(Identifier.of(id, "textures/pure_white.png"))
-
+class HaloMod(modBus: IEventBus) {
     init {
-        if (FMLEnvironment.dist == Dist.CLIENT) Client.register()
+        if (FMLEnvironment.dist == Dist.CLIENT) Client.register(modBus)
     }
 }
 
 private object Client {
-    fun register() {
-        MOD_BUS.addListener { event: EntityRenderersEvent.RegisterRenderers ->
+    fun register(modBus: IEventBus) {
+        modBus.addListener { event: EntityRenderersEvent.RegisterRenderers ->
             event.registerBlockEntityRenderer(BlockEntityType.BEACON, ::BeaconHaloRenderer)
         }
         EVENT_BUS.addListener { event: EntityJoinLevelEvent -> encounter(event.entity) }

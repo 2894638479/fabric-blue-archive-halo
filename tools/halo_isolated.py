@@ -1,4 +1,4 @@
-"""Start a real Fabric client inside a private Linux display, locally or via WSL2.
+"""Start a real Minecraft client inside a private Linux display, locally or via WSL2.
 
 The host prepares a case exactly as for the native launcher. The guest copies it
 into a temporary directory on Linux and returns only evidence and saved config.
@@ -178,7 +178,7 @@ def guest(folder):
         raise ValueError("Expected an absolute Linux tools prefix")
     with tempfile.TemporaryDirectory(prefix="halo-", dir="/tmp") as tmp:
         work = Path(tmp)
-        for name in ("mods", "config", "saves", "testresources", "shaderpacks"):
+        for name in ("mods", "config", "saves", "testresources", "shaderpacks", "fml-libraries"):
             if (folder / name).is_dir():
                 shutil.copytree(folder / name, work / name)
         shutil.copyfile(folder / "options.txt", work / "options.txt")

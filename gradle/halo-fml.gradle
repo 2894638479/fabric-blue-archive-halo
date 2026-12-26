@@ -26,7 +26,6 @@ tasks.withType(JavaCompile).configureEach { options.release.set(level) }
 
 repositories {
     mavenCentral()
-    maven { url = 'https://thedarkcolour.github.io/KotlinForForge/' }
     maven { url = 'https://maven.neoforged.net/releases/' }
     maven { url = 'https://repo.spongepowered.org/maven' }
     exclusiveContent {
@@ -38,7 +37,7 @@ repositories {
 def legacy = new File(src, 'families/fabric-legacy')
 def hooks = new JsonSlurper().parse(new File(legacy, 'hooks.json'))[spec.renderHook]
 def adapter = new File(src, "adapters/${spec.adapter}")
-def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/kff'),
+def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/fml'),
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
 sourceSets.main {
@@ -78,11 +77,9 @@ dependencies {
             it.mappings("net.fabricmc:yarn:${spec.yarn}:v2")
             it.mappings('dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6')
         }
-        implementation "thedarkcolour:kotlinforforge-neoforge:${spec.kotlinForForge}"
     } else {
         forge "net.minecraftforge:forge:${spec.minecraft}-${spec.loaderVersion}"
         mappings "net.fabricmc:yarn:${spec.yarn}:v2"
-        implementation "thedarkcolour:kotlinforforge:${spec.kotlinForForge}"
         compileOnly 'org.spongepowered:mixin:0.8.5'
         // Keep the non-mutating ModifyExpressionValue hook without requiring a
         // separate user install. NeoForge already supplies MixinExtras.
@@ -94,7 +91,7 @@ dependencies {
 }
 
 def metadata = [version: common.mod_version, minecraft: spec.minecraft, loaderVersion: spec.loaderVersion,
-                kotlinForForge: spec.kotlinForForge, core: common.kotlinmcui_version]
+                fmlMajor: spec.fmlMajor, core: common.kotlinmcui_version]
 processResources {
     inputs.properties(metadata)
     from(rules)

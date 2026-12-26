@@ -18,9 +18,9 @@ def descriptor(data, target, props):
     loader = target["loader"]
     neo = loader == "neoforge"
     mods = data["mods"]
-    if (data["modLoader"] != "kotlinforforge" or data["loaderVersion"] != f"[{target['kotlinForForge']},)"
+    if (data["modLoader"] != "javafml" or data["loaderVersion"] != f"[{target['fmlMajor']},)"
             or len(mods) != 1 or mods[0]["modId"] != MOD_ID or mods[0]["version"] != props["mod_version"]):
-        raise ValueError("wrong FML mod identity or Kotlin loader")
+        raise ValueError("wrong FML mod identity or JavaFML loader")
     expected = {loader: f"[{target['loaderVersion']},)", "minecraft": f"[{target['minecraft']}]",
                 "kotlinmcui": f"[{props['kotlinmcui_version']}]"}
     deps = data["dependencies"][MOD_ID]
@@ -30,6 +30,19 @@ def descriptor(data, target, props):
         raise ValueError("wrong FML dependency set or version range")
     if neo and data.get("mixins") != [{"config": MIXINS}]:
         raise ValueError("missing NeoForge mixin registration")
+
+
+def check_classes(jar, neo):
+    illegal = (b"thedarkcolour/kotlinforforge/", b"dev/nyon/klf/", b"net/fabricmc/",
+               b"com/terraformersmc/", b"net/minecraftforge/" if neo else b"net/neoforged/")
+    for name in jar.namelist():
+        if not name.endswith(".class"):
+            continue
+        if not name.startswith(halo.PACKAGE + "/"):
+            raise ValueError(f"unexpected bundled class in FML jar: {name}")
+        body = jar.read(name)
+        if any(lib in body for lib in illegal):
+            raise ValueError(f"foreign loader reference in {name}")
 
 
 def inspect_binary(path, version, target, props):
@@ -43,8 +56,8 @@ def inspect_binary(path, version, target, props):
         required = {descriptor_name, AT, MIXINS, halo.UI_MARKER,
                     "assets/blue-archive-halo/lang/zh_cn.json", "assets/blue-archive-halo/icon.png",
                     "assets/blue-archive-halo/textures/pure_white.png",
-                    *(f"{pkg}/{cls}.class" for cls in ("Entry", "Client", "GuiEntry", "config/RingShare",
-                                                        "render/BeaconHaloRenderer", "KffClientKt"))}
+                    *(f"{pkg}/{cls}.class" for cls in ("Entry", "HaloMod", "Client", "GuiEntry", "config/RingShare",
+                                                        "render/BeaconHaloRenderer", "FmlClientKt"))}
         forbidden = {FORGE_TOML if neo else NEO_TOML, "fabric.mod.json", "bahalo.accesswidener",
                      halo.LEGACY_MARKER, f"{pkg}/ModMenuEntry.class"}
         if (not required <= files or forbidden & files or len(files) != len(jar.namelist()) or jar.testzip()
@@ -53,13 +66,12 @@ def inspect_binary(path, version, target, props):
         descriptor(tomllib.loads(jar.read(descriptor_name).decode()), target, props)
         if jar.read(halo.UI_MARKER).decode().split() != [pkg.replace("/", ".") + ".GuiEntry", "client"]:
             raise ValueError("wrong KotlinMCUI GUI entry")
-        illegal = (b"net/fabricmc/", b"com/terraformersmc/", b"net/minecraftforge/" if neo else b"net/neoforged/")
-        for name in files:
-            if name.endswith(".class") and name.startswith(pkg + "/"):
-                body = jar.read(name)
-                if any(lib in body for lib in illegal):
-                    raise ValueError(f"foreign loader reference in {name}")
-        entry = jar.read(f"{pkg}/Entry.class")
+        check_classes(jar, neo)
+        entry = jar.read(f"{pkg}/HaloMod.class")
+        ctor = (b"(Lnet/neoforged/bus/api/IEventBus;)V" if neo else
+                b"(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V")
+        if ctor not in entry:
+            raise ValueError("missing native JavaFML constructor")
         annotation = b"net/neoforged/fml/common/Mod;" if neo else b"net/minecraftforge/fml/common/Mod;"
         if annotation not in entry or MOD_ID.encode() not in entry:
             raise ValueError("wrong FML entry annotation")
@@ -71,11 +83,14 @@ def inspect_binary(path, version, target, props):
             raise ValueError("incomplete FML mixin set")
         if not neo and f"MixinConfigs: {MIXINS}" not in jar.read("META-INF/MANIFEST.MF").decode():
             raise ValueError("missing Forge mixin registration")
+        bundled = {name for name in files if name.endswith(".jar")}
+        if neo and bundled:
+            raise ValueError("unexpected nested jars in NeoForge build")
         if not neo:
             metadata = json.loads(jar.read("META-INF/jarjar/metadata.json"), object_pairs_hook=halo.unique)
             extras = [dep for dep in metadata["jars"] if dep["identifier"] ==
                       {"group": "io.github.llamalad7", "artifact": "mixinextras-forge"}]
-            if len(extras) != 1 or extras[0]["path"] not in files:
+            if len(extras) != 1 or len(metadata["jars"]) != 1 or bundled != {extras[0]["path"]}:
                 raise ValueError("Forge needs its bundled MixinExtras")
             with zipfile.ZipFile(io.BytesIO(jar.read(extras[0]["path"]))) as nested:
                 inner = json.loads(nested.read("META-INF/jarjar/metadata.json"))["jars"]

@@ -7,6 +7,14 @@ import net.minecraft.client.MinecraftClient
 import net.minecraft.client.network.AbstractClientPlayerEntity
 import net.minecraft.client.render.Camera
 import net.minecraft.client.util.math.MatrixStack
+import net.minecraft.util.Identifier
+import org.slf4j.LoggerFactory
+
+object Entry {
+    const val id = "blue-archive-halo"
+    val logger = LoggerFactory.getLogger(id)
+    val texture = requireNotNull(Identifier.of(id, "textures/pure_white.png"))
+}
 
 internal fun encounter(entity: Any) {
     if (entity is AbstractClientPlayerEntity) Config.instance.roster.encounter(entity.name.string)

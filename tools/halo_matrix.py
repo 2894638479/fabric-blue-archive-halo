@@ -41,7 +41,7 @@ def plan(args, targets):
     if args.candidate and args.affected is not None:
         raise ValueError("never narrow candidate checks with --affected")
     names = halo.selected_names(args, targets, default="fabric-26.2")
-    native = [n for n in names if targets[n]["family"] in halo.KFF]
+    native = [n for n in names if targets[n]["family"] in halo.FML]
     if native:
         # Do not stage FML jars (or a Fabric backend) in a Fabric installation.
         message = "Fabric client probe cannot test " + ", ".join(native)
@@ -195,8 +195,8 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                 sha = prod.digest(binary)
             if target["family"] == "fabric-modern":
                 modern(args, name, target, cases, binary, sha, folder)
-            elif target["family"] in halo.KFF:
-                raise ValueError("KFF requires a native client probe")
+            elif target["family"] in halo.FML:
+                raise ValueError("FML requires a native client probe")
             else:
                 mc = target["minecraft"]
                 options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name), headless=args.headless,

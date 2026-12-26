@@ -12,9 +12,9 @@ import zipfile
 import widener
 
 ROOT = Path(__file__).resolve().parents[1]
-KFF = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
+FML = {"neoforge-yarn": "neoforge", "forge-yarn": "forge"}
 BUILDS = {"fabric-modern": ".", "fabric-legacy": "builds/fabric-legacy",
-          **{family: "builds/" + loader for family, loader in KFF.items()}}
+          **{family: "builds/" + loader for family, loader in FML.items()}}
 PACKAGE = "io/github/u2894638479/bahalo"
 UI_MARKER = "META-INF/kotlinmcui/entries"
 LEGACY_MARKER = "META-INF/services/io.github.u2894638479.kotlinmcui.entry.DslEntryGui"
@@ -35,8 +35,8 @@ def unique(pairs):
 
 
 def check_sources(src, target):
-    kff = target["family"] in KFF
-    family = src / "families" / ("fabric-legacy" if kff else target["family"]) / "client"
+    fml = target["family"] in FML
+    family = src / "families" / ("fabric-legacy" if fml else target["family"]) / "client"
     loader = src / "loaders" / target["loader"]
     adapter = src / "adapters" / target["adapter"]
     roots = [src / "core", src / "common", family, adapter / "client"]
@@ -45,14 +45,14 @@ def check_sources(src, target):
                 src / "common" / "kotlin" / PACKAGE / "config/Config.kt",
                 adapter / "main/resources/bahalo.accesswidener"]
     roots.append(loader)
-    if kff:
-        roots.append(src / "loaders/kff")
+    if fml:
+        roots.append(src / "loaders/fml")
         descriptor = "neoforge.mods.toml" if target["loader"] == "neoforge" else "mods.toml"
         required.extend([loader / "resources/META-INF" / descriptor,
-                         src / "loaders/kff/kotlin" / PACKAGE / "KffClient.kt"])
+                         src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt"])
     else:
         required.extend([loader / "kotlin" / PACKAGE / name for name in ("ModMenuEntry.kt", "ConfigDirectory.kt")])
-    if kff or target["family"] == "fabric-legacy":
+    if fml or target["family"] == "fabric-legacy":
         profiles = json.loads((family.parent / "hooks.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
         profile = target.get("renderHook")
         if not isinstance(profile, str) or not re.fullmatch("[a-z0-9-]+", profile) or profile not in profiles:
@@ -74,9 +74,9 @@ def check_sources(src, target):
                 raise ValueError(f"expected one render output in {profile}")
             if "queued" in parts:
                 required.append(family.parent / "hooks/queued/java" / PACKAGE / "mixin/QueuedWorldMixin.java")
-            elif not kff:
+            elif not fml:
                 required.append(family.parent / "hooks/buffered/fabric/kotlin" / PACKAGE / "BufferedWorld.kt")
-        if not kff:
+        if not fml:
             roots += [root / "fabric" for root in roots if (root / "fabric").is_dir()]
         legacy_sources = [
             f"kotlin/{PACKAGE}/Entry.kt", f"kotlin/{PACKAGE}/RenderHooks.kt",
@@ -118,8 +118,9 @@ def check_sources(src, target):
             body = path.read_text(encoding="utf-8")
             if root == src / "core" and re.search(r"(?m)^\s*import (net\.|com\.mojang\.)", body):
                 raise ValueError(f"game dependency in core: {path}")
-            if kff and re.search(r"(?m)^\s*import (net\.fabricmc|com\.terraformersmc)\.", body):
-                raise ValueError(f"Fabric dependency in KFF target: {path}")
+            if fml and re.search(r"(?m)^\s*import (net\.fabricmc|com\.terraformersmc|"
+                                 r"thedarkcolour\.kotlinforforge|dev\.nyon\.klf)\.", body):
+                raise ValueError(f"foreign loader dependency in FML target: {path}")
             if root != gui and path != loader / "kotlin" / PACKAGE / "ModMenuEntry.kt" and re.search(r"(?m)^\s*import .*\.(kotlinmcui|modmenu)\.", body):
                 raise ValueError(f"GUI dependency outside GUI: {path}")
 
@@ -162,7 +163,7 @@ def check(root):
         if not isinstance(target, dict):
             raise ValueError(f"invalid target: {name}")
         family = target.get("family")
-        loader = KFF.get(family, "fabric")
+        loader = FML.get(family, "fabric")
         if (not re.fullmatch(loader + r"-[0-9]+(?:\.[0-9]+)+", name) or target.get("loader") != loader
                 or name != f"{loader}-{target.get('minecraft')}" or family not in BUILDS):
             raise ValueError(f"inconsistent target: {name}")
@@ -177,13 +178,14 @@ def check(root):
         if {"uiAdapter", "uiCore", "uiLoader", "uiFabricKotlin"}.intersection(target):
             raise ValueError(f"{name}: per-target UI overrides are obsolete")
         required = ["fabricApi", "modMenu"]
-        if family in KFF:
-            required = ["loaderVersion", "kotlinForForge"]
+        if family in FML:
+            required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
                     or target.get("renderHook") not in {"entity-120", "entity"}
-                    or any(key in target for key in ("fabricApi", "modMenu", "backend"))):
-                raise ValueError(f"{name}: invalid KFF adapter or loader dependencies")
+                    or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
+                    or {"fabricApi", "modMenu", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)):
+                raise ValueError(f"{name}: invalid FML adapter or loader dependencies")
         if "backend" in target:
             required.append("backend")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
@@ -210,9 +212,9 @@ def check_jar(root, name, target):
 def inspect_binary(root, path, version, target):
     """Build, candidate assembly and candidate revalidation must agree on the binary."""
     props = properties(root / "gradle.properties")
-    if target.get("family") in KFF:
-        import kff
-        return kff.inspect_binary(path, version, target, props)
+    if target.get("family") in FML:
+        import fml
+        return fml.inspect_binary(path, version, target, props)
     with zipfile.ZipFile(path) as jar:
         files = set(jar.namelist())
         meta = json.loads(jar.read("fabric.mod.json"), object_pairs_hook=unique)
@@ -274,7 +276,7 @@ def affected(targets, changed, root=ROOT):
             owners = [n for n, t in targets.items() if t["family"] != "fabric-modern"]
         elif parts[:2] == ["src", "loaders"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["loader"] == parts[2]
-                      or (parts[2] == "kff" and t["family"] in KFF)]
+                      or (parts[2] == "fml" and t["family"] in FML)]
         elif parts[:2] == ["src", "families"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["family"] == parts[2]]
         elif path.startswith("builds/fabric-legacy/"):

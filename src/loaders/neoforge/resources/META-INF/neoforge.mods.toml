@@ -1,5 +1,5 @@
-modLoader="kotlinforforge"
-loaderVersion="[${kotlinForForge},)"
+modLoader="javafml"
+loaderVersion="[${fmlMajor},)"
 license="MIT"
 issueTrackerURL="https://github.com/2894638479/fabric-blue-archive-halo/issues"
 
