@@ -1,6 +1,6 @@
 # Blue Archive Halo
 
-这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。NeoForge 1.21.4 目前只做编译和产物检查，尚无匹配的公开 KotlinMCUI 后端，不能直接安装 1.21.1 的组合包。
+这是客户端模组，服务器无需安装。统一维护分支覆盖多个 Fabric 版本，并已接入 Forge 1.20.1 和 NeoForge 1.21.1 的原生构建。NeoForge 1.21.4、1.21.5、1.21.8 目前只做编译和产物检查，尚无匹配的公开 KotlinMCUI 后端，不能直接安装 1.21.1 的组合包。
 
 **下载**：[GitHub Releases](https://github.com/2894638479/fabric-blue-archive-halo/releases) · [Modrinth](https://modrinth.com/mod/blue-archive-halo/versions) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/blue-archive-halo/files/all?page=1&pageSize=20&showAlphaFiles=show)
 
@@ -96,14 +96,15 @@
 | `src/core/kotlin` | 和加载器无关的几何、颜色、旋转、单环配置模型；不要引入 MC、GUI 或具体平台类型 |
 | `src/common` | 所有目标共享的配置、持久化、缓存模型、语言和贴图 |
 | `src/families/<系列>/client` | 同一代 Fabric 的入口、Mixin、世界读取与渲染提交 |
-| `src/families/fabric-legacy/hooks/<入口>` | 旧版 Fabric 的玩家渲染、管线、雾效与方块实体入口，组合见 [hooks.json](src/families/fabric-legacy/hooks.json) |
-| `src/gui` | 共享配置页、编辑器、Mod Menu 入口与 KotlinMCUI 入口声明 |
+| `src/families/fabric-legacy/hooks/<入口>` | 旧版 Fabric、Forge 和 NeoForge 共享的玩家渲染、管线、雾效与方块实体入口，组合见 [hooks.json](src/families/fabric-legacy/hooks.json) |
+| `src/loaders` | 加载器专属入口、配置目录、NeoForge 渲染阶段和 Fabric Mod Menu 集成 |
+| `src/gui` | 共享配置页、编辑器与 KotlinMCUI 入口声明 |
 | `src/main/resources` | 共用模组元数据 |
 | `src/adapters/<接口版本>` | 有版本差异的 Mixin、访问声明、渲染管线和 HUD 接口；26.1.1、26.1.2 复用 26.1 |
 | `src/renderCheck` | 无窗口的几何回归检查，随构建执行 |
 | `src/shareCheck` | `checkHaloSharing`：无游戏窗口的分享码回归检查，随构建执行 |
 | `src/clientTest` | 独立的游戏测试模组和固定配置，只由 `checkHaloClient` 使用 |
-| `builds/` | 旧版 Fabric 编译工程和独立的候选包发布工程 |
+| `builds/` | 旧版 Fabric、Forge、NeoForge 编译工程和独立的候选包发布工程 |
 | `gradle/` | 目标表、Wrapper、实机检查任务和按需启用的发布逻辑 |
 | `releases/`、`tools/` | 每版的发布清单和候选包校验工具 |
 
@@ -112,7 +113,7 @@
 ## 其他加载器
 [已废弃的forge仓库](https://github.com/2894638479/forge-blue-archive-halo)
 
-未列入已发布表的 Fabric 目标仍在验证。NeoForge 1.21.1 和 Forge 1.20.1 已完成[首轮客户端测试](docs/versions.md)，尚未发布。两个开发构建均使用原生 JavaFML，Halo 本身不指定 KFF 或 KLF；运行库按所选 KotlinMCUI 后端的要求安装，不要混用 Fabric 的依赖包。
+Forge 和 NeoForge 从 alpha.20 起在本仓库发布，[版本表](docs/versions.md)区分已验证的组合与仅构建目标。两者均使用原生 JavaFML，Halo 本身不指定 KFF 或 KLF；运行库按所选 KotlinMCUI 后端的要求安装，不要混用 Fabric 的依赖包。
 
 ## 光影适配
 如果看不到环，先尝试在特殊设置中增加 `Extra Far Plane`、关闭光影的边界雾（Border Fog），或提高光环的不透明度。不同光影对信标透明度和雾效的处理不同。

@@ -5,7 +5,6 @@ import io.github.u2894638479.bahalo.render.BeaconHaloRenderer
 import net.minecraft.block.entity.BlockEntityType
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
 import net.neoforged.fml.ModList
 import net.neoforged.fml.common.Mod
@@ -16,6 +15,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory
 import net.neoforged.neoforge.common.NeoForge.EVENT_BUS
 import net.neoforged.bus.api.IEventBus
+
+internal fun irisInstalled() = ModList.get().isLoaded("iris")
 
 internal val haloConfigDir get() = FMLPaths.CONFIGDIR.get()
 
@@ -33,11 +34,7 @@ private object Client {
         }
         EVENT_BUS.addListener { event: EntityJoinLevelEvent -> encounter(event.entity) }
         EVENT_BUS.addListener { _: ClientPlayerNetworkEvent.LoggingOut -> Config.instance.roster.disconnect() }
-        EVENT_BUS.addListener { event: RenderLevelStageEvent ->
-            if (event.stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-                renderCachedBeacons(event.poseStack, event.camera, event.partialTick.getTickDelta(false))
-            }
-        }
+        registerBeaconStage()
         // KotlinMCUI may install its host after mod construction. Headless has no screen.
         var registered = false
         EVENT_BUS.addListener { event: ClientTickEvent.Post ->

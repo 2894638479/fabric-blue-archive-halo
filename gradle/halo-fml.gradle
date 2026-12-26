@@ -40,6 +40,11 @@ def adapter = new File(src, "adapters/${spec.adapter}")
 def roots = [new File(legacy, 'client'), new File(adapter, 'client'), new File(src, 'loaders/fml'),
              new File(src, "loaders/${loader}")] + hooks.collect { new File(legacy, "hooks/${it}") }
 
+if (neo) {
+    if (!(spec.levelStage in ['enum', 'typed'])) throw new GradleException("Unknown render stage for ${key}")
+    roots.add(new File(src, "loaders/neoforge/stages/${spec.levelStage}"))
+}
+
 sourceSets.main {
     java.setSrcDirs(roots.collect { new File(it, 'java') })
     kotlin.setSrcDirs((roots + ['core', 'common', 'gui'].collect { new File(src, it) }).collect { new File(it, 'kotlin') })

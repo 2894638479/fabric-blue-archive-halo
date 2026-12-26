@@ -48,6 +48,12 @@ def check_sources(src, target):
     roots.append(loader)
     if fml:
         roots.append(src / "loaders/fml")
+        if target["loader"] == "neoforge":
+            if target.get("levelStage") not in ("enum", "typed"):
+                raise ValueError("missing or unknown NeoForge levelStage")
+            stage = loader / "stages" / target["levelStage"]
+            roots.append(stage)
+            required.append(stage / "kotlin" / PACKAGE / "BeaconStage.kt")
         descriptor = "neoforge.mods.toml" if target["loader"] == "neoforge" else "mods.toml"
         required.extend([loader / "resources/META-INF" / descriptor,
                          src / "loaders/fml/kotlin" / PACKAGE / "FmlClient.kt"])
@@ -88,6 +94,8 @@ def check_sources(src, target):
         ]
         if "pipeline" in parts:
             legacy_sources.append(f"kotlin/{PACKAGE}/LayerFactory.kt")
+            if not fml:
+                legacy_sources.append(f"kotlin/{PACKAGE}/IrisPresence.kt")
         for rel in legacy_sources:
             if not any((root / rel).is_file() for root in roots):
                 raise ValueError(f"missing {rel} in {profile}")
@@ -109,8 +117,8 @@ def check_sources(src, target):
             if not path.is_file() or path.suffix not in (".kt", ".java", ".json", ".png"):
                 continue
             relative = path.relative_to(root).as_posix()
-            if relative.startswith("fabric/"):
-                continue  # loader-specific roots are added separately for Fabric only
+            if relative.startswith("fabric/") or (root == loader and relative.startswith("stages/")):
+                continue  # only selected loader-specific roots are compiled
             if relative in owners:
                 raise ValueError(f"duplicate source: {owners[relative]} and {path}")
             owners[relative] = path
@@ -186,7 +194,7 @@ def check(root):
             required = ["loaderVersion", "fmlMajor"]
             base = targets.get("fabric-" + target["minecraft"], {})
             if (any(target.get(field) != base.get(field) for field in ("renderHook", "adapter", "yarn"))
-                    or target.get("renderHook") not in ({"entity", "state"} if loader == "neoforge" else {"entity-120"})
+                    or target.get("renderHook") not in ({"entity", "state", "pipeline", "pipeline-fog"} if loader == "neoforge" else {"entity-120"})
                     or not re.fullmatch(r"[1-9][0-9]*", str(target.get("fmlMajor", "")))
                     or {"fabricApi", "modMenu", "backend", "kotlinForForge", "kff", "klf"}.intersection(target)):
                 raise ValueError(f"{name}: invalid FML adapter or loader dependencies")
@@ -275,9 +283,12 @@ def affected(targets, changed, root=ROOT):
         if parts[:2] == ["src", "adapters"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["adapter"] == parts[2]]
         elif parts[:4] == ["src", "families", "fabric-legacy", "hooks"] and len(parts) > 4:
-            owners = [n for n, t in targets.items() if parts[4] in hooks.get(t.get("renderHook"), [])]
+            owners = [n for n, t in targets.items() if parts[4] in hooks.get(t.get("renderHook"), [])
+                      and (parts[5:6] != ["fabric"] or t["loader"] == "fabric")]
         elif parts[:3] == ["src", "families", "fabric-legacy"]:
             owners = [n for n, t in targets.items() if t["family"] != "fabric-modern"]
+        elif parts[:4] == ["src", "loaders", "neoforge", "stages"] and len(parts) > 4:
+            owners = [n for n, t in targets.items() if t.get("levelStage") == parts[4]]
         elif parts[:2] == ["src", "loaders"] and len(parts) > 2:
             owners = [n for n, t in targets.items() if t["loader"] == parts[2]
                       or (parts[2] == "fml" and t["family"] in FML)]

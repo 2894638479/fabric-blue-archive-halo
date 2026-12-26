@@ -76,22 +76,52 @@ def check_render_hooks(profile, world, player):
     # split block-entity rendering and have two render overloads; only hook the typed one.
     if profile == "entity-120":
         render, getter, method = "m_109599_", "m_112773_", "m_7392_"
-    elif profile in {"entity", "state"}:
-        render = "renderBlockEntities" if profile == "state" else "renderLevel"
+    elif profile in {"entity", "state", "pipeline", "pipeline-fog"}:
+        render = "renderLevel" if profile == "entity" else "renderBlockEntities"
         getter, method = "getRenderableBlockEntities", "render"
     else:
         raise ValueError("unknown FML render profile")
     chunk = "ChunkRenderDispatcher$CompiledChunk" if profile == "entity-120" else "SectionRenderDispatcher$CompiledSection"
+    if profile == "pipeline-fog":
+        chunk = "SectionMesh"
     target = f"Lnet/minecraft/client/renderer/chunk/{chunk};{getter}()Ljava/util/List;"
     if render.encode() not in world or target.encode() not in world:
         raise ValueError("wrong FML world mixin namespace")
-    state = profile == "state"
+    state = profile not in {"entity", "entity-120"}
     owner = "LivingEntityRenderer" if state else "player/PlayerRenderer"
     param = "renderer/entity/state/LivingEntityRenderState;" if state else "player/AbstractClientPlayer;FF"
     signature = (f"{method}(Lnet/minecraft/client/{param}Lcom/mojang/blaze3d/vertex/PoseStack;"
                  "Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
     if f"Lnet/minecraft/client/renderer/entity/{owner};".encode() not in player or signature.encode() not in player:
         raise ValueError("wrong FML player mixin overload")
+
+
+def check_neo_stage(stage, listener):
+    event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
+    if stage == "enum":
+        markers = (event + b"$Stage;", b"AFTER_ENTITIES")
+    elif stage == "typed":
+        markers = (b"(L" + event + b"$AfterEntities;)V",)
+    else:
+        raise ValueError("unknown NeoForge level stage")
+    if b"renderCachedBeacons" not in listener or not all(m in listener for m in markers):
+        raise ValueError("wrong NeoForge beacon stage")
+
+
+def check_pipeline(profile, fog, rules):
+    owner = "public net.minecraft.client.renderer.RenderPipelines "
+    pipeline = "Lcom/mojang/blaze3d/pipeline/RenderPipeline;"
+    if (owner + "DEBUG_FILLED_SNIPPET" not in rules
+            or f"{owner}register({pipeline}){pipeline}" not in rules):
+        raise ValueError("missing render pipeline access transformer")
+    if profile == "pipeline-fog":
+        renderer = b"Lnet/minecraft/client/renderer/fog/FogRenderer;"
+        method = (b"setupFog(Lnet/minecraft/client/Camera;IZLnet/minecraft/client/DeltaTracker;"
+                  b"FLnet/minecraft/client/multiplayer/ClientLevel;)Lorg/joml/Vector4f;")
+    else:
+        renderer, method = b"Lnet/minecraft/client/renderer/FogRenderer;", b"setupFog"
+    if renderer not in fog or method not in fog:
+        raise ValueError("wrong FML fog mixin target")
 
 
 def inspect_binary(path, version, target, props):
@@ -154,10 +184,22 @@ def inspect_binary(path, version, target, props):
         # that the strings embedded in its annotations were remapped.
         check_render_hooks(target["renderHook"], jar.read(f"{pkg}/mixin/WorldRendererMixin.class"),
                            jar.read(f"{pkg}/mixin/PlayerEntityRendererMixin.class"))
+        if neo:
+            listener = jar.read(f"{pkg}/Client.class")
+            stage = f"{pkg}/BeaconStageKt.class"
+            # alpha.20 registered the enum listener directly in Client.
+            if stage in files or b"registerBeaconStage" in listener:
+                if stage not in files or b"registerBeaconStage" not in listener:
+                    raise ValueError("incomplete NeoForge beacon stage registration")
+                listener = jar.read(stage)
+            check_neo_stage(target.get("levelStage", "enum"), listener)
         rules = jar.read(AT).decode().splitlines()
         owner = "public net.minecraft.client.renderer.blockentity.BeaconRenderer "
         beam = "renderBeaconBeam" if neo else "m_112176_"
         args = "FJIII" if neo else "FJII[F"
+        if target["renderHook"] in {"pipeline", "pipeline-fog"}:
+            check_pipeline(target["renderHook"], jar.read(f"{pkg}/mixin/BackgroundRendererMixin.class"), rules)
+            args = "FFJIII"
         if (f"{owner}{beam}(Lcom/mojang/blaze3d/vertex/PoseStack;"
                 f"Lnet/minecraft/client/renderer/MultiBufferSource;{args})V") not in rules:
             raise ValueError("wrong beacon access transformer")

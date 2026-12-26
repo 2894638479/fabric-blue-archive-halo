@@ -212,10 +212,19 @@ class MatrixTests(unittest.TestCase):
         affected = matrix.halo.affected
         self.assertEqual(affected(targets, ["src/adapters/26.1/client/foo.kt"]),
                          ["fabric-26.1.2", "fabric-26.1.1", "fabric-26.1"])
+        self.assertEqual(affected(targets, ["src/loaders/neoforge/stages/typed/kotlin/X.kt"]),
+                         ["neoforge-1.21.8"])
+        self.assertEqual(set(affected(targets, ["src/loaders/neoforge/stages/enum/kotlin/X.kt"])),
+                         {"neoforge-1.21.1", "neoforge-1.21.4", "neoforge-1.21.5"})
+        pipeline = "src/families/fabric-legacy/hooks/pipeline/"
+        shared = set(affected(targets, [pipeline + "kotlin/X.kt"]))
+        fabric = set(affected(targets, [pipeline + "fabric/kotlin/X.kt"]))
+        self.assertIn("fabric-1.21.5", fabric)
+        self.assertEqual(shared - fabric, {"neoforge-1.21.5", "neoforge-1.21.8"})
         self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/queued/java/X.java"])),
                          {"fabric-1.21.9", "fabric-1.21.10", "fabric-1.21.11"})
         self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/fog-1217/java/X.java"])),
-                         {f"fabric-1.21.{i}" for i in range(6, 11)})
+                         {f"fabric-1.21.{i}" for i in range(6, 11)} | {"neoforge-1.21.8"})
         self.assertEqual(affected(targets, ["docs/release.md", "readme.md"]), [])
         for path in ["src/common/a.kt", "gradle/targets.json", "src/adapters/deleted/kotlin/x.kt"]:
             self.assertEqual(affected(targets, [path]), list(targets))

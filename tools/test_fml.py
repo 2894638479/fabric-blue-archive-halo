@@ -33,7 +33,8 @@ class FmlTests(unittest.TestCase):
             data = tomllib.loads(text)
             with self.subTest(target=name):
                 fml.descriptor(data, t, self.props)
-                self.assertEqual({"state": "6", "entity": "4", "entity-120": "47"}[t["renderHook"]], t["fmlMajor"])
+                self.assertEqual({"entity-120": "47", "entity": "4", "state": "6",
+                                  "pipeline": "7", "pipeline-fog": "9"}[t["renderHook"]], t["fmlMajor"])
                 for value in ("kotlinforforge", "klf"):
                     with patch.dict(data, modLoader=value), self.assertRaisesRegex(ValueError, "JavaFML"):
                         fml.descriptor(data, t, self.props)
@@ -55,10 +56,51 @@ class FmlTests(unittest.TestCase):
                   b"render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;"
                   b"Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
         fml.check_render_hooks(t["renderHook"], world, player)
+        mesh = world.replace(b"SectionRenderDispatcher$CompiledSection", b"SectionMesh")
+        for profile, correct, wrong in [("pipeline", world, mesh), ("pipeline-fog", mesh, world)]:
+            fml.check_render_hooks(profile, correct, player)
+            with self.assertRaisesRegex(ValueError, "world"):
+                fml.check_render_hooks(profile, wrong, player)
         with self.assertRaisesRegex(ValueError, "world"):
             fml.check_render_hooks("state", world.replace(b"renderBlockEntities", b"renderLevel"), player)
         with self.assertRaisesRegex(ValueError, "overload"):
             fml.check_render_hooks("state", world, player.replace(b"LivingEntityRenderState", b"EntityRenderState"))
+
+    def test_neo_stage_selection_and_registration(self):
+        event = b"net/neoforged/neoforge/client/event/RenderLevelStageEvent"
+        enum = event + b"$Stage; AFTER_ENTITIES renderCachedBeacons"
+        typed = b"(L" + event + b"$AfterEntities;)V renderCachedBeacons"
+        for name, t in self.native.items():
+            if t["loader"] != "neoforge":
+                continue
+            is_typed = name == "neoforge-1.21.8"
+            with self.subTest(name=name):
+                fml.check_neo_stage(t["levelStage"], typed if is_typed else enum)
+                with self.assertRaisesRegex(ValueError, "beacon stage"):
+                    fml.check_neo_stage(t["levelStage"], enum if is_typed else typed)
+        with self.assertRaisesRegex(ValueError, "levelStage"):
+            halo.check_sources(halo.ROOT / "src", dict(self.targets["neoforge-1.21.8"], levelStage="other"))
+
+    def test_pipeline_requires_matching_fog_and_access_rules(self):
+        owner = "public net.minecraft.client.renderer.RenderPipelines "
+        pipe = "Lcom/mojang/blaze3d/pipeline/RenderPipeline;"
+        rules = [owner + "DEBUG_FILLED_SNIPPET", f"{owner}register({pipe}){pipe}"]
+        old = b"Lnet/minecraft/client/renderer/FogRenderer; setupFog"
+        new = (b"Lnet/minecraft/client/renderer/fog/FogRenderer; "
+               b"setupFog(Lnet/minecraft/client/Camera;IZLnet/minecraft/client/DeltaTracker;"
+               b"FLnet/minecraft/client/multiplayer/ClientLevel;)Lorg/joml/Vector4f;")
+        for mc, fog, wrong in [("1.21.5", old, new), ("1.21.8", new, old)]:
+            t = self.native["neoforge-" + mc]
+            self.assertFalse(t["releaseReady"])
+            self.assertFalse(halo.release_enabled(dict(t, releaseReady=True), self.props))
+            profile = t["renderHook"]
+            fml.check_pipeline(profile, fog, rules)
+            with self.assertRaisesRegex(ValueError, "fog mixin"):
+                fml.check_pipeline(profile, wrong, rules)
+            with self.assertRaisesRegex(ValueError, "access transformer"):
+                fml.check_pipeline(profile, fog, rules[:1])
+        with self.assertRaisesRegex(ValueError, "fog mixin"):
+            fml.check_pipeline("pipeline-fog", new.replace(b"IZL", b"IL"), rules)
 
     def test_no_provider_linkage_or_shaded_runtime(self):
         for neo in (True, False):
@@ -183,7 +225,7 @@ class FmlTests(unittest.TestCase):
         self.assertEqual({"forge-1.20.1"}, selected("src/loaders/forge/kotlin/Entry.kt"))
         self.assertEqual(set(self.targets) - set(self.native), selected("src/loaders/fabric/kotlin/ModMenuEntry.kt"))
         self.assertTrue(set(self.native) <= selected("src/families/fabric-legacy/client/kotlin/ClientBridge.kt"))
-        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}), ("state", {"neoforge-1.21.4"})]:
+        for hook, owners in [("entity", {"neoforge-1.21.1", "forge-1.20.1"}), ("state", {"neoforge-1.21.4", "neoforge-1.21.5", "neoforge-1.21.8"})]:
             affected = selected(f"src/families/fabric-legacy/hooks/{hook}/java/mixin.java")
             self.assertEqual(set(self.native) & affected, owners)
 

@@ -15,6 +15,7 @@ python tools/halo.py check
 python tools/halo.py build fabric-26.2
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
+python tools/halo.py build neoforge-1.21.8 neoforge-1.21.5
 python tools/halo.py build neoforge-1.21.4 neoforge-1.21.1 forge-1.20.1
 python tools/halo.py build --all --plan
 python tools/halo.py build --affected
@@ -36,6 +37,8 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.4、fabric-1.20.6 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
+| neoforge-1.21.8 | builds/neoforge / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
+| neoforge-1.21.5 | builds/neoforge / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
 | neoforge-1.21.4 | builds/neoforge / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | neoforge-1.21.1 | builds/neoforge / Yarn | 1.21.1 + entity | KFF | 可列候选（Modrinth / GitHub） |
 | forge-1.20.1 | builds/forge / Yarn | 1.20.1 + entity-120 | KFF / KLF | 可列候选（Modrinth / GitHub） |
@@ -54,9 +57,18 @@ python tools/halo.py verify --all --plan
 
 ## Forge 与 NeoForge（原生 JavaFML）
 
-NeoForge 1.21.4 使用 21.4.161 / FML 6，复用 1.21.4 的 Yarn 和 state 钩子。产物检查区分 `renderBlockEntities` 和旧版 `renderLevel`，以及 `LivingEntityRenderState` 类型重载和桥接方法。35.1 的 NeoForge Headless 包仅支持 1.21.1，不能拿它验收 1.21.4。
+NeoForge 各目标沿用同一 MC 版本的 Fabric Yarn 映射和共享渲染代码。除 `renderHook` 外，`levelStage` 从 [stages](../src/loaders/neoforge/stages) 选择一个信标缓存渲染入口：
 
-两者使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
+| MC | NeoForge / FML | levelStage | 重点检查 |
+| --- | --- | --- | --- |
+| 1.21.1 | 21.1.219 / 4 | enum | `renderLevel`、玩家实体 |
+| 1.21.4 | 21.4.161 / 6 | enum | `renderBlockEntities`、`LivingEntityRenderState` 重载 |
+| 1.21.5 | 21.5.101 / 7 | enum | `CompiledSection`、新信标参数、管线访问规则 |
+| 1.21.8 | 21.8.57 / 9 | typed | `SectionMesh`、新 `fog.FogRenderer.setupFog` 签名 |
+
+`enum` 过滤 `Stage.AFTER_ENTITIES`，`typed` 只订阅 `RenderLevelStageEvent.AfterEntities`。改动其中一套入口时，`--affected` 只选对应目标。35.1 的 NeoForge Headless 包仅支持 1.21.1，不跨版本复用。其余三组只检查源码、编译和最终 jar，不视为已通过客户端测试。
+
+Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为语言加载器。Forge 47.4.6 在构造函数接收 `FMLJavaModLoadingContext`，NeoForge 21.1.219 接收 `IEventBus`。保留原模组 ID `blue_archive_halo`、资源和配置前缀 `blue-archive-halo`。配置页走原生扩展点和 KotlinMCUI 35.1 的 `META-INF/kotlinmcui/entries`。Headless 不注册原生配置按钮。
 
 **运行时不是可省略的。** Halo 需要 KotlinMCUI Core 35.1 和可见的 Kotlin 标准库、协程、序列化 Core/JSON。按所选后端安装它需要的运行环境，不要为 Halo 额外混装 KFF 和 KLF。以下为本地实装样本，不是下载清单或发布承诺。每个加载器使用同一个 Halo 生产 jar 切换组合；两个加载器之间不能混用 jar。
 
@@ -65,7 +77,7 @@ NeoForge 1.21.4 使用 21.4.161 / FML 6，复用 1.21.4 的 Yarn 和 state 钩�
 | Forge 1.20.1 / Java 17 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/hGmU7Bbz) + KFF 4.12.0；KLF 后端 + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1 | [KLF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/8OGpAcjZ) + KLF 2.15.0 原生包，或 KLF 2.15.0 的 kff-compat 包 + Preloading Tricks 4.0.1；另测本地 KFF 版 + KFF 4.13.0 |
 | NeoForge 1.21.1 / Java 21 | [KFF 后端](https://modrinth.com/mod/kotlinmcui-backend/version/zT4mzWun) + KFF 5.12.0 | [JavaFML 后端](https://modrinth.com/mod/kotlinmcui-backend/version/ImKgGdHo)，使用组合包自带的运行库，无 KFF/KLF |
 
-`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，世界渲染从各自的 AFTER_ENTITIES 事件进入。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
+`gradle/halo-fml.gradle` 使用 Architectury Loom + Yarn，`src/loaders/fml` 提供公共回调。渲染复用 `families/fabric-legacy`，信标缓存从各加载器的实体渲染后事件进入。Forge 单独合并渲染常量访问规则并嵌套 MixinExtras；NeoForge 由环境提供。`tools/fml.py` 检查 jar 中的原生入口、声明、依赖、类引用、嵌套 jar、Mixin 命名空间和信标访问转换规则。
 
 ### 隔离客户端回归
 
