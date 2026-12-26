@@ -341,7 +341,7 @@ def kotlin_plugin_failure(output):
     """Match the configuration-time plugin resolution diagnostic, never task/test failures."""
     return (b"> Task " not in output and b"Execution failed for task" not in output
             and re.search(rb"(?m)^Plugin \[id: 'org\.jetbrains\.kotlin\.(?:jvm|plugin\.serialization)'"
-                          rb", version: '[^']+'[^\r\n]*\] was not found in any of the following sources:", output)
+                          rb", (?:version|artifact): '[^']+'[^\r\n]*\] was not found in any of the following sources:", output)
             is not None and b"could not resolve plugin artifact 'org.jetbrains.kotlin" in output)
 
 
@@ -366,6 +366,7 @@ def gradle(root, name, target, task, offline=False):
             result.check_returncode()
             return
         print("::warning::Kotlin plugin resolution failed before any tasks; retrying once in 10s", flush=True)
+        cmd = [*cmd, "--info"]
         time.sleep(10)
 
 

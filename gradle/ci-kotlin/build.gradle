@@ -1,0 +1,5 @@
+// Resolve plugins only. Never configure Loom or resolve game assets here.
+plugins {
+    id 'org.jetbrains.kotlin.jvm' apply false
+    id 'org.jetbrains.kotlin.plugin.serialization' apply false
+}

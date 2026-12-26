@@ -1,0 +1,5 @@
+pluginManagement {
+    repositories { mavenCentral() }
+}
+rootProject.name = 'halo-ci-kotlin'
+apply from: file('../halo-kotlin-plugins.gradle')

@@ -48,6 +48,7 @@ jobs:
       platforms: ${{ steps.plan.outputs.platforms }}
       stores: ${{ steps.plan.outputs.stores }}
       artifact: ${{ steps.confirm.outputs.artifact }}
+      plugins: ${{ steps.plugins.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -104,6 +105,29 @@ jobs:
             [.artifacts[] | select(.name == ("candidate-" + env.VERSION) and .expired == false)]
             | if length == 1 then .[0].id else error("Missing or ambiguous candidate") end')
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: inputs.mode != 'publish'
+        with: { java-version: '25', distribution: microsoft }
+      - name: Resolve Kotlin plugins once for this matrix
+        if: inputs.mode != 'publish'
+        id: warm
+        continue-on-error: true
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/plugin-home
+        run: |
+          set -euo pipefail
+          bash gradlew --no-daemon --console=plain --info -p gradle/ci-kotlin help
+          tar -C "$GRADLE_USER_HOME/caches" --exclude='*.lock' --exclude=gc.properties \
+            -cf "$RUNNER_TEMP/plugins.tar" modules-2
+      - uses: actions/upload-artifact@v4
+        id: plugins
+        if: steps.warm.outcome == 'success'
+        with:
+          name: kotlin_plugins
+          path: ${{ runner.temp }}/plugins.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   build:
     needs: plan
@@ -120,6 +144,17 @@ jobs:
         with: { java-version: '25', distribution: microsoft }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.plugins
+        with:
+          name: kotlin_plugins
+          path: ${{ runner.temp }}
+      - name: Use this run's read-only dependency cache
+        if: needs.plan.outputs.plugins
+        run: |
+          mkdir -p "$RUNNER_TEMP/readonly"
+          tar -xf "$RUNNER_TEMP/plugins.tar" -C "$RUNNER_TEMP/readonly"
+          echo "GRADLE_RO_DEP_CACHE=$RUNNER_TEMP/readonly" >> "$GITHUB_ENV"
       - name: Build target
         env:
           TARGET: ${{ matrix.target }}
@@ -142,7 +177,8 @@ jobs:
         with: { python-version: '3.12' }
       - run: python -m pip install -r tools/requirements-release.txt
       - uses: actions/download-artifact@v4
-        with: { path: candidate-input }
+        # Only loader-version artifacts; never assemble the plugin cache.
+        with: { path: candidate-input, pattern: '*-[0-9]*' }
       - name: Assemble and check candidate
         env:
           VERSION: ${{ inputs.version }}
