@@ -65,8 +65,9 @@ class TargetTests(unittest.TestCase):
         state.write_text("import io.github.u2894638479.kotlinmcui.dsl.root", encoding="utf-8")
         # Only entity targets are allowed to ignore the state hook.
         halo.check_sources(self.root / "src", self.targets["fabric-1.21.1"])
-        with self.assertRaisesRegex(ValueError, "GUI dependency"):
-            halo.check_sources(self.root / "src", self.targets["fabric-1.21.4"])
+        for name in ("fabric-1.21.2", "fabric-1.21.3", "fabric-1.21.4"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "GUI dependency"):
+                halo.check_sources(self.root / "src", self.targets[name])
         for name in ("fabric-1.21.1", "fabric-26.2"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "renderHook"):
                 halo.check_sources(self.root / "src", {**self.targets[name], "renderHook": "../state"})

@@ -29,7 +29,7 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.9、fabric-1.21.10 | builds/fabric-legacy / Yarn | 1.21.9 + queued | 待适配 | 仅构建 |
 | fabric-1.21.6、fabric-1.21.7、fabric-1.21.8 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline-fog | 待适配 | 仅构建 |
 | fabric-1.21.5 | builds/fabric-legacy / Yarn | 1.21.5 + pipeline | 待适配 | 仅构建 |
-| fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
+| fabric-1.21.2、fabric-1.21.3、fabric-1.21.4 | builds/fabric-legacy / Yarn | 1.21.1 + state | 待适配 | 仅构建 |
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
 
@@ -46,7 +46,7 @@ python tools/halo.py verify --all --plan
 ## 改动放在哪里
 
 - 旧版 Fabric 的 `adapter` 选择访问声明和版本专属源码。`renderHook` 对应 [hooks.json](../src/families/fabric-legacy/hooks.json) 中的一组源码目录，Gradle 和检查工具读取同一张表。每个目录只放有差异的代码，不能有同路径的类或资源。
-- `entity` / `state` / `queued` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点格式，`phase` / `pipeline` 选择旧渲染层或独立管线。1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。
+- `entity` / `state` / `queued` 负责玩家入口，`argb` 共享 1.21.x 信标颜色、缓存和顶点格式，`phase` / `pipeline` 选择旧渲染层或独立管线。1.21.2～1.21.4 的着色器键和头部朝向字段单放在 `state-1214`。
 - `world` 提供 1.21.5 及更早版本的区块列表和雾效入口。从 1.21.6 起，`world-1217` 提供区块列表；1.21.6 至 1.21.10 的雾效入口在 `fog-1217`，1.21.11 改用适配器中的新签名。
 - 1.21.x 的 `buffered` 和 `queued` 二选一。前者直接写顶点，在 `AFTER_ENTITIES` 画缓存信标；后者在 `updateRenderState` 读取信标，在 `renderBlockEntities` 末尾统一提交缓存信标，执行队列时使用回调提供的矩阵。`pipeline-buffered` 只提供旧管线入口的 Mixin 清单；队列版另外声明 `QueuedWorldMixin`。
 - 1.21.9、1.21.10、1.21.11 的玩家、信标渲染器都在 `queued` 中，共用 `pipeline` 中的管线设置、缓存和顶点格式。创建渲染层时，前两者使用 `layer-multiphase`（也供 1.21.5、1.21.6、1.21.7、1.21.8 使用），1.21.11 使用适配器中的 `RenderSetup`。
@@ -80,7 +80,7 @@ python tools/halo.py verify --all --plan
 
 | 代表版本 | 核对过相同入口的版本 | 移植时先查 |
 | --- | --- | --- |
-| 1.21.4（已接入） | — | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
+| 1.21.2（已接入） | 1.21.3、1.21.4（已接入） | `LivingEntityRenderer.render` 传入渲染状态；仍用 `VertexConsumerProvider`、`ShaderProgramKeys` 和 `getTickDelta` |
 | 1.21.5（已接入） | 1.21.6、1.21.7、1.21.8（已接入） | `RenderPipeline` 配合 `POSITION_COLOR` 与 `TRIANGLE_STRIP`，安装 Iris 时改为[原版信标四边形](render-check.md)，不修改共享管线；1.21.6、1.21.7、1.21.8 使用 `AbstractChunkRenderData` 和 `FogRenderer` |
 | 1.21.9（已接入） | 1.21.10（已接入） | 玩家渲染改传 `OrderedRenderCommandQueue` 和 `CameraRenderState`；[Fabric 移除了旧世界渲染事件](https://fabricmc.net/2025/09/23/1219.html)，改在方块实体命令分发前提交缓存信标 |
 | 1.21.11（已接入） | — | `RenderLayer.of` 改用 `RenderSetup`；`FogRenderer.applyFog` 少了布尔参数，转换后的方块视距从局部变量槽 9 改为 8 |
@@ -90,7 +90,7 @@ Forge / NeoForge 单独评估加载器入口和验证方式，不复制核心代
 
 ## 核对访问声明
 
-构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。1.20.1 和 1.21.1 的 `renderBeam` 映射后同名但 JVM 参数签名不同。1.21.1 和 1.21.4 即使共用声明，也分别锁定映射指纹。
+构建、组装候选包和发布前复核都检查 jar 内的 MC 版本与映射命名空间。26.x 的 `bahalo.accesswidener` 使用 `official`，直接与所选适配器的源文件逐行比对。旧版源文件为 `named`，生产 jar 必须为 `intermediary`。1.20.1 和 1.21.1 的 `renderBeam` 映射后同名但 JVM 参数签名不同。1.21.1～1.21.4 即使共用声明，也分别锁定映射指纹。
 
 新增旧版目标、变更 `yarn` 或修改访问声明时：
 
