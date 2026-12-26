@@ -12,6 +12,9 @@ python tools/halo.py check
 python tools/halo.py build fabric-26.2
 python tools/halo.py build fabric-1.21.5
 python tools/halo.py build fabric-1.20.1
+python tools/halo.py build --all --plan
+python tools/halo.py build --affected
+python tools/halo.py verify --affected HEAD~1 --plan
 python tools/halo.py verify --all --plan
 ```
 

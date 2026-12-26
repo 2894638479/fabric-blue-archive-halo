@@ -1,4 +1,4 @@
-"""Isolated Fabric 26.x production-path rendering checks (Windows x64, JDK 25)."""
+"""Isolated Fabric 26.x production-path rendering checks (JDK 25)."""
 import argparse
 from datetime import datetime
 import hashlib
@@ -12,6 +12,7 @@ import zipfile
 
 import halo
 import halo_report
+import halo_isolated
 import release
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,7 @@ def digest(path, algorithm="sha256"):
         return hashlib.file_digest(f, algorithm).hexdigest()
 
 
-def classpath(cache, loader, mc, launcher_libraries=None):
+def classpath(cache, loader, mc, launcher_libraries=None, *, isolated=None):
     """Match the Fabric installer and Mojang client manifests, not a dev run."""
     def library(group, name, version, filename=None, sha1=None, artifact=None):
         folder = cache / "modules-2/files-2.1" / group / name / version
@@ -49,7 +50,8 @@ def classpath(cache, loader, mc, launcher_libraries=None):
     info = json.loads((loom / mc / "mojang_minecraft_info.json").read_text(encoding="utf8"))
     for dep in info["libraries"]:
         rules = dep.get("rules", [])
-        if rules and not any(rule.get("os", {}).get("name") == "windows"
+        platform = "linux" if isolated else "windows"
+        if rules and not any(rule.get("os", {}).get("name") == platform
                              and rule["action"] == "allow" for rule in rules):
             continue
         # Fabric replaces matching vanilla libraries (e.g. ASM on 1.21.4).
@@ -58,8 +60,15 @@ def classpath(cache, loader, mc, launcher_libraries=None):
         if len(coords) == 3 and tuple(coords[:2]) in overrides:
             continue
         artifact = dep["downloads"]["artifact"]
-        cp.append(library(*coords[:3], Path(artifact["path"]).name,
-                          artifact["sha1"], artifact["path"]))
+        if isolated and rules and "aarch" in dep["name"]:
+            continue
+        try:
+            jar = library(*coords[:3], Path(artifact["path"]).name, artifact["sha1"], artifact["path"])
+        except ValueError:
+            if not isolated or not rules:
+                raise
+            jar = halo_isolated.native_library(WORK / "linux-libs", artifact, isolated.offline)
+        cp.append(jar)
     client = loom / mc / "minecraft-client.jar"
     if info["id"] != mc or digest(client, "sha1") != info["downloads"]["client"]["sha1"]:
         raise ValueError("Wrong Minecraft client")
@@ -183,7 +192,7 @@ def quiet_client(folder, driver):
     return {**os.environ, "ALSOFT_DRIVERS": "null"}
 
 
-def launch(folder, runtime, mc, profile, sha, *, ui_binary=None):
+def launch(folder, runtime, mc, profile, sha, *, ui_binary=None, isolated=None):
     environment = quiet_client(folder, "halo-client-test.jar")
     cp, assets, index = runtime
     args = [
@@ -205,16 +214,20 @@ def launch(folder, runtime, mc, profile, sha, *, ui_binary=None):
         "--gameDir", str(folder), "--assetsDir", str(assets), "--assetIndex", index,
         "--width", "960", "--height", "540",
     ]
-    (folder / "launch.args").write_text(
-        "".join('"' + arg.replace("\\", "/") + '"\n' for arg in args), encoding="utf8")
-    with (folder / "run.log").open("wb") as log:
-        # Sodium's Windows/NVIDIA workaround needs more command line space than "java @launch.args".
-        proc = subprocess.run(["java", "@" + str(folder.resolve() / "launch.args")], cwd=folder,
-                              stdout=log, stderr=subprocess.STDOUT,
-                              creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=600)
+    code = run_client(folder, args, "java", environment, 600, isolated)
     if ui_binary:
-        return judge_ui(folder, proc.returncode, profile)
-    return judge(folder, proc.returncode, profile, sha)
+        return judge_ui(folder, code, profile)
+    return judge(folder, code, profile, sha)
+
+
+def run_client(folder, args, java, environment, timeout, isolated):
+    if isolated is not None:
+        return halo_isolated.launch(folder, args, isolated, timeout)
+    argfile = folder.resolve() / "launch.args"
+    argfile.write_text("".join('"' + arg.replace("\\", "/") + '"\n' for arg in args), encoding="utf8")
+    with (folder / "run.log").open("wb") as log:
+        return subprocess.run([java, "@" + str(argfile)], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
+                              creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=timeout).returncode
 
 
 def judge_ui(folder, code, mode):
@@ -241,10 +254,11 @@ def judge_ui(folder, code, mode):
     return "PASS", "配置页打开期间隐藏 HUD、未提前写盘，关闭后保存并恢复 HUD"
 
 
-def run_case(folder, profile, pack, mc, mods, binary, sha, runtime, deps):
+def run_case(folder, profile, pack, mc, mods, binary, sha, runtime, deps, *, isolated=None):
     folder.mkdir()
     case = {"profile": profile, "minecraft": mc, "jar": binary.name, "sha256": sha,
             "shader": pack.name if pack else None, "mods": []}
+    case["runtime"] = "isolated" if isolated else "windows"
     ui = profile in ("full", "menu")
     if ui:
         case["scope"] = "ui"
@@ -267,7 +281,8 @@ def run_case(folder, profile, pack, mc, mods, binary, sha, runtime, deps):
         copied = folder / "mods" / binary.name
         if digest(copied) != sha:
             raise ValueError("Binary changed during verification")
-        case["result"], case["reason"] = launch(folder, runtime, mc, profile, sha, ui_binary=copied if ui else None)
+        case["result"], case["reason"] = launch(folder, runtime, mc, profile, sha,
+                                               ui_binary=copied if ui else None, isolated=isolated)
     except FileNotFoundError as exc:
         case.update(result="FAIL" if (folder / "run.log").exists() else "BLOCKED", reason=str(exc))
     except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, zipfile.BadZipFile) as exc:
@@ -286,9 +301,10 @@ def main():
     parser.add_argument("--deps", type=Path, default=WORK / "deps", help="trusted local Iris and Sodium jars")
     parser.add_argument("--iris-off", action="store_true", help="also run Iris with shaders disabled")
     parser.add_argument("--pack", type=Path, action="append", default=[], help="shader zip; repeatable, implies --iris-off")
+    halo_isolated.configure(parser)
     args = parser.parse_args()
-    if sys.platform != "win32":
-        parser.error("currently supports Windows x64 only")
+    halo_isolated.validate(args)
+    isolated = halo_isolated.settings(args)
     receipt = json.loads((args.candidate / "release.json").read_text(encoding="utf8"))
     release.verify(receipt["version"], args.sha, args.candidate)
     if args.target not in receipt["targets"]:
@@ -308,7 +324,7 @@ def main():
     mods = [Path(jars[n]) for n in ("fabric-api", "fabric-language-kotlin", "fabric-client-gametest-api-v1")]
     mods.append(tests / "halo-client-test.jar")
     mods.extend(ui_mods(Path(prepared["cache"]), config, halo.properties(ROOT / "gradle.properties"), "bare", args.headless))
-    runtime = classpath(Path(prepared["cache"]), Path(jars["fabric-loader"]), mc)
+    runtime = classpath(Path(prepared["cache"]), Path(jars["fabric-loader"]), mc, isolated=isolated)
     cases = [("vanilla", None)]
     if args.iris_off or args.pack:
         cases.append(("iris-off", None))
@@ -320,7 +336,7 @@ def main():
     results = []
     for i, (profile, pack) in enumerate(cases, 1):
         results.append(run_case(batch / f"{i:02d}-{profile}", profile, pack, mc, mods,
-                                args.candidate / name, sha, runtime, args.deps))
+                                args.candidate / name, sha, runtime, args.deps, isolated=isolated))
         (batch / "report.html").write_text(halo_report.render(batch, halo_report.collect(batch)), encoding="utf8")
     if "FAIL" in results or "BLOCKED" in results:
         return 1

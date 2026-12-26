@@ -1,7 +1,6 @@
 """Run installed-jar smoke checks with one isolated instance per target/profile."""
 from datetime import datetime
 import json
-import os
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -10,13 +9,13 @@ import zipfile
 import halo
 import halo_production as prod
 import halo_report
+import halo_isolated
 import legacy_production as legacy
 import release
 
 
 def configure(parser):
-    parser.add_argument("targets", nargs="*", help="registry keys, default: fabric-26.2")
-    parser.add_argument("--all", action="store_true", help="all registered targets")
+    halo.selection(parser)
     parser.add_argument("--mode", choices=["bare", "direct", "menu", "full"], action="append",
                         help="repeatable; direct (legacy without beacon cache) is opt-in")
     parser.add_argument("--iris-off", action="store_true", help="add an Iris/Sodium control")
@@ -27,23 +26,21 @@ def configure(parser):
     parser.add_argument("--deps", type=Path, default=prod.WORK / "deps", help="trusted Iris/Sodium folder per target")
     parser.add_argument("--libraries", type=Path, help="optional Minecraft launcher libraries, checked by SHA-1")
     parser.add_argument("--headless", type=Path, help="Fabric Headless backend or bundle jar for all profiles except full")
-    parser.add_argument("--java17", default="java", help="1.20.1 game JVM")
-    parser.add_argument("--java21", default="java", help="1.21.x game JVM")
+    halo_isolated.configure(parser)
+    parser.add_argument("--java17", default="java", help="Windows 1.20.1 game JVM")
+    parser.add_argument("--java21", default="java", help="Windows 1.21.x game JVM")
     parser.add_argument("--candidate", type=Path, help="use verified release binaries instead of local builds")
     parser.add_argument("--sha", help="required full commit SHA with --candidate")
     parser.add_argument("--plan", action="store_true", help="show planned cases without starting Java")
     parser.add_argument("--prepared", action="store_true", help="reuse previously prepared 26.x drivers")
-    parser.add_argument("--offline", action="store_true", help="offline Gradle preparation")
 
 
 def plan(args, targets):
-    if args.all and args.targets:
-        raise ValueError("choose --all or explicit targets")
     if bool(args.candidate) != bool(args.sha):
         raise ValueError("--candidate and --sha are required together")
-    names = list(targets) if args.all else args.targets or ["fabric-26.2"]
-    if len(set(names)) != len(names) or any(n not in targets for n in names):
-        raise ValueError("duplicate or unknown target")
+    if args.candidate and args.affected is not None:
+        raise ValueError("never narrow candidate checks with --affected")
+    names = halo.selected_names(args, targets, default="fabric-26.2")
     if args.mode and len(set(args.mode)) != len(args.mode):
         raise ValueError("duplicate mode")
     graphics = args.iris_off or bool(args.pack)
@@ -100,7 +97,7 @@ def exit_code(results, expected):
 
 def graphics_dir(args, name):
     path = args.deps / name
-    if not path.is_dir() and ((not args.all and len(args.targets) <= 1) or len(set(args.graphics_for)) == 1):
+    if not path.is_dir() and ((not args.all and args.affected is None and len(args.targets) <= 1) or len(set(args.graphics_for)) == 1):
         return args.deps
     return path
 
@@ -124,6 +121,7 @@ def modern(args, name, target, cases, binary, sha, folder):
                          ("fabric-language-kotlin", props["fabric_kotlin_version"])]:
         if jars[mod].name != f"{mod}-{version}.jar":
             raise ValueError(f"outdated {mod}; rerun without --prepared")
+    isolated = halo_isolated.settings(args)
     runtime = None
     deps = graphics_dir(args, name)
     folder.mkdir(parents=True)
@@ -133,12 +131,12 @@ def modern(args, name, target, cases, binary, sha, folder):
             mods = [jars["fabric-api"], jars["fabric-language-kotlin"], test_jar]
             mods.extend(prod.ui_mods(cache, target, props, mode, args.headless))
             if runtime is None:
-                runtime = prod.classpath(cache, jars["fabric-loader"], mc, args.libraries)
+                runtime = prod.classpath(cache, jars["fabric-loader"], mc, args.libraries, isolated=isolated)
             if mode not in ("menu", "full"):
                 mods.append(jars["fabric-client-gametest-api-v1"])
             # Keep the existing GameTest profile contract.
             profile = "vanilla" if mode == "bare" else mode
-            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtime, deps)
+            prod.run_case(leaf, profile, pack, mc, mods, binary, sha, runtime, deps, isolated=isolated)
         except (ValueError, OSError, KeyError, zipfile.BadZipFile) as exc:
             evidence(leaf, target, mode, pack, binary, sha, exc)
         report(folder.parent)
@@ -154,10 +152,12 @@ def verify(args, targets):
             raise ValueError("requested target absent from verified candidate")
     for name, cases in jobs.items():
         print(name, ", ".join(mode + (":" + pack.name if pack else "") for mode, pack in cases))
+    if not jobs:
+        print("No affected targets")
+        return 0
     if args.plan:
         return 0
-    if os.name != "nt":
-        raise ValueError("production checks currently require Windows x64")
+    halo_isolated.validate(args)
     batch = prod.WORK / "matrix" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     batch.mkdir(parents=True)
     print(batch, flush=True)
@@ -192,6 +192,7 @@ def run_targets(args, targets, jobs, batch, candidate=None):
                 options = SimpleNamespace(mc=mc, jar=binary, deps=graphics_dir(args, name), headless=args.headless,
                     baseline=args.baseline / name if args.baseline else None,
                     cache=Path.home() / ".gradle/caches", libraries=args.libraries,
+                    isolated=halo_isolated.settings(args),
                     java=args.java17 if mc == "1.20.1" else args.java21)
                 legacy.run(options, folder, cases=cases, expected_sha=sha)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:

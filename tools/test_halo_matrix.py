@@ -114,6 +114,25 @@ class MatrixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Headless"):
             prod.ui_mods(self.root, self.modern, {}, "menu", wrong)
 
+    def test_changed_hook_and_adapter_select_their_real_owners(self):
+        targets = matrix.halo.check(matrix.halo.ROOT)
+        affected = matrix.halo.affected
+        self.assertEqual(affected(targets, ["src/adapters/26.1/client/foo.kt"]),
+                         ["fabric-26.1.2", "fabric-26.1"])
+        self.assertEqual(set(affected(targets, ["src/families/fabric-legacy/hooks/queued/java/X.java"])),
+                         {"fabric-1.21.9", "fabric-1.21.10", "fabric-1.21.11"})
+        self.assertEqual(affected(targets, ["docs/release.md", "readme.md"]), [])
+        for path in ["src/common/a.kt", "gradle/targets.json", "src/adapters/deleted/kotlin/x.kt"]:
+            self.assertEqual(affected(targets, [path]), list(targets))
+
+    def test_affected_never_narrows_a_candidate(self):
+        with patch.object(matrix.halo, "changed_paths", return_value={"docs/versions.md"}) as changes:
+            self.assertEqual({}, matrix.plan(options("--affected"), self.targets))
+            changes.assert_called_once_with("HEAD")
+            for argv in [["--candidate", "candidate", "--sha", "a" * 40], ["fabric-26.2"]]:
+                with self.assertRaisesRegex(ValueError, "affected"):
+                    matrix.plan(options(*argv, "--affected"), self.targets)
+
     def test_invalid_selections(self):
         for argv in [["fabric-26.2", "--all"], ["unknown"], ["--baseline", "fixture"],
                      ["fabric-1.21.1", "--baseline", "fixture", "--mode", "direct"],

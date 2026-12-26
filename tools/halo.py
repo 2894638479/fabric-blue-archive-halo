@@ -214,6 +214,63 @@ def inspect_binary(root, path, version, target):
             raise ValueError(f"wrong GUI metadata in {path}")
 
 
+def affected(targets, changed, root=ROOT):
+    """Narrow only paths with known owners; shared or unknown inputs run the whole set."""
+    hooks = json.loads((root / "src/families/fabric-legacy/hooks.json").read_text(encoding="utf8"))
+    selected = set()
+    for path in changed:
+        if path.startswith(("docs/", "releases/")) or path.lower() in ("readme.md", "license"):
+            continue
+        parts = path.split("/")
+        if parts[:2] == ["src", "adapters"] and len(parts) > 2:
+            owners = [n for n, t in targets.items() if t["adapter"] == parts[2]]
+        elif parts[:4] == ["src", "families", "fabric-legacy", "hooks"] and len(parts) > 4:
+            owners = [n for n, t in targets.items() if parts[4] in hooks.get(t.get("renderHook"), [])]
+        elif parts[:2] == ["src", "families"] and len(parts) > 2:
+            owners = [n for n, t in targets.items() if t["family"] == parts[2]]
+        elif path.startswith("builds/fabric-legacy/"):
+            owners = [n for n, t in targets.items() if t["family"] == "fabric-legacy"]
+        else:
+            return list(targets)
+        if not owners:
+            return list(targets)
+        selected.update(owners)
+    return [name for name in targets if name in selected]
+
+
+def changed_paths(revision):
+    def names(*args):
+        output = subprocess.run(["git", *args], cwd=ROOT, check=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return set(output.stdout.decode("utf-8", errors="replace").split("\0")) - {""}
+    if not revision or revision.startswith("-"):
+        raise ValueError("expected a Git revision for --affected")
+    # Without rename detection both the original and new source owners are checked.
+    return names("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", revision, "--") | names(
+        "ls-files", "-z", "--others", "--exclude-standard")
+
+
+def selection(parser):
+    parser.add_argument("targets", nargs="*", help="registry keys")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--all", action="store_true", help="all registered targets")
+    selection.add_argument("--affected", nargs="?", const="HEAD", metavar="BASE",
+                           help="select source owners since BASE (default: uncommitted changes)")
+
+
+def selected_names(args, targets, *, default=None):
+    if args.targets and (args.all or args.affected is not None):
+        raise ValueError("choose --all, --affected or explicit targets")
+    if args.affected is not None:
+        return affected(targets, changed_paths(args.affected))
+    if args.all:
+        return list(targets)
+    names = args.targets or ([default] if default else [])
+    if not names or len(set(names)) != len(names) or any(n not in targets for n in names):
+        raise ValueError("missing, duplicate or unknown target")
+    return names
+
+
 def gradle(root, name, target, task, offline=False):
     java_home = os.environ.get("JAVA_HOME")
     java = str(Path(java_home) / "bin/java") if java_home else "java"
@@ -243,7 +300,8 @@ def main():
     commands.add_parser("list")
     commands.add_parser("check")
     run = commands.add_parser("build")
-    run.add_argument("target")
+    selection(run)
+    run.add_argument("--plan", action="store_true", help="show targets without running Gradle")
     run.add_argument("--offline", action="store_true")
     verify = commands.add_parser("verify", help="verify production jars; requires tools/requirements-release.txt")
     if sys.argv[1:2] == ["verify"]:
@@ -260,9 +318,11 @@ def main():
     elif args.command == "check":
         print(f"Checked {len(targets)} targets")
     else:
-        if args.target not in targets:
-            parser.error("unknown target; run list")
-        build(ROOT, args.target, targets[args.target], args.offline)
+        names = selected_names(args, targets)
+        print("Build:", ", ".join(names) or "no affected targets", flush=True)
+        if not args.plan:
+            for name in names:
+                build(ROOT, name, targets[name], args.offline)
 
 
 if __name__ == "__main__":

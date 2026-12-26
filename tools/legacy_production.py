@@ -1,4 +1,4 @@
-"""Run installed-jar checks for legacy Fabric targets (Windows x64)."""
+"""Run installed-jar checks for legacy Fabric targets."""
 import argparse
 from datetime import datetime
 import gzip
@@ -11,9 +11,10 @@ import subprocess
 import zipfile
 
 from halo_production import (ROOT, WORK, cached_mod, classpath, configure_shader, digest, graphics_mods,
-                             quiet_client, ui_mods, default_modes)
+                             quiet_client, ui_mods, default_modes, run_client)
 import halo
 import halo_report
+import halo_isolated
 
 
 CONFIG = "blue-archive-halo-config.json"
@@ -102,7 +103,7 @@ def prepare(batch, cache, target, api, loader):
          "-d", classes, ROOT / "tools/legacy-test/Probe.java", ROOT / "tools/legacy-test/NoCursorMixin.java",
          ROOT / "src/clientTest/java/test/HaloPixels.java"],
         # javac can use the Windows code page for diagnostics even under PYTHONUTF8=1.
-        creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         encoding="locale", errors="replace")
     if compile_log.returncode:
         raise ValueError(compile_log.stdout)
@@ -126,13 +127,9 @@ def launch(folder, args, mode, runtime, binary, *, graphics="none"):
                "--username", "HaloTest", "--version", args.mc, "--accessToken", "0", "--gameDir", str(folder),
                "--assetsDir", str(assets), "--assetIndex", index, "--width", "960", "--height", "540",
                "--quickPlaySingleplayer", "HaloTest"]
-    argfile = folder / "launch.args"
-    argfile.write_text("".join('"' + s.replace("\\", "/") + '"\n' for s in options), encoding="utf8")
-    with (folder / "run.log").open("wb") as log:
-        proc = subprocess.run([args.java, "@" + str(argfile)], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
-                              creationflags=subprocess.CREATE_NO_WINDOW, env=environment, timeout=360)
+    code = run_client(folder, options, args.java, environment, 360, getattr(args, "isolated", None))
     log = (folder / "run.log").read_text(errors="replace", encoding="utf8")
-    return judge(folder, log, proc.returncode, mode, graphics, args.baseline)
+    return judge(folder, log, code, mode, graphics, args.baseline)
 
 
 def judge(folder, log, code, mode, graphics, baseline):
@@ -171,9 +168,10 @@ def main():
     p.add_argument("--baseline", type=Path, help="old probe config/ directory with both saved JSON files")
     p.add_argument("--mode", choices=["bare", "direct", "menu", "full"], action="append",
                    help="direct: bare without beacon cache (opt-in)")
+    halo_isolated.configure(p)
     args = p.parse_args()
-    if os.name != "nt":
-        p.error("requires Windows x64")
+    halo_isolated.validate(args)
+    args.isolated = halo_isolated.settings(args)
     batch = WORK / ("legacy-" + args.mc) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     try:
         return run(args, batch)
@@ -213,11 +211,12 @@ def run(args, batch, *, cases=None, expected_sha=None):
         result = dict(profile=profile, minecraft=mc, jar=args.jar.name, sha256=sha, mods=[], result="FAIL",
                       shader=pack.name if pack else None)
         try:
+            result["runtime"] = "isolated" if getattr(args, "isolated", None) else "windows"
             ui = ui_mods(cache, target, props, mode, args.headless)
             result["loader"] = loader_version
             loader = cached_mod(cache, "net.fabricmc", "fabric-loader", loader_version)
             kotlin = cached_mod(cache, "net.fabricmc", "fabric-language-kotlin", kotlin_version)
-            cp, assets, index = classpath(cache, loader, mc, libraries)
+            cp, assets, index = classpath(cache, loader, mc, libraries, isolated=getattr(args, "isolated", None))
             if driver is None:
                 mapping, driver = prepare(batch, cache, target, api, loader)
             runtime = (cp[:-1] + [mapping, cp[-1]], assets, index)
