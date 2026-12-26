@@ -113,7 +113,7 @@ class TargetTests(unittest.TestCase):
                 halo.check_sources(src, target)
         halo.check_sources(src, self.targets["fabric-1.21.8"])
 
-    def test_ui_is_always_compiled_but_host_is_only_needed_for_release(self):
+    def test_headless_release_needs_explicit_review_but_not_a_graphical_backend(self):
         target = self.targets["fabric-1.21.4"]
         self.assertFalse(target["releaseReady"])
         self.assertNotIn("backend", target)
@@ -122,6 +122,11 @@ class TargetTests(unittest.TestCase):
         self.write()
         with self.assertRaisesRegex(ValueError, "release status"):
             halo.check(self.root)
+        props = self.root / "gradle.properties"
+        old = halo.properties(props)["kotlinmcui_headless_minecraft"]
+        key = "kotlinmcui_headless_minecraft=" + old
+        props.write_text(props.read_text(encoding="utf8").replace(key, key + ",1.21.4"), encoding="utf8")
+        halo.check(self.root)
         target["releaseReady"] = False
         del target["modMenu"]
         self.write()

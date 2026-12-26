@@ -47,9 +47,10 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual((setup["adapter"], setup["renderHook"]), ("1.21.11", "queued-setup"))
         names = buffered + queued + ["fabric-1.21.11"]
         self.assertEqual(matrix.plan(options(*names), targets), {n: [("bare", None), ("menu", None)] for n in names})
+        props = matrix.halo.properties(matrix.halo.ROOT / "gradle.properties")
         for name in names:
             with self.subTest(name=name):
-                self.assertFalse(matrix.halo.release_enabled(targets[name]))
+                self.assertFalse(matrix.halo.release_enabled(targets[name], props))
                 with self.assertRaisesRegex(ValueError, "no game backend"):
                     matrix.plan(options(name, "--mode", "full"), targets)
 

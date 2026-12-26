@@ -42,9 +42,8 @@ def fail(message):
 def manifest(version):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?", version):
         fail("invalid version path")
-    props = (ROOT / "gradle.properties").read_text(encoding="utf-8")
-    match = re.search(r"(?m)^mod_version=(\S+)\s*$", props)
-    if not match or match.group(1) != version:
+    props = halo.properties(ROOT / "gradle.properties")
+    if props.get("mod_version") != version:
         fail("version does not match gradle.properties")
     path = ROOT / "releases" / f"{version}.yml"
     if not path.is_file():
@@ -70,7 +69,7 @@ def manifest(version):
         config = targets_data[target]
         if not re.fullmatch(r"fabric-[0-9]+(?:\.[0-9]+)+", target) or target != f"{config['loader']}-{config['minecraft']}":
             fail(f"inconsistent or unsupported target: {target}")
-        if not halo.release_enabled(config):
+        if not halo.release_enabled(config, props):
             fail(f"target not enabled for release: {target}")
     return data, targets_data
 

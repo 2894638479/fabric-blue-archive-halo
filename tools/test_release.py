@@ -22,7 +22,9 @@ class ReleaseTests(unittest.TestCase):
         self.official = b"accessWidener v2 official\naccessible class net/minecraft/client/Test\n"
         self.widener.write_bytes(self.official)
         (self.root / "gradle.properties").write_text(
-            "mod_version=1.2.3-alpha.1\nkotlinmcui_version=1.0.0-alpha.35.1\n", encoding="utf-8")
+            "mod_version=1.2.3-alpha.1\nkotlinmcui_version=1.0.0-alpha.35.1\n"
+            "kotlinmcui_headless_reviewed_core=1.0.0-alpha.35.1\nkotlinmcui_headless_minecraft=26.2,1.20.1\n"
+            f"kotlinmcui_headless_sha256={'a'*64}\nkotlinmcui_headless_bundle_sha256={'b'*64}\n", encoding="utf-8")
         self.targets = {"fabric-26.2": {"minecraft": "26.2", "loader": "fabric", "adapter": "26.2",
                                         "family": "fabric-modern", "modMenu": "20.0.1", "backend": "1.0.0-alpha.35.1", "releaseReady": True}}
         (self.root / "gradle/targets.json").write_text(json.dumps(self.targets), encoding="utf-8")
@@ -125,14 +127,30 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected version"):
             release.manifest(self.manifest["version"])
 
-    def test_missing_page_or_missing_host_cannot_ship(self):
+    def test_missing_page_or_invalid_dependency_cannot_ship(self):
         path = self.root / "test.jar"
         self.jar(path, with_ui=False)
         spec = self.targets["fabric-26.2"]
         with self.assertRaisesRegex(ValueError, "GUI entry"):
             release.inspect_jar(path, self.manifest["version"], spec)
         for change in [{"backend": None}, {"modMenu": ""}]:
-            self.assertFalse(halo.release_enabled({**spec, **change}))
+            self.assertFalse(halo.release_enabled({**spec, **change}, halo.properties(self.root / "gradle.properties")))
+
+    def test_headless_only_release_requires_current_review(self):
+        del self.targets["fabric-26.2"]["backend"]
+        (self.root / "gradle/targets.json").write_text(json.dumps(self.targets), encoding="utf-8")
+        version = self.manifest["version"]
+        self.assertEqual(release.manifest(version)[0], self.manifest)
+        path = self.root / "gradle.properties"
+        original = halo.properties(path)
+        for key, value in [("kotlinmcui_headless_reviewed_core", "old"), ("kotlinmcui_version", "new"),
+                           ("kotlinmcui_headless_minecraft", "26.20,1.20.1"), ("kotlinmcui_headless_sha256", ""),
+                           ("kotlinmcui_headless_bundle_sha256", "a" * 64)]:
+            with self.subTest(key=key):
+                props = {**original, key: value}
+                path.write_text("".join(f"{k}={v}\n" for k, v in props.items()), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "not enabled"):
+                    release.manifest(version)
 
     def test_plan_bundle_verify(self):
         source = self.root / "input"

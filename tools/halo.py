@@ -106,10 +106,20 @@ def check_sources(src, target):
                 raise ValueError(f"GUI dependency outside GUI: {path}")
 
 
-def release_enabled(target):
-    # Never publish a target without a reviewed runtime, even though it compiles.
-    if not target.get("backend") or not target.get("modMenu"):
+def release_enabled(target, props):
+    # A graphical backend is optional. Require explicit review of the public
+    # Core/Headless pair for this exact MC version, not just a broad loader range.
+    core = props.get("kotlinmcui_version")
+    pins = [props.get(key, "") for key in ("kotlinmcui_headless_sha256", "kotlinmcui_headless_bundle_sha256")]
+    if (not core or core != props.get("kotlinmcui_headless_reviewed_core")
+            or target.get("minecraft") not in props.get("kotlinmcui_headless_minecraft", "").split(",")
+            or pins[0] == pins[1] or not all(re.fullmatch(r"[0-9a-f]{64}", p) for p in pins)):
         return False
+    for key in ("modMenu", "backend"):
+        if key == "backend" and key not in target:
+            continue
+        if not isinstance(target.get(key), str) or not target[key].strip():
+            return False
     if (target.get("releaseReady") is not True or target.get("family") not in BUILDS
             or target.get("loader") != "fabric"
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", target.get("adapter", ""))):
@@ -152,7 +162,7 @@ def check(root):
             required.append("backend")
         if any(not isinstance(target.get(k), str) or not target[k].strip() for k in required):
             raise ValueError(f"{name}: missing dependency")
-        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target)):
+        if type(target.get("releaseReady")) is not bool or (target["releaseReady"] and not release_enabled(target, props)):
             raise ValueError(f"{name}: invalid release status")
         check_sources(root / "src", target)
     return targets

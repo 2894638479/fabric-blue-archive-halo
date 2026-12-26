@@ -32,7 +32,7 @@ python tools/halo.py verify --all --plan
 | fabric-1.21.1 | builds/fabric-legacy / Yarn | 1.21.1 + entity | 待适配 | 仅构建 |
 | fabric-1.20.1 | builds/fabric-legacy / Yarn | 1.20.1 + entity-120 | alpha.35.1 | 可列入候选 |
 
-`backend` 列只表示游戏内图形后端。Headless 不按每个 MC 版本重复登记；更新 Core 时同步核对根 `gradle.properties` 中独立后端和组合包的 SHA-256。不要因 Headless 的 Minecraft 依赖范围较宽就自动打开发布开关。
+`backend` 列只表示游戏内图形后端。根 `gradle.properties` 的 `kotlinmcui_headless_minecraft` 是已核对公开 Core 与 Headless 发行元数据、实测通过的 MC 精确版本清单，不是加载器的宽泛版本范围。升级时重新核对独立后端、组合包两个 SHA-256，并将 `kotlinmcui_headless_reviewed_core` 设为本次核对的 Core 版本；未重新核对的 MC 从清单移除并关闭 `releaseReady`。
 
 产物：`build/targets/<目标>/libs/*+fabric.jar`，不要用 sources 或开发 jar 做生产验证。直接使用 Gradle 时，根工程默认 26.2，旧版工程默认 1.21.1。例如：
 
@@ -57,10 +57,10 @@ python tools/halo.py verify --all --plan
 ## 增加一个版本
 
 1. 先在目标表增加 `fabric-<MC 版本>`，设 `releaseReady: false`。先复用同系列最近的 `adapter`，填写相应的 Fabric API 和映射。旧版必须标出与 MC 对应的 `yarn` 和 `renderHook`。先核对实际方法描述符，不能只按版本号猜。
-2. 指定该游戏版本的 `modMenu`。没有匹配的游戏内后端时省略 `backend`，不排除 UI 源码或入口。后端可用后按对应版本填写该字段，实装验证之前保持 `releaseReady: false`。
+2. 指定该游戏版本的 `modMenu`。没有匹配的游戏内后端时省略 `backend`，不排除 UI 源码或入口。游戏内后端可用后按对应版本填写该字段并补测配置页。
 3. 跑 `check` 和目标的 `build`。只在实际签名、Mixin、访问声明或顶点提交变化时新增适配器。
 4. 参照[渲染验证](render-check.md)，用实际 jar 分别验证游戏内配置、Headless 渲染及光影。未发布的后端记作待验证，不伪造依赖，不将编译当成实机通过。
-5. 旧版按下节校对 remap。通过生产验证后再开放 `releaseReady`。push / PR 构建所有登记目标；[发布](release.md)只选清单里的目标，仍需审核候选包。
+5. 旧版按下节校对 remap。已核对公开依赖、通过 Headless 生产验证且审核同意后，可单独开放 `releaseReady`，不要求已有游戏内图形后端。push / PR 构建所有登记目标；[发布](release.md)只选清单里的目标，仍需审核候选包。
 
 ## 历史 Fabric 版本的调查顺序
 

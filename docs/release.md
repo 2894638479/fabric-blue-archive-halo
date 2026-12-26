@@ -5,10 +5,10 @@
 - 统一版本号取自 `gradle.properties` 的 `mod_version`。发新包时先选一个未发布的版本，再新增 `releases/<版本>.yml`，不要改写旧清单或复用已分发的版本号。
 - 参考 [2.0.0-alpha.17.yml](../releases/2.0.0-alpha.17.yml)。`version` 必须与文件名和工程版本一致；`type` 为 `alpha`、`beta` 或 `release`；`targets` 选自[目标表](../gradle/targets.json)；`platforms` 选自 `modrinth`、`curseforge`、`github`；`changelog` 是面向玩家的更新说明。
 - 可只发 `targets: [fabric-1.20.1]`，也可跨系列，如 `targets: [fabric-26.2, fabric-1.20.1]`。当前这两个目标有可匹配的游戏内后端，其余只构建。平台也可只选 GitHub。
-- 目标必须显式标为 `releaseReady: true` 且有已核对的运行时。旧版还必须锁定 Yarn 和[访问声明指纹](versions.md#核对访问声明)。构建成功不表示可以发布。
+- 目标必须显式标为 `releaseReady: true` 且在本次 Core 对应的[Headless 公开依赖审核清单](versions.md)中。无需游戏内图形后端；有该后端时也不跳过 Headless 检查。旧版还必须锁定 Yarn 和[访问声明指纹](versions.md#核对访问声明)。构建成功不表示可以发布。
 - 所有包要求 KotlinMCUI Core，Mod Menu 可选，后端由 Core 约束。商店和 JAR 一致。更新说明必须列出可用的实际后端，不要声称未验证的 Headless 已可用。
 - 不再生成 JSON-only 包或接受 `renderOnly`。历史候选请在相应 tag 的工作树里核验。
-- push 和 PR 运行脚本测试、所有登记目标的[源码布局、构建、几何、分享与产物检查](versions.md)，保存各自的 jar，不启动游戏或上传到发行平台。发版前另做[客户端检查和候选 jar 渲染验证](render-check.md)，有 UI 时覆盖不装、只装 Mod Menu 和装齐 UI 三种环境。仅 JSON 的目标须检查文件配置、缓存和直绘、Iris 关闭与开启光影，不能用通过编译代替实机检查。
+- push 和 PR 运行脚本测试、所有登记目标的[源码布局、构建、几何、分享与产物检查](versions.md)，保存各自的 jar，不启动游戏或上传到发行平台。发版前另做[客户端检查和候选 jar 渲染验证](render-check.md)，至少覆盖 Headless 不装和加装 Mod Menu 两种环境，有游戏内后端时补测完整配置页。另检查文件配置、缓存和直绘、Iris 关闭与开启光影，不能用通过编译代替实机检查。
 
 ## 本地演练（PowerShell）
 
