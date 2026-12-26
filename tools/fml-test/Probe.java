@@ -7,7 +7,7 @@ import javax.imageio.ImageIO;
 import net.minecraft.core.BlockPos;
 import org.lwjgl.glfw.GLFW;
 
-/** Runs only in an isolated client with a disposable world. No Kotlin on the test classpath. */
+/** Runs only in an isolated client with a disposable world. Never included in a Halo artifact. */
 abstract class Probe {
     private static final String HALO = "io.github.u2894638479.bahalo.";
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
@@ -28,7 +28,7 @@ abstract class Probe {
     private String waitingFor;
     private boolean originalHud;
     private FileTime beforeOpen;
-    private enum Step { WORLD, TERRAIN, UPLOAD, BEACON, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
+    private enum Step { WORLD, TERRAIN, FIXTURE, UPLOAD, TURN, PLAYER, MENU, PAGE, CLOSE, VERIFY, LIST, SELECT,
         CHILD, SPECIAL, APPLY, PREVIEW, BACK, PARENT, REOPEN, CHECK_SAVED, DONE, STOP }
     private Step step = Step.WORLD;
 
@@ -138,7 +138,9 @@ abstract class Probe {
             for (int z = -1; z <= 1; z++)
                 if (isAir(new BlockPos(x, 195, z))) return "iron base";
         if (isAir(new BlockPos(0, 197, 0)) || !activeBeam(BEACON)) return "active beam";
-        if (!uploadsDone()) return "terrain uploads";
+        // The old global render queue can stay busy until allChanged() replaces
+        // the culled sections. Only the rebuilt scene has to finish uploading.
+        if (step == Step.UPLOAD && !uploadsDone()) return "terrain uploads";
         return null;
     }
 
@@ -204,9 +206,9 @@ abstract class Probe {
                 command("setblock 0 196 0 beacon");
                 command("setblock 0 197 0 cyan_stained_glass");
                 delay = 155;
-                step = Step.UPLOAD;
+                step = Step.FIXTURE;
             }
-            case UPLOAD -> {
+            case FIXTURE -> {
                 if (!terrainReady()) return;
                 // Sections previously culled as empty can stay absent even when
                 // marked dirty. Rebuild the vanilla visibility graph once, as on Fabric.
@@ -215,9 +217,9 @@ abstract class Probe {
                 readyTicks = 0;
                 // Keep the full 240 ticks so setup chat has faded even on 26.x.
                 delay = 85;
-                step = Step.BEACON;
+                step = Step.UPLOAD;
             }
-            case BEACON -> {
+            case UPLOAD -> {
                 if (!terrainReady()) return;
                 System.out.println("FMLPROBE fixture ready");
                 scene("beacon.png");
