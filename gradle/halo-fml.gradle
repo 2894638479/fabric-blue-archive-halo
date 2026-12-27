@@ -29,10 +29,13 @@ repositories {
     withType(MavenArtifactRepository).configureEach { repository ->
         if (repository.url.host == 'repo.maven.apache.org') {
             repository.content {
-                excludeModule 'net.neoforged', 'neoforge'
+                // The NeoForge loader also brings in FML, access transformers,
+                // ModLauncher and JarJar. Resolve them from the loader repositories.
+                if (neo) {
+                    excludeGroupByRegex 'net[.]neoforged([.].*)?'
+                    excludeGroup 'cpw.mods'
+                }
                 excludeModule 'net.minecraftforge', 'forge'
-                // The userdev configuration also requests its exact mapping archive.
-                excludeModule 'net.neoforged', 'neoform'
                 excludeModule 'de.oceanlabs.mcp', 'mcp_config'
             }
         }

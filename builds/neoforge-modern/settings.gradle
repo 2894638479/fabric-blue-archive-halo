@@ -1,6 +1,7 @@
 pluginManagement {
     repositories {
-        mavenCentral()
+        // Resolve the marker and ModDevGradle through the plugin portal or NeoForge.
+        mavenCentral { content { excludeGroupByRegex 'net[.]neoforged([.].*)?' } }
         gradlePluginPortal()
         maven { url = 'https://maven.neoforged.net/releases/' }
     }

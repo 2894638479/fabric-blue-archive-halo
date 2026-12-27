@@ -37,6 +37,9 @@ class PluginResolutionTests(unittest.TestCase):
         jobs = yaml.safe_load((halo.ROOT / ".github/workflows/build.yml").read_bytes())["jobs"]
         step = next(s for s in jobs["plan"]["steps"] if s.get("id") == "warm")
         self.assertIn("warmLoomMetadata", step["run"])
+        self.assertEqual(step["env"]["HALO_CI_TARGETS"], jobs["plan"]["outputs"]["targets"])
+        self.assertEqual(jobs["build"]["strategy"]["matrix"]["target"],
+                         "${{ fromJSON(needs.plan.outputs.targets) }}")
         self.assertEqual("inputs.mode != 'publish'", step["if"])
         self.assertEqual(12, jobs["build"]["strategy"]["max-parallel"])
 

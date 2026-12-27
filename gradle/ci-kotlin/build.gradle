@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 // Warm build dependencies only. Do not apply Loom or resolve game assets.
 plugins {
     id 'org.jetbrains.kotlin.jvm' apply false
@@ -31,6 +33,20 @@ repositories.mavenCentral {
         libraryMetadata.keySet().each { includeModule(*it.split(':')) }
     }
 }
+// Match the plugin repositories and userdev repositories used by the builds.
+repositories.gradlePluginPortal {
+    content {
+        includeGroup 'net.neoforged.moddev'
+        includeModule 'net.neoforged', 'moddev-gradle'
+    }
+}
+repositories.maven {
+    url = 'https://maven.neoforged.net/releases/'
+    content {
+        includeGroupByRegex 'net[.]neoforged([.].*)?'
+        includeGroup 'cpw.mods'
+    }
+}
 loomRepositories(repositories)
 repositories.exclusiveContent {
     forRepository { repositories.maven { url = 'https://jitpack.io' } }
@@ -41,12 +57,17 @@ file('../../gradle.properties').withInputStream { common.load(it) }
 def legacy = new Properties()
 file('../../builds/fabric-legacy/gradle.properties').withInputStream { legacy.load(it) }
 
+def modern = new Properties()
+file('../../builds/neoforge-modern/gradle.properties').withInputStream { modern.load(it) }
+
 // Separate configurations avoid version conflict resolution evicting the older
 // Kotlin metadata/stdlib. Resolve Loom as data, never apply it or load a game.
 def coordinates = [
     // Architectury runs this before any Forge tasks. Its old Gson, fastcsv and
     // SpecialSource versions are not pulled in by the current Loom plugins.
     'net.minecraftforge:installertools:1.2.0',
+    // Guava 33.3.1-jre (Minecraft 1.21.4) also requests this directly.
+    'com.google.errorprone:error_prone_annotations:2.28.0',
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.0.21',
     'org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.20',
     "org.jetbrains.kotlin:kotlin-stdlib:${gradle.haloKotlinVersion}",
@@ -64,6 +85,9 @@ def coordinates = [
     "net.fabricmc.fabric-loom:net.fabricmc.fabric-loom.gradle.plugin:${common.loom_version}",
     "dev.architectury:architectury-loom:${architecturyLoomVersion}"
 ]
+// The published ModDevGradle plugin has only a shadowed runtime variant.
+def moddev = configurations.detachedConfiguration(dependencies.create(
+    "net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:${modern.halo_moddev_version}"))
 def configs = coordinates.collect { configurations.detachedConfiguration(dependencies.create(it)) }
 // FLK ships the JVM variant. Loom also requests matching multiplatform metadata.
 // Follow FLK's graph without baking a second serialization version into CI.
@@ -82,15 +106,45 @@ fabricJson.dependencies.addAllLater(providers.provider {
 // variant alone brings only kotlin-stdlib into the shared cache.
 def ui = configurations.detachedConfiguration(
     dependencies.create("com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"))
-def warmup = (configs + [flk, fabricJson, ui]).collect { config ->
+// NeoForge publishes a dependency-only variant. Keep each pin independent and
+// exclude the NeoForm branch: no game binaries, patched jars or mappings here.
+def targets = new JsonSlurper().parse(file('../targets.json'))
+def requested = providers.environmentVariable('HALO_CI_TARGETS').orNull
+def names = requested ? new JsonSlurper().parseText(requested) : targets.keySet()
+def neoTargets = names.collect { targets[it] }.findAll { it.loader == 'neoforge' }
+if (neoTargets.any { it.family == 'neoforge-modern' }) {
+    configs.add(moddev)
+}
+def neoLibraries = neoTargets.collect { target ->
+    def dep = dependencies.create("net.neoforged:neoforge:${target.loaderVersion}")
+    // Request the API variant (includes MixinExtras) but resolve transitive
+    // loader dependencies at runtime (includes at-modlauncher).
+    dep.attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API)) }
+    dep.capabilities { requireCapability('net.neoforged:neoforge-dependencies') }
+    dep.exclude(group: 'net.neoforged', module: 'neoform')
+    dep.exclude(group: 'com.mojang')
+    dep.exclude(group: 'org.lwjgl')
+    configurations.detachedConfiguration(dep)
+}
+def warmup = (configs + [flk, fabricJson, ui] + neoLibraries).collect { config ->
     def usage = config == ui ? Usage.JAVA_API : Usage.JAVA_RUNTIME
     // tiny-remapper ships both standalone and shadowed variants.
     config.attributes {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, usage))
         attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
-        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        if (config != moddev) {
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        }
     }
-    config.incoming.artifactView { lenient = true }.artifacts
+    config.incoming.artifactView {
+        lenient = true
+        if (config in neoLibraries) {
+            // Never stage a loader binary, even if this variant gains a file.
+            componentFilter { id ->
+                !(id instanceof ModuleComponentIdentifier && id.group == 'net.neoforged' && id.module == 'neoforge')
+            }
+        }
+    }.artifacts
 }
 // Isolate versions so conflict resolution does not discard older parents.
 // Request POMs explicitly: a parent generally has no JAR.
@@ -102,8 +156,12 @@ def metadata = libraryMetadata.collectMany { module, versions ->
 }
 tasks.register('warmLoomMetadata') {
     doLast {
+        def cached = [] as Set
         (warmup + metadata).each { artifacts ->
-            artifacts.artifacts.each { logger.lifecycle("Cached ${it.id.componentIdentifier}") }
+            artifacts.artifacts.each {
+                def module = it.id.componentIdentifier
+                if (cached.add(module)) logger.lifecycle("Cached ${module}")
+            }
             artifacts.failures.each { logger.warn("Cache miss; game builds will resolve normally: ${it.message}") }
         }
     }

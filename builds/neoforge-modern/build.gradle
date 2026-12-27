@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id 'net.neoforged.moddev' version '2.0.151'
+    id 'net.neoforged.moddev' version "${halo_moddev_version}"
     id 'org.jetbrains.kotlin.jvm'
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
