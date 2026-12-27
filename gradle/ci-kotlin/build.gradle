@@ -2,6 +2,8 @@ import groovy.json.JsonSlurper
 
 // Warm build dependencies only. Do not apply Loom or resolve game assets.
 plugins {
+    // Use standard JVM variants and Maven BOM constraints when resolving loader libraries.
+    id 'java-base'
     id 'org.jetbrains.kotlin.jvm' apply false
     id 'org.jetbrains.kotlin.plugin.serialization' apply false
 }
@@ -46,6 +48,10 @@ repositories.maven {
         includeGroupByRegex 'net[.]neoforged([.].*)?'
         includeGroup 'cpw.mods'
     }
+}
+repositories.maven {
+    url = 'https://maven.minecraftforge.net/'
+    content { includeGroup 'net.minecraftforge' }
 }
 loomRepositories(repositories)
 repositories.exclusiveContent {
@@ -106,12 +112,22 @@ fabricJson.dependencies.addAllLater(providers.provider {
 // variant alone brings only kotlin-stdlib into the shared cache.
 def ui = configurations.detachedConfiguration(
     dependencies.create("com.github.2894638479:KotlinMCUI:v${common.kotlinmcui_version}"))
-// NeoForge publishes a dependency-only variant. Keep each pin independent and
-// exclude the NeoForm branch: no game binaries, patched jars or mappings here.
+// Keep every selected loader pin independent to avoid evicting older libraries.
 def targets = new JsonSlurper().parse(file('../targets.json'))
 def requested = providers.environmentVariable('HALO_CI_TARGETS').orNull
 def names = requested ? new JsonSlurper().parseText(requested) : targets.keySet()
-def neoTargets = names.collect { targets[it] }.findAll { it.loader == 'neoforge' }
+def plan = names.collect { targets[it] }
+def loaderLibraries = { dep ->
+    dep.exclude(group: 'com.mojang')
+    dep.exclude(group: 'org.lwjgl')
+    configurations.detachedConfiguration(dep)
+}
+// Resolve FML's ordinary runtime dependencies directly, without the Forge installer or userdev.
+def forgeLibraries = plan.findAll { it.family == 'forge-yarn' }.collect { target ->
+    loaderLibraries(dependencies.create("net.minecraftforge:fmlloader:${target.minecraft}-${target.loaderVersion}"))
+}
+// NeoForge publishes a dependency-only variant. Exclude the NeoForm branch to avoid game files.
+def neoTargets = plan.findAll { it.loader == 'neoforge' }
 if (neoTargets.any { it.family == 'neoforge-modern' }) {
     configs.add(moddev)
 }
@@ -122,11 +138,9 @@ def neoLibraries = neoTargets.collect { target ->
     dep.attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API)) }
     dep.capabilities { requireCapability('net.neoforged:neoforge-dependencies') }
     dep.exclude(group: 'net.neoforged', module: 'neoform')
-    dep.exclude(group: 'com.mojang')
-    dep.exclude(group: 'org.lwjgl')
-    configurations.detachedConfiguration(dep)
+    loaderLibraries(dep)
 }
-def warmup = (configs + [flk, fabricJson, ui] + neoLibraries).collect { config ->
+def warmup = (configs + [flk, fabricJson, ui] + neoLibraries + forgeLibraries).collect { config ->
     def usage = config == ui ? Usage.JAVA_API : Usage.JAVA_RUNTIME
     // tiny-remapper ships both standalone and shadowed variants.
     config.attributes {

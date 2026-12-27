@@ -27,15 +27,17 @@ tasks.withType(JavaCompile).configureEach { options.release.set(level) }
 repositories {
     // Loom may have added Central already; don't probe it for loader distributions.
     withType(MavenArtifactRepository).configureEach { repository ->
+        // Loom requests a dynamic patch version. Asking every Maven mirror for
+        // its version list can disable Central even though it never hosts the patch.
+        if (repository.url.host != 'maven.architectury.dev') {
+            repository.content { excludeModule 'dev.architectury', 'mixin-patched' }
+        }
         if (repository.url.host == 'repo.maven.apache.org') {
             repository.content {
-                // The NeoForge loader also brings in FML, access transformers,
-                // ModLauncher and JarJar. Resolve them from the loader repositories.
-                if (neo) {
-                    excludeGroupByRegex 'net[.]neoforged([.].*)?'
-                    excludeGroup 'cpw.mods'
-                }
-                excludeModule 'net.minecraftforge', 'forge'
+                // Resolve FML, JarJar, ModLauncher and mappings from the loader repositories.
+                excludeGroupByRegex 'net[.]neoforged([.].*)?'
+                excludeGroup 'net.minecraftforge'
+                excludeGroup 'cpw.mods'
                 excludeModule 'de.oceanlabs.mcp', 'mcp_config'
             }
         }
