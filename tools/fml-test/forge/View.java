@@ -22,7 +22,19 @@ abstract class View extends Probe {
     }
     void refreshTerrain() { mc().f_91060_.m_109818_(); }
     boolean uploadsDone() { return mc().f_91060_.m_109825_(); }
-    void command(String text) { mc().m_91403_().m_246623_(text); }
+    // A burst of client setup commands can disconnect Forge 47 with
+    // "Out-of-order chat packet". Use the integrated server on its own thread.
+    // Keep the test player's command source and normal world permissions.
+    void command(String text) {
+        var server = mc().m_91092_();
+        if (server == null) throw new IllegalStateException("Expected the isolated local server");
+        var id = mc().f_91074_.m_20148_();
+        server.execute(() -> {
+            var player = server.m_6846_().m_11259_(id);
+            if (player == null) throw new IllegalStateException("Missing local test player");
+            server.m_129892_().m_230957_(player.m_20203_(), text);
+        });
+    }
     void thirdPerson() { mc().f_91066_.m_92157_(CameraType.THIRD_PERSON_BACK); }
     void capture(String name) {
         Screenshot.m_92295_(new File("."), name, mc().m_91385_(),

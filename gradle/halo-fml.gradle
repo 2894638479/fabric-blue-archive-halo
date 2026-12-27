@@ -31,6 +31,9 @@ repositories {
             repository.content {
                 excludeModule 'net.neoforged', 'neoforge'
                 excludeModule 'net.minecraftforge', 'forge'
+                // The userdev configuration also requests its exact mapping archive.
+                excludeModule 'net.neoforged', 'neoform'
+                excludeModule 'de.oceanlabs.mcp', 'mcp_config'
             }
         }
     }

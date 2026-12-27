@@ -8,7 +8,7 @@
 
 - [Fabric 构建](../gradle/halo-fabric.gradle)把 Mod Menu 限定在 Terraformers 仓库；在 Mojang 库仓库中排除 `org.jetbrains.kotlin`、`org.jetbrains.kotlinx` 和 `org.jetbrains:annotations`，让它们使用正常的 Maven 元数据。否则 Loom 可能先通过 Mojang 仓库的备用地址向 Central 逐个探测裸 JAR，即便只读缓存已经有了 POM 和文件。Actions 的临时构建环境还移除该仓库的备用 JAR 地址，避免对只有 POM 的父模块请求不存在的 JAR。正常 Central 仓库照常使用；不改本地仓库地址，以免使既有离线缓存失效。
 - 预下载工程从 Fabric Language Kotlin 的依赖图读取序列化 JVM 版本，补齐同版本的多平台元数据；并从 JitPack 预取已固定版本的 KotlinMCUI Core，解析编译时所需的 API 变体及其 SLF4J 依赖。不下载图形或 Headless 后端，不改 Halo 的依赖版本。
-- Forge / NeoForge 1.x 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)。各版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时要复查所需的 `kotlin-metadata-jvm` 和 `annotations` 版本。
+- Forge / NeoForge 1.x 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)。各版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时要复查所需的 `kotlin-metadata-jvm` 和 `annotations` 版本。加载器分发包与对应的 `net.neoforged:neoform`、`de.oceanlabs.mcp:mcp_config` 映射包不向 Central 查询，以免对无关仓库的限流阻止正常解析。
 - 预下载工程中的 `libraryMetadata` 记录已维护版本的客户端库所引用的 Maven 父 POM 和导入的 BOM。每个版本单独取 `@pom`，不取游戏库 JAR。这里不会给任何模组加依赖或锁定版本。新增版本不依赖此清单；若日志里出现来自 Central 的父 POM 或 BOM 限流，核对客户端库的 POM 后补充缓存提示。
 - 构建矩阵最多并行 12 个目标，只共享本次运行的 Gradle `modules-2` 只读缓存，排除锁和清理记录。预下载失败则各目标照常在线解析。候选组装仅下载加载器版本产物，发布任务不预下载插件。
 
@@ -194,6 +194,7 @@ Forge 和 NeoForge 使用原生 JavaFML 入口，Halo 不以 KFF 或 KLF 作为�
 - Forge 56 起使用 [EventBus 7](../src/loaders/forge/bus/typed)，1.x 的渲染器注册走模组事件组，玩家入场仅观察不取消，客户端 tick 仅监听 Post。此前使用 [经典总线](../src/loaders/forge/bus/classic)。注入阶段和事件总线独立选择。识别 Iris / Oculus 只查询已加载的模组 ID，不新增依赖，也不代表对应版本有可用光影组合。
 - [原生探针](../tools/fml_smoke.py)在 49/50/52～61 上先校验安装清单与库摘要，再用 [javap 检查器](../tools/forge_client.py)对照被安装器实际打过补丁的客户端，验证阶段、区块过滤、玩家、信标和雾效目标。需要 JDK 中的 javap。安装版本不符或关键重载变化应报错，不切换到别的加载器。
 - 所有 ForgeBootstrap 目标（49 及以上）的测试探针等待标题页加载完成，再通过游戏自身的单人世界入口打开测试存档。1.20.4、1.20.6 和 1.21.5 均出现过 Quick Play 在战利品修改器就绪前启动集成服务器的问题。Forge 47 和 NeoForge 保留快速启动；该处理不打入 Halo 成品。
+- Forge 47 和 49 的隔离探针在本地集成服务器线程上用测试玩家本人的指令源搭建场景，不连续发送聊天包，避免 1.20.1 将同一刻的连续指令判为乱序并断开。仍需客户端实际收到场景并通过画面检查。
 
 ```text
 python tools/halo.py build forge-1.21.1
