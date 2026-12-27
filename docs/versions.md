@@ -226,6 +226,7 @@ python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录>
 python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --render cached --offline
 python tools/halo.py preflight forge-26.2 neoforge-26.2 --instance <Forge目录> --instance <NeoForge目录> --render direct --offline
 python tools/halo.py preflight --all --plan
+python tools/halo.py preflight-report
 ```
 
 - 点名目标、`--affected [基准]` 和 `--all` 三选一。后两者只选支持预检的版本，不会把其他版本算作通过。点名不支持的版本则报错。未提供 `--instance` 的 `--plan` 仅列出需要的 profile，不搜索本机目录。
@@ -235,6 +236,8 @@ python tools/halo.py preflight --all --plan
 - [组件选择器](../tools/fml_render.py)先检查本地成品，按渲染注册、客户端 tick 和 Mixin 的引用关系提取所需类，保留原始字节码、访问规则、Mixin 配置和白色纹理。测试探针调用成品的渲染注册和缓存维护，使用构建缓存里固定版本的 Kotlin 标准库与序列化库，记录来源 jar 的 SHA-256，并逐项比对探针内容。不会加载 Halo 的模组入口、KotlinMCUI 或伪造后端，不能验证完整安装链、菜单入口或光影。
 - 信标平台横跨四个区块，客户端确认相机落脚点、九块铁、玻璃和有效光柱连续 3 刻就绪后，使用原版流程重建一次可见性与网格。重建前不等待旧的全局渲染队列清空（NeoForge 1.21.7 曾在这里超时）。只有重建后场景仍完整、地形上传连续 3 刻完成才拍照。仍按原阈值检查截图；不依据像素重拍，也不能用服务端指令成功代替画面。
 - 逐个启动并记录结果，单项运行失败仍检查其余目标，最终返回非零。报告在 `build/production-test/preflight/batches/<时间>/report.html`，附截图、日志与 `summary.json`。FML 分包直接复制到 Linux 临时目录并核对摘要，报告中不再为每项测试保留整份游戏。**预检不写入 `status` 或候选验收记录。** 完整安装、光影与 UI 仍须通过下一节的实装回归。
+- 运行 `python tools/halo.py preflight-report` 离线生成 预检对照页 `build/production-test/preflight/compare.html` 和同目录的 `compare.json`，不启动客户端。每个原生目标并列显示回调、缓存和直绘，点击截图可打开原图。仅原版场景的 `--vanilla` 不参与比较。
+- 每列按批次时间选最新记录，失败、未完成或过期不会退回旧的通过记录。回调比对当前分发代码，组件另核对本地 jar 的 SHA-256、探针、缓存开关、日志和截图；更换来源 jar 后需重新运行对应的组件预检。报告只供排查，不检查本地源码是否已经重建。
 
 ### 隔离客户端回归
 

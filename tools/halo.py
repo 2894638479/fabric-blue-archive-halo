@@ -580,6 +580,7 @@ def main():
     selection(run)
     run.add_argument("--plan", action="store_true", help="show targets without running Gradle")
     run.add_argument("--offline", action="store_true")
+    commands.add_parser("preflight-report", help="compare recent native probes offline; not release evidence")
     preflight = commands.add_parser("preflight", help="batch isolated native probes; no Halo or UI verification")
     if sys.argv[1:2] == ["preflight"]:
         import native_preflight
@@ -590,6 +591,9 @@ def main():
         halo_matrix.configure(verify)
     args = parser.parse_args()
     targets = check(ROOT)
+    if args.command == "preflight-report":
+        import native_compare
+        return native_compare.run(targets)
     if args.command == "preflight":
         sys.exit(native_preflight.run(args, targets))
     if args.command == "verify":
