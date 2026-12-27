@@ -61,9 +61,13 @@ foreach ($entry in $targets.PSObject.Properties) {
 
 **1.21.9～1.21.11 的信标检查分两步。** 先在提取阶段过滤区块列表，后在 `submitBlockEntities` 尾部提交缓存。Fabric 提取入口为 Yarn 的 `fillBlockEntityRenderStates`；NeoForge 将原来的三参数方法改为转发，只有增加 `Frustum` 的四参数 `extractVisibleBlockEntities` 才调用 `SectionMesh.getRenderableBlockEntities`。升级时请核对打过 NeoForge 补丁的 `LevelRenderer`，不要只看方法名。三参数方法可以正常编译，但可选的注入会静默失效。
 
-Fabric 与 NeoForge 在 1.21.5～1.21.11 共享管线：装有 Iris 时复用原版半透明信标层和 Halo 白色纹理，写入 `POSITION_COLOR_TEXTURE_LIGHT_NORMAL` 四边形。使用自定义位置颜色管线时，光影开启后可能只剩暗色轮廓；不要仅确认几何可见，应对照关光影时的青色、品红和黄色。1.21.11 改从 `RenderLayers.beaconBeam` 取层，旧版由 `RenderLayer.getBeaconBeam` 提供。是否安装 Iris 由加载器查询（Fabric Loader 或 NeoForge ModList），不引入 Iris 类或必需依赖。NeoForge 这些目标仍需在匹配的 KotlinMCUI 后端发布后实测。
+Fabric、Forge 与 NeoForge 在 1.21.5～1.21.11 共享绘制代码。加载器检测到 Iris（Forge 也检测 Oculus）时，复用原版信标管线、Halo 白色纹理和 `POSITION_COLOR_TEXTURE_LIGHT_NORMAL` 四边形。1.21.11 从 `RenderLayers.beaconBeam` 取层，此前从 `RenderLayer.getBeaconBeam` 取层。不引入光影模组类或必需依赖。共享代码不代表各加载器都有可用光影组合或已实装验证。
 
-上述共享管线和 Fabric 26.x 未安装 Iris 时，用户关闭「透明」或「深度写入」仍可使用原有自定义混合或写入掩码。装有 Iris 时（包括关闭光影的情况）优先保留原版映射，不应用这两个自定义覆盖，也不修改配置文件。测试时请区分「光影调色导致颜色阈值未通过」与「光环彻底消失」。
+- 在上述光影兼容路径上，信标光环始终用半透明信标层。玩家每次绘制整组只选一次层：开启「深度写入」，且所有主环和子环都是固定不透明颜色、样式的最小和最大透明度系数都为 1 时，使用可写深度的原版不透明信标层。缓冲版本复用顶点消费者，队列版本保留选定的层，等实际派发时再获取消费者。
+- 只要一个环需要透明度、颜色未知，或关闭「深度写入」，玩家整组仍走原版半透明层。不可把所有光环都交给不透明层，否则关掉光影后脉冲和渐隐也会变实心。不要改写共享管线、用名称相同的自定义管线替代原对象，或仅凭几何轮廓判定光影正确。
+- 用 Complementary Reimagined r5.5.1 对比天空和灰墙：测试配置中不透明的黄色头环应在两种背景下均可见，品红外环应保留明暗变化。真实半透明配置在亮云前仍可能被冲淡；灰墙对照不能代替原始截图或把 REVIEW 改成 PASS。
+
+上述共享管线及 Fabric 26.x 在没有 Iris / Oculus 时沿用原有自定义混合或写入掩码。检测到光影模组时（包括关掉光影的情况），仅在上述条件下选择不同的原版层，不强制修改混合参数或配置文件。26.x 的管线选择不变。
 
 ## 截图判定与离线复查
 

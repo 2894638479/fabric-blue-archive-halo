@@ -2,7 +2,6 @@ package io.github.u2894638479.bahalo.render
 
 import io.github.u2894638479.bahalo.math.HaloColor
 import io.github.u2894638479.bahalo.useBeaconQuads
-import net.minecraft.client.render.VertexConsumer
 
 context(rp: RenderParam)
 fun renderRing(
@@ -10,7 +9,7 @@ fun renderRing(
     width: Double,
     sides: Int,
     columnSides: Int,
-    sharedConsumer: VertexConsumer? = null,
+    sharedPass: PlayerPass? = null,
     colorBy0to1: (Double) -> HaloColor
 ) {
     ringGeometry(
@@ -21,7 +20,7 @@ fun renderRing(
         colorAt = { colorBy0to1(it).argbInt },
         quads = useBeaconQuads,
         submit = { writeVertices ->
-            submitRing(sharedConsumer) { entry, consumer ->
+            submitRing(sharedPass) { entry, consumer ->
                 // The original stack can already be popped at dispatch time.
                 val matrix = entry.positionMatrix
                 writeVertices(RingVertexSink { x, y, z, argb ->

@@ -8,4 +8,5 @@ import net.minecraft.client.render.RenderSetup
 internal fun createRingLayer(name: String, pipeline: RenderPipeline): RenderLayer =
     RenderLayer.of(name, RenderSetup.builder(pipeline).expectedBufferSize(1536).translucent().build())
 
-internal fun vanillaRingLayer(): RenderLayer = RenderLayers.beaconBeam(Entry.texture, true)
+internal fun vanillaRingLayer(translucent: Boolean): RenderLayer =
+    RenderLayers.beaconBeam(Entry.texture, translucent)

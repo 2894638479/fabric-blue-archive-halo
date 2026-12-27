@@ -47,3 +47,17 @@ class RingInfo {
         override val maxSubRingNum get() = constraint.maxSubRingNum - 1
     }
 }
+
+// The whole player, including nested rings, shares a draw pass. A single fade
+// or unknown sample means we must preserve blending for that pass.
+internal fun List<RingInfo>.isOpaquePlayerGroup(): Boolean = isNotEmpty() && all { it.isOpaque() }
+
+private fun RingInfo.isOpaque(): Boolean {
+    val fixed = sampler as? ColorSampler.Fixed ?: return false
+    if ((fixed.color.rgbaInt and 0xff) != 255) return false
+    val solid = when (val effect = style) {
+        is RingStyle.Radar -> effect.minAlpha == 1.0 && effect.maxAlpha == 1.0
+        is RingStyle.Pulse -> effect.minAlpha == 1.0 && effect.maxAlpha == 1.0
+    }
+    return solid && subRings.all { it.ringInfo.isOpaque() }
+}

@@ -206,6 +206,38 @@ private fun radarOpacity() {
     check(alpha(0.0) == 153 && alpha(1.0) == 153)
 }
 
+private fun playerOpacity() {
+    fun solidRadar() = RingStyle.Radar().apply { minAlpha = 1.0; maxAlpha = 1.0 }
+    val ring = RingInfo()
+    val group = mutableListOf(ring)
+    check(!emptyList<RingInfo>().isOpaquePlayerGroup())
+    check(!group.isOpaquePlayerGroup())
+    ring.style = solidRadar()
+    check(group.isOpaquePlayerGroup())
+    ring.sampler = ColorSampler.Sample()
+    check(!group.isOpaquePlayerGroup())
+    val fixed = ColorSampler.Fixed()
+    ring.sampler = fixed
+    fixed.color = HaloColor.ofARGB(0xfeffff00.toInt())
+    check(!group.isOpaquePlayerGroup())
+    fixed.color = HaloColor.ofARGB(0xff000000.toInt())
+    val pulse = RingStyle.Pulse().apply { minAlpha = 1.0; maxAlpha = 1.0 }
+    val second = RingInfo().apply { style = pulse }
+    group.add(second)
+    check(group.isOpaquePlayerGroup())
+    pulse.minAlpha = 0.15
+    check(!group.isOpaquePlayerGroup())
+    pulse.minAlpha = 1.0
+    val child = SubRingInfo().apply { ringInfo.style = solidRadar() }
+    second.subRings.add(child)
+    check(group.isOpaquePlayerGroup())
+    val nested = SubRingInfo()
+    child.ringInfo.subRings.add(nested)
+    check(!group.isOpaquePlayerGroup())
+    nested.ringInfo.style = solidRadar()
+    check(group.isOpaquePlayerGroup())
+}
+
 private fun rosterBehavior() {
     val players = PlayerRings()
     val legacy = players.defaultRings()
@@ -330,6 +362,7 @@ fun main() {
     invalidAndStaleGroup()
     beaconToPlayerScaling()
     radarOpacity()
+    playerOpacity()
     rosterBehavior()
     malformedInput()
     checkEditorSessions()

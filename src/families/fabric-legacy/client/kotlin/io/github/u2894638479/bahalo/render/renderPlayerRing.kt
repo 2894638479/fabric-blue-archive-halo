@@ -10,12 +10,12 @@ fun renderPlayerRing(name: String, yawDegrees: Float, pitchDegrees: Float) {
     if (rings.isEmpty()) return
     val yaw = yawDegrees * PI / 180
     val pitch = pitchDegrees * PI / 180
-    // Buffered renderers share a strip per player. Queues defer consumer selection.
-    val consumer = ringVertexConsumer()
+    // Select once per player. Queues retain the layer, buffered renderers the consumer.
+    val pass = playerPass(rings)
     stack {
         ms.translate(0.0,1.5,0.0)
         rings.forEach {
-            renderRingInfo(it, emptyList(), yaw, pitch, consumer)
+            renderRingInfo(it, emptyList(), yaw, pitch, pass)
         }
     }
 }

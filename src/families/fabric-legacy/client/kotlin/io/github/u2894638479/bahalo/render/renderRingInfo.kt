@@ -3,7 +3,6 @@ package io.github.u2894638479.bahalo.render
 import io.github.u2894638479.bahalo.config.ColorSampler
 import io.github.u2894638479.bahalo.config.Config
 import io.github.u2894638479.bahalo.config.RingInfo
-import net.minecraft.client.render.VertexConsumer
 import net.minecraft.util.math.RotationAxis
 import org.joml.Vector4f
 import kotlin.math.PI
@@ -16,7 +15,7 @@ fun renderRingInfo(
     segments: List<ColorSampler.Segment>,
     yaw:Double = 0.0,
     pitch:Double = 0.0,
-    sharedConsumer: VertexConsumer? = null
+    sharedPass: PlayerPass? = null
 ) {
     val height = ringInfo.height
     stack {
@@ -38,7 +37,7 @@ fun renderRingInfo(
             ms.multiply(RotationAxis.POSITIVE_Y.rotation(rotation.toFloat()))
             // At the loop boundary the angle is zero even for reverse rotation.
             if (ringInfo.cycle < 0) ms.scale(-1f, 1f, 1f)
-            renderRing(ringInfo.radius, ringInfo.width, sides, columnSides, sharedConsumer) {
+            renderRing(ringInfo.radius, ringInfo.width, sides, columnSides, sharedPass) {
                 ringInfo.style.color(it, color)
             }
         }
@@ -48,7 +47,7 @@ fun renderRingInfo(
                 val rotation1 = rotation(tick, tickDelta, it.cycle)
                 ms.multiply(RotationAxis.POSITIVE_Y.rotation(rotation1.toFloat()))
                 ms.translate(0.0, 0.01, ringInfo.radius)
-                renderRingInfo(it.ringInfo, segments, sharedConsumer = sharedConsumer)
+                renderRingInfo(it.ringInfo, segments, sharedPass = sharedPass)
             }
         }
     }
