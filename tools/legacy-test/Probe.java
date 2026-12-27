@@ -13,6 +13,7 @@ import net.minecraft.class_276;
 import net.minecraft.class_310;
 import net.minecraft.class_318;
 import net.minecraft.class_437;
+import net.minecraft.class_2246;
 import net.minecraft.class_2338;
 import net.minecraft.class_2580;
 import net.minecraft.class_5498;
@@ -29,6 +30,8 @@ public final class Probe implements ClientModInitializer {
     private final String graphics = System.getProperty("halo.graphics", "none");
     private static final Path CONFIG = Path.of("config/blue-archive-halo-config.json");
     private java.nio.file.attribute.FileTime beforeOpen;
+    private static final class_2338 FLOOR = new class_2338(0, 210, 25);
+    private static final class_2338 FILTER = new class_2338(0, 197, 0);
     private static final class_2338 BEACON_POS = new class_2338(0, 196, 0);
     private static final class_2338 WALL_POS = new class_2338(8, 212, 17);
     private int ticks, delay, readyTicks;
@@ -112,8 +115,17 @@ public final class Probe implements ClientModInitializer {
         if (client.field_1687 == null || !(client.field_1687.method_8321(BEACON_POS) instanceof class_2580 beacon))
             return "beacon block entity";
         if (beacon.method_10937().isEmpty()) return "active beacon beam";
-        if (!client.field_1769.method_40050(BEACON_POS)) return "beacon chunk";
-        if (!client.field_1769.method_3281()) return "terrain uploads";
+        var world = client.field_1687;
+        if (!world.method_8320(FLOOR).method_27852(class_2246.field_10033)) return "camera floor";
+        if (!world.method_8320(FILTER).method_27852(class_2246.field_10248)) return "cyan filter";
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                if (!world.method_8320(new class_2338(x, 195, z)).method_27852(class_2246.field_10085))
+                    return "iron base";
+        // Old culled sections can keep the upload queue busy until reload().
+        // Only the rebuilt scene needs to finish meshing and uploading.
+        if (terrainRebuilt && !client.field_1769.method_40050(BEACON_POS)) return "beacon chunk";
+        if (terrainRebuilt && !client.field_1769.method_3281()) return "terrain uploads";
         return null;
     }
 
@@ -138,10 +150,12 @@ public final class Probe implements ClientModInitializer {
                     return;
                 }
                 waitingFor = null;
+                if (++readyTicks < 3) return;
                 // Commands can reach an initially empty section before its first mesh is
                 // ready. Rebuild once from the completed world, never in response to pixels.
                 if (!terrainRebuilt) {
                     terrainRebuilt = true;
+                    readyTicks = 0;
                     // Clear setup command feedback before the settling delay. Its overlay
                     // tints the iron platform on fast runs. Keep HUD visibility unchanged.
                     client.field_1705.method_1743().method_1808(false); // ChatHud.clear(false)
@@ -150,7 +164,6 @@ public final class Probe implements ClientModInitializer {
                     delay = 40;
                     return;
                 }
-                if (++readyTicks < 3) return;
                 System.out.println("HALOPROBE SCENE READY tick=" + ticks);
                 shot(client, "0000_beacon");
                 delay = 10; step = Step.TURN;
@@ -173,7 +186,7 @@ public final class Probe implements ClientModInitializer {
                 delay = 30; step = Step.BACKDROP;
             }
             case BACKDROP -> {
-                if (client.field_1687.method_8320(WALL_POS).method_26215()) return;
+                if (!client.field_1687.method_8320(WALL_POS).method_27852(class_2246.field_10038)) return;
                 client.field_1705.method_1743().method_1808(false);
                 client.field_1769.method_3279();
                 delay = 40; step = Step.CONTROL;
