@@ -4,13 +4,14 @@ ext.loomRepositories = { repos ->
     repos.maven { url = 'https://maven.architectury.dev/'; content { includeGroupByRegex 'dev[.]architectury.*' } }
     repos.maven { url = 'https://maven.fabricmc.net/' }
     repos.maven { url = 'https://libraries.minecraft.net/'; content { includeGroup 'com.mojang' } }
-    // These Forge tools are not Central artifacts; avoid one negative lookup per build.
-    repos.mavenCentral {
-        content {
-            excludeModule 'de.oceanlabs.mcp', 'mcinjector'
-            excludeModule 'net.minecraftforge', 'DiffPatch'
+    repos.mavenCentral()
+    // Forge-only tools must not go through the plugin portal, which can
+    // redirect missing modules to Central even with a mavenCentral filter.
+    repos.exclusiveContent {
+        forRepository { repos.maven { url = 'https://maven.minecraftforge.net/' } }
+        filter {
+            includeGroup 'net.minecraftforge'
+            includeModule 'de.oceanlabs.mcp', 'mcinjector'
         }
     }
-    repos.gradlePluginPortal()
-    repos.maven { url = 'https://maven.minecraftforge.net/' }
 }

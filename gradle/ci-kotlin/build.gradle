@@ -40,6 +40,7 @@ repositories.gradlePluginPortal {
     content {
         includeGroup 'net.neoforged.moddev'
         includeModule 'net.neoforged', 'moddev-gradle'
+        includeModule 'gradle.plugin.org.jetbrains.gradle.plugin.idea-ext', 'gradle-idea-ext'
     }
 }
 repositories.maven {
@@ -48,10 +49,6 @@ repositories.maven {
         includeGroupByRegex 'net[.]neoforged([.].*)?'
         includeGroup 'cpw.mods'
     }
-}
-repositories.maven {
-    url = 'https://maven.minecraftforge.net/'
-    content { includeGroup 'net.minecraftforge' }
 }
 loomRepositories(repositories)
 repositories.exclusiveContent {
@@ -89,7 +86,8 @@ def coordinates = [
     "org.jetbrains.kotlinx:kotlinx-serialization-json:${common.kotlin_serialization_version}",
     "fabric-loom:fabric-loom.gradle.plugin:${legacy.loom_version}",
     "net.fabricmc.fabric-loom:net.fabricmc.fabric-loom.gradle.plugin:${common.loom_version}",
-    "dev.architectury:architectury-loom:${architecturyLoomVersion}"
+    // Resolve the same POM-only marker as the Forge and NeoForge plugin blocks.
+    "dev.architectury.loom:dev.architectury.loom.gradle.plugin:${architecturyLoomVersion}"
 ]
 // The published ModDevGradle plugin has only a shadowed runtime variant.
 def moddev = configurations.detachedConfiguration(dependencies.create(
