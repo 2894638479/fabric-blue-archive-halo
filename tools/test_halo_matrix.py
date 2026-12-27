@@ -331,22 +331,28 @@ class MatrixTests(unittest.TestCase):
         shots.mkdir()
         for name in ("0000_beacon", "0001_player"):
             (shots / (name + ".png")).write_bytes(b"image")
-        state = "HALOPROBE GRAPHICS 0000_beacon shaders=true\nHALOPROBE GRAPHICS 0001_player shaders=true\n"
+        state = ("HALOPROBE GRAPHICS 0000_beacon shaders=true pack=Test.zip\n"
+                 "HALOPROBE GRAPHICS 0001_player shaders=true pack=Test.zip\n")
         judge = matrix.legacy.judge
         with self.assertRaisesRegex(ValueError, "0002_backdrop"):
-            judge(self.root, state + "HALOPROBE PASS bare", 0, "bare", "shader", None)
-        state += "HALOPROBE GRAPHICS 0002_backdrop shaders=true\n"
+            judge(self.root, state + "HALOPROBE PASS bare", 0, "bare", "shader", None, "Test.zip")
+        off = state.replace("true", "false").replace("Test.zip", "") + "HALOPROBE PASS bare"
+        self.assertEqual(judge(self.root, off, 0, "bare", "iris-off", None), "PASS")
+        state += "HALOPROBE GRAPHICS 0002_backdrop shaders=true pack=Test.zip\n"
         (shots / "0002_backdrop.png").write_bytes(b"image")
         log = state + "HALOPROBE PASS bare"
-        self.assertEqual(judge(self.root, log, 0, "bare", "shader", None), "PASS")
-        self.assertEqual(judge(self.root, log.replace("true", "false"), 0, "bare", "iris-off", None), "PASS")
-        self.assertEqual(judge(self.root, state + "HALOPROBE REVIEW bare", 0, "bare", "shader", None), "REVIEW")
+        self.assertEqual(judge(self.root, log, 0, "bare", "shader", None, "Test.zip"), "PASS")
+        with self.assertRaisesRegex(ValueError, "Unverified Iris state"):
+            judge(self.root, log.replace("true", "false").replace("Test.zip", ""), 0, "bare", "iris-off", None)
+        self.assertEqual(judge(self.root, state + "HALOPROBE REVIEW bare", 0, "bare", "shader", None, "Test.zip"), "REVIEW")
         for bad, code in [(log, 1), (log.replace("true", "false", 1), 0), (state, 0),
+                          (log.replace("Test.zip", "Another.zip", 1), 0),
+                          (log.replace("Test.zip", "Test.zip.old"), 0),
                           (log.split("\n", 1)[1], 0), (log + "\nHALOPROBE FAIL", 0),
                           (log + "\nCannot read blue-archive-halo-beacon-cache.json; using defaults", 0),
                           (log + "\nCannot save blue-archive-halo-config.json", 0)]:
             with self.subTest(bad=bad, code=code), self.assertRaises(ValueError):
-                judge(self.root, bad, code, "bare", "shader", None)
+                judge(self.root, bad, code, "bare", "shader", None, "Test.zip")
         with self.assertRaises(ValueError):
             judge(self.root, "HALOPROBE REVIEW bare", 0, "bare", "none", None)
 

@@ -84,21 +84,7 @@ abstract class Probe {
     }
 
     private void scene(String name) throws Exception {
-        if (shader || mode.equals("iris-off")) {
-            // Both Iris and Oculus expose the same API. Check at capture, not just boot:
-            // a pack can fall back during a world reload.
-            var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-            var instance = api.getMethod("getInstance").invoke(null);
-            boolean active = (boolean) api.getMethod("isShaderPackInUse").invoke(instance);
-            if (active != shader) throw new AssertionError("Unexpected shader state: " + active);
-            if (active) {
-                Object pack = Class.forName("net.irisshaders.iris.Iris").getMethod("getCurrentPackName").invoke(null);
-                if (!System.getProperty("halo.pack").equals(pack))
-                    throw new AssertionError("Unexpected shader pack: " + pack);
-            }
-            System.out.println("FMLPROBE graphics=" + name + " shaders=" + active + " pack="
-                    + System.getProperty("halo.pack", ""));
-        }
+        if (shader || mode.equals("iris-off")) HaloGraphics.check("FMLPROBE graphics=" + name, shader);
         capture(name);
     }
 

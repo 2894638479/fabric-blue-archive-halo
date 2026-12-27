@@ -16,7 +16,7 @@ import forge_client
 import halo
 import halo_isolated
 import halo_report
-from halo_production import ROOT, WORK, cached_mod, configure_shader, digest
+from halo_production import ROOT, WORK, cached_mod, configure_shader, digest, verify_graphics
 from legacy_production import CONFIG, create_world, world_version
 
 PROBE = ROOT / "tools/fml-test"
@@ -389,7 +389,8 @@ def compile_probe(folder, target, cp, formats, payload=None):
         view = PROBE / "official" / official_view(target) / "View.java"
     cmd = ["javac", "--release", str(release), "-proc:none", "-encoding", "UTF-8",
            "-cp", os.pathsep.join(map(str, cp)), "-d", classes, driver_source, view, *extra,
-           PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java"]
+           PROBE / "Probe.java", guard, ROOT / "src/clientTest/java/test/HaloPixels.java",
+           ROOT / "src/clientTest/java/test/HaloGraphics.java"]
     with (folder / "javac.log").open("wb") as stream:
         compiled = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -432,10 +433,7 @@ def verify_result(folder, mode, code, pack=None):
                 "FMLPROBE GuiEntry count=1", "FMLPROBE nativeMenu=" + str(full).lower(),
                 "FMLPROBE saved/reloaded HUD restored", "FMLPROBE REVIEW shader" if review else "FMLPROBE PASS " + mode]
     if mode in ("iris-off", "shader"):
-        if bool(pack) != (mode == "shader"):
-            raise ValueError("Missing or unexpected shader pack")
-        for name in ("beacon", "player"):
-            required.append(f"FMLPROBE graphics={name}.png shaders={str(bool(pack)).lower()} pack={pack or ''}")
+        verify_graphics(log, "FMLPROBE graphics=", ("beacon.png", "player.png"), mode, pack)
     if mode == "edit":
         required += ["FMLPROBE list opened Halo", "FMLPROBE preview and edit persisted clientCache=false"]
     if mode == "direct":

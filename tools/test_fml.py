@@ -694,7 +694,8 @@ class FmlTests(unittest.TestCase):
             path.write_text(log, encoding="utf8")
             self.assertEqual(fml_smoke.verify_result(folder, "shader", 0, "Test.zip"), "PASS")
             for change in [log.replace("player.png shaders=true", "player.png shaders=false"),
-                           log.replace("Test.zip", "Other.zip"), log.replace("beacon.png", "player.png")]:
+                           log.replace("Test.zip", "Other.zip"), log.replace("Test.zip", "Test.zip.old"),
+                           log.replace("beacon.png", "player.png")]:
                 path.write_text(change, encoding="utf8")
                 with self.assertRaises(ValueError):
                     fml_smoke.verify_result(folder, "shader", 0, "Test.zip")

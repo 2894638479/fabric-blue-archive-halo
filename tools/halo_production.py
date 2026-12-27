@@ -49,7 +49,7 @@ def load_driver(folder, target, props, *, root=ROOT):
         if driver["sha256"] != digest(jar):
             raise ValueError("driver jar hash mismatch")
         required = {"test/HaloTest.class", "test/HaloUiTest.class", "test/HaloPixels.class",
-                    "test/HaloCapture.class", "test/mixin/NoCursorMixin.class"}
+                    "test/HaloCapture.class", "test/HaloGraphics.class", "test/mixin/NoCursorMixin.class"}
         with zipfile.ZipFile(jar) as archive:
             if not required.issubset(archive.namelist()):
                 raise ValueError("incomplete driver jar")
@@ -194,13 +194,29 @@ def configure_shader(folder, pack):
     (folder / "config/iris.properties").write_text(props, encoding="utf8")
 
 
-def judge(folder, code, profile, sha):
+def verify_graphics(log, prefix, names, profile, pack):
+    """Require the requested state and exact pack once per capture, in order."""
+    active = profile == "shader"
+    if bool(pack) != active:
+        raise ValueError("Missing or unexpected shader pack")
+    actual = [line.split(prefix, 1)[1] for line in log.splitlines() if prefix in line]
+    expected = [f"{name} shaders={str(active).lower()} pack={pack or ''}" for name in names]
+    if actual != expected:
+        raise ValueError(f"Unverified Iris state: expected {expected}, found {actual[:4]}")
+
+
+def judge(folder, code, profile, sha, pack=None):
     text = (folder / "run.log").read_text(encoding="utf8", errors="replace")
     if code != 0:
         return "FAIL", f"游戏退出码 {code}，见日志"
     marker = f"HALOTEST ENV profile={profile} sha256={sha} shaders={str(profile == 'shader').lower()}"
     if marker not in text:
         return "FAIL", "未证实正式加载路径、候选包哈希或光影状态"
+    if profile in ("shader", "iris-off"):
+        try:
+            verify_graphics(text, "HALOTEST GRAPHICS ", ("0000_beacon", "0001_player"), profile, pack)
+        except ValueError as exc:
+            return "FAIL", str(exc)
     for name in ("beacon", "player"):
         paths = list((folder / "screenshots").glob(f"*_{name}.png"))
         if len(paths) != 1 or not paths[0].is_file() or not paths[0].stat().st_size:
@@ -234,13 +250,15 @@ def quiet_client(folder, driver):
     return {**os.environ, "ALSOFT_DRIVERS": "null"}
 
 
-def launch(folder, runtime, mc, profile, sha, *, ui_binary=None, isolated=None):
+def launch(folder, runtime, mc, profile, sha, *, ui_binary=None, isolated=None, pack=None):
     environment = quiet_client(folder, "halo-client-test.jar")
     cp, assets, index = runtime
     args = [
         "-Xmx3G", "-XX:ActiveProcessorCount=5", "--enable-native-access=ALL-UNNAMED",
         "--sun-misc-unsafe-memory-access=allow", "-Dfabric.development=false",
     ]
+    if pack:
+        args.append("-Dhalo.pack=" + pack)
     if ui_binary:
         args += ["-Dhalo.ui=" + profile, "-Dhalo.jar=" + str(ui_binary)]
     else:
@@ -259,7 +277,7 @@ def launch(folder, runtime, mc, profile, sha, *, ui_binary=None, isolated=None):
     code = run_client(folder, args, "java", environment, 600, isolated)
     if ui_binary:
         return judge_ui(folder, code, profile)
-    return judge(folder, code, profile, sha)
+    return judge(folder, code, profile, sha, pack)
 
 
 def run_client(folder, args, java, environment, timeout, isolated):
@@ -324,7 +342,8 @@ def run_case(folder, profile, pack, mc, mods, binary, sha, runtime, deps, *, iso
         if digest(copied) != sha:
             raise ValueError("Binary changed during verification")
         case["result"], case["reason"] = launch(folder, runtime, mc, profile, sha,
-                                               ui_binary=copied if ui else None, isolated=isolated)
+                                               ui_binary=copied if ui else None, isolated=isolated,
+                                               pack=case["shader"])
     except FileNotFoundError as exc:
         case.update(result="FAIL" if (folder / "run.log").exists() else "BLOCKED", reason=str(exc))
     except (OSError, ValueError, subprocess.TimeoutExpired, KeyError, zipfile.BadZipFile) as exc:

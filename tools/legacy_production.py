@@ -11,7 +11,7 @@ import subprocess
 import zipfile
 
 from halo_production import (ROOT, WORK, cached_mod, classpath, configure_shader, digest, graphics_mods,
-                             quiet_client, ui_mods, default_modes, run_client)
+                             quiet_client, ui_mods, default_modes, run_client, verify_graphics)
 import halo
 import halo_report
 import halo_isolated
@@ -111,7 +111,7 @@ def prepare(batch, cache, target, api, loader):
     compile_log = subprocess.run(
         ["javac", "--release", "17", "-proc:none", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, cp)),
          "-d", classes, ROOT / "tools/legacy-test/Probe.java", ROOT / "tools/legacy-test/NoCursorMixin.java",
-         ROOT / "src/clientTest/java/test/HaloPixels.java"],
+         ROOT / "src/clientTest/java/test/HaloPixels.java", ROOT / "src/clientTest/java/test/HaloGraphics.java"],
         # javac can use the Windows code page for diagnostics even under PYTHONUTF8=1.
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         encoding="locale", errors="replace")
@@ -127,7 +127,7 @@ def prepare(batch, cache, target, api, loader):
     return mapping, driver
 
 
-def launch(folder, args, mode, runtime, binary, *, graphics="none"):
+def launch(folder, args, mode, runtime, binary, *, graphics="none", pack=None):
     environment = quiet_client(folder, "halo-probe.jar")
     cp, assets, index = runtime
     options = ["-Xmx2304m", "-XX:ActiveProcessorCount=4", "-Dfabric.development=false",
@@ -137,12 +137,14 @@ def launch(folder, args, mode, runtime, binary, *, graphics="none"):
                "--username", "HaloTest", "--version", args.mc, "--accessToken", "0", "--gameDir", str(folder),
                "--assetsDir", str(assets), "--assetIndex", index, "--width", "960", "--height", "540",
                "--quickPlaySingleplayer", "HaloTest"]
+    if pack:
+        options.insert(0, "-Dhalo.pack=" + pack)
     code = run_client(folder, options, args.java, environment, 360, getattr(args, "isolated", None))
     log = (folder / "run.log").read_text(errors="replace", encoding="utf8")
-    return judge(folder, log, code, mode, graphics, args.baseline)
+    return judge(folder, log, code, mode, graphics, args.baseline, pack)
 
 
-def judge(folder, log, code, mode, graphics, baseline):
+def judge(folder, log, code, mode, graphics, baseline, pack=None):
     review = graphics == "shader" and f"HALOPROBE REVIEW {mode}" in log
     if "Mod blue-archive-halo provides a broken implementation of ModMenuApi" in log:
         raise ValueError("Mod Menu rejected the Halo entrypoint")
@@ -152,10 +154,7 @@ def judge(folder, log, code, mode, graphics, baseline):
     if graphics == "shader":
         shots.append("0002_backdrop")
     if graphics != "none":
-        active = str(graphics == "shader").lower()
-        for name in shots:
-            if f"HALOPROBE GRAPHICS {name} shaders={active}" not in log:
-                raise ValueError(f"Unverified Iris state: {name}")
+        verify_graphics(log, "HALOPROBE GRAPHICS ", shots, graphics, pack)
     if ("load config failed" in log or (baseline and "load cache failed" in log)
             or any(f"Cannot {action} {file}" in log for action in ("read", "save") for file in (CONFIG, BEACONS))):
         raise ValueError("Failed to load or save Halo test data")
@@ -263,7 +262,7 @@ def run(args, batch, *, cases=None, expected_sha=None):
             (folder / "options.txt").write_text(
                 "renderDistance:5\nsimulationDistance:5\nmaxFps:60\npauseOnLostFocus:false\n"
                 "enableVsync:false\ntutorialStep:none\nonboardAccessibility:false\nguiScale:2\n", encoding="ascii")
-            status = launch(folder, args, mode, runtime, binary, graphics=graphics)
+            status = launch(folder, args, mode, runtime, binary, graphics=graphics, pack=result["shader"])
             if profile == "direct" and json.loads(config.read_text(encoding="utf8"))["special"].get("clientCache") is not False:
                 raise ValueError("Direct test did not preserve clientCache=false")
             if args.baseline:

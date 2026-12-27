@@ -23,15 +23,20 @@ public final class HaloTest implements FabricClientGameTest {
     private static Path capture(ClientGameTestContext context, String name) {
         var path = Path.of("screenshots", name + ".png");
         var done = new CompletableFuture<Path>();
-        context.runOnClient(client -> Screenshot.takeScreenshot(HaloCapture.target(client), image -> {
-            try (image) {
-                Files.createDirectories(path.getParent());
-                image.writeToFile(path);
-                done.complete(path);
-            } catch (IOException | RuntimeException ex) {
-                done.completeExceptionally(ex);
-            }
-        }));
+        context.runOnClient(client -> {
+            String profile = System.getProperty("halo.profile");
+            if ("shader".equals(profile) || "iris-off".equals(profile))
+                HaloGraphics.check("HALOTEST GRAPHICS " + name, profile.equals("shader"));
+            Screenshot.takeScreenshot(HaloCapture.target(client), image -> {
+                try (image) {
+                    Files.createDirectories(path.getParent());
+                    image.writeToFile(path);
+                    done.complete(path);
+                } catch (IOException | RuntimeException ex) {
+                    done.completeExceptionally(ex);
+                }
+            });
+        });
         context.waitFor(client -> done.isDone(), 100);
         return done.join();
     }
@@ -69,10 +74,8 @@ public final class HaloTest implements FabricClientGameTest {
                 System.out.println("HALOTEST PIPELINE " + halo.pipeline().getLocation());
             });
             if (evidence) {
-                boolean shaderInUse = !profile.equals("vanilla") && irisShaderPackInUse();
-                boolean expected = profile.equals("shader");
-                if (shaderInUse != expected) throw new AssertionError("Expected shader pack in use=" + expected + ", got " + shaderInUse);
-                System.out.println("HALOTEST ENV profile=" + profile + " sha256=" + sha256 + " shaders=" + shaderInUse);
+                System.out.println("HALOTEST ENV profile=" + profile + " sha256=" + sha256
+                        + " shaders=" + profile.equals("shader"));
             }
             if (!HaloPixels.check(readPixels(beacon), readPixels(player), "shader".equals(profile))) {
                 if ("shader".equals(profile)) review = true;
@@ -108,14 +111,6 @@ public final class HaloTest implements FabricClientGameTest {
             if (iris != graphics || sodium != graphics) throw new AssertionError("Wrong Iris/Sodium set for " + profile);
             return actual;
         } catch (Exception e) { throw new AssertionError("Unable to verify Halo mod SHA-256", e); }
-    }
-
-    private static boolean irisShaderPackInUse() {
-        try {
-            Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-            Object instance = api.getMethod("getInstance").invoke(null);
-            return (boolean) api.getMethod("isShaderPackInUse").invoke(instance);
-        } catch (ReflectiveOperationException e) { throw new AssertionError("Cannot query IrisApi shader state", e); }
     }
 
     private static java.awt.image.BufferedImage readPixels(Path screenshot) {

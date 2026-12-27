@@ -43,7 +43,7 @@ public final class Probe implements ClientModInitializer {
     private void shot(class_310 client, String name) throws ReflectiveOperationException {
         // The named screenshot overload gained a scale argument. Use Minecraft's
         // default scale of 1 and keep the same filenames across both signatures.
-        verifyGraphics(name);
+        if (!graphics.equals("none")) HaloGraphics.check("HALOPROBE GRAPHICS " + name, graphics.equals("shader"));
         Consumer<Object> done = result -> System.out.println("HALOPROBE SHOT " + name);
         try {
             class_318.class.getMethod("method_22690", File.class, String.class, class_276.class, int.class, Consumer.class)
@@ -52,17 +52,6 @@ public final class Probe implements ClientModInitializer {
             class_318.class.getMethod("method_22690", File.class, String.class, class_276.class, Consumer.class)
                     .invoke(null, new File("."), name + ".png", client.method_1522(), done);
         }
-    }
-
-    // Iris is present only in the two graphics profiles. Query it at capture, not
-    // on startup: a shader can fail to compile or fall back during world reload.
-    private void verifyGraphics(String shot) throws ReflectiveOperationException {
-        if (graphics.equals("none")) return;
-        var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-        var instance = api.getMethod("getInstance").invoke(null);
-        boolean active = (boolean) api.getMethod("isShaderPackInUse").invoke(instance);
-        if (active != graphics.equals("shader")) throw new AssertionError("Unexpected shader state: " + active);
-        System.out.println("HALOPROBE GRAPHICS " + shot + " shaders=" + active);
     }
 
     private void verifyMods() throws Exception {

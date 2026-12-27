@@ -27,7 +27,7 @@ class PreparedDriverTests(unittest.TestCase):
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_bytes(b"source")
         with zipfile.ZipFile(self.jar, "w") as z:
-            for cls in ["HaloTest", "HaloUiTest", "HaloCapture", "HaloPixels", "mixin/NoCursorMixin"]:
+            for cls in ["HaloTest", "HaloUiTest", "HaloCapture", "HaloPixels", "HaloGraphics", "mixin/NoCursorMixin"]:
                 z.writestr(f"test/{cls}.class", b"code")
         self.data = {
             "minecraft": "26.1.1", "cache": str(self.root),
@@ -99,7 +99,9 @@ class ProductionTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.log = self.root / "run.log"
         self.sha = "a" * 64
-        self.env = f"HALOTEST ENV profile=shader sha256={self.sha} shaders=true\n"
+        self.env = ("HALOTEST GRAPHICS 0000_beacon shaders=true pack=Test Pack.zip\n"
+                    "HALOTEST GRAPHICS 0001_player shaders=true pack=Test Pack.zip\n"
+                    f"HALOTEST ENV profile=shader sha256={self.sha} shaders=true\n")
         (self.root / "screenshots").mkdir()
         for view in ("beacon", "player"):
             (self.root / f"screenshots/000_{view}.png").write_bytes(b"test")
@@ -138,17 +140,28 @@ class ProductionTests(unittest.TestCase):
     def test_production_evidence(self):
         def status(text, code=0):
             self.log.write_text(text, encoding="utf8")
-            return prod.judge(self.root, code, "shader", self.sha)[0]
+            return prod.judge(self.root, code, "shader", self.sha, "Test Pack.zip")[0]
 
         ok = self.env + "HALOTEST PASS"
         self.assertEqual(status(ok), "PASS")
         self.assertEqual(status(self.env + "HALOTEST REVIEW"), "REVIEW")
         self.assertEqual(status(ok, code=1), "FAIL")
         for bad in ("HALOTEST PASS", self.env, ok.replace("true", "false"),
+                    ok.split("\n", 1)[1], ok.replace("Test Pack.zip", "Test Pack.zip.old", 1),
+                    ok.replace("0001_player", "0000_beacon"), ok.replace("true", "false", 1),
                     ok.replace(self.sha, "b" * 64), ok.replace("shader ", "iris-off ")):
             self.assertEqual(status(bad), "FAIL")
         (self.root / "screenshots/000_player.png").unlink()
         self.assertEqual(status(ok), "FAIL")
+
+    def test_shader_evidence_cannot_claim_another_profile_or_pack(self):
+        log = self.env + "HALOTEST PASS"
+        self.log.write_text(log, encoding="utf8")
+        self.assertEqual(prod.judge(self.root, 0, "shader", self.sha)[0], "FAIL")
+        off = log.replace("profile=shader", "profile=iris-off").replace("true", "false").replace("Test Pack.zip", "")
+        self.log.write_text(off, encoding="utf8")
+        self.assertEqual(prod.judge(self.root, 0, "iris-off", self.sha)[0], "PASS")
+        self.assertEqual(prod.judge(self.root, 0, "iris-off", self.sha, "Test Pack.zip")[0], "FAIL")
 
     def test_launcher_fallback_requires_mojang_hash(self):
         loader = self.root / "loader.jar"
