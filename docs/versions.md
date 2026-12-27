@@ -105,6 +105,7 @@ python tools/halo.py verify --all --plan
 | 26.1 | 62.0.9 | 26.1.0.19-beta | 同上 | 同上 |
 
 - [Forge](../builds/forge-modern/build.gradle) 使用 ForgeGradle 7.0.42，Mavenizer 首次生成游戏依赖需要额外时间和内存（反编译堆上限 4G）。[NeoForge](../builds/neoforge-modern/build.gradle) 使用 ModDevGradle 2.0.151 和 FML 11，直接打二进制补丁。两者[共用构建逻辑](../gradle/halo-fml-modern.gradle)，从相应适配器的 official access widener 生成并打包同一份 `META-INF/accesstransformer.cfg`。
+- Forge 26.x 即使已有成品，Mavenizer 仍可能需要刷新启动器清单。若 `--offline` 失败且日志同时指向 `downloadLauncherManifest` 和 `Offline mode is enabled`，联网后只重跑对应目标（如 `python tools/halo.py build forge-26.2`），无需清空整个 Gradle 缓存。离线测试客户端与离线构建是两件事。
 - `RenderSetupMixin` 在构造完成时读取实际的 `textures`，不再复制不同加载器的参数列表。用 `python tools/halo.py build` 而不是只运行 Gradle：[校验器](../tools/fml_modern.py) 对照两个加载器各自打过补丁的游戏字节码，检查唯一的构造器、纹理字段、玩家和信标重载、雾效调用点。
 
 #### Java 25 原生环境预检
@@ -311,6 +312,7 @@ python tools/halo.py verify --native build/native.json --candidate <候选目录
 
 - 产物列检查正式 jar 的内容和元数据，不代表已按当前源码重建。缺失或校验失败的包不继承历史实测。日常修改先 `build --affected`，再 `verify --affected`。
 - 汇总 `verify` 在 `build/production-test/matrix/<日期-时间-微秒>` 下生成的批次及单独的 `fml` 用例。目标、MC、文件名、SHA-256 必须都与所选 jar 对应。按运行环境、模式和光影包名分别取最新记录；失败、缺依赖和待复核都不会被旧的成功覆盖。移除截图、日志或实例内 jar 后，相关成功记录会降为 `REVIEW`。查看具体环境、依赖和图像请点结果链接。
+- 展开「渲染对照」，在同一行查看本体、直绘、关闭光影和不同光影包的实装结果。可以切换第三人称、信标、灰墙对照或只显示有未通过记录的行。每张图都来自该栏最近一次检查；新检查缺图时不会借用旧图。运行环境分行展示，包名相同时留意包的 SHA-256 前缀。Fabric 光影包缺失、摘要不符，或 1.x 光影缺少灰墙截图时，原来的 PASS 也会变成 REVIEW。
 - 发布资格来自目标表和依赖审核，不因本地测试自动放行；报告不查询商店发布状态。只测过软件渲染不代表已测过真实显卡。
 
 显式加 `--modrinth <独立Headless.jar> <组合包.jar>` 可联网核对 Modrinth 版本标注。先检查两个本地文件是否与仓库的 SHA-256 一致，再对独立后端、组合包和组合包内的 Core 分别按 SHA-512 查询公开元数据。只发送摘要，不上传文件；不会更改目标表或发布。结果另存为 `status-modrinth.html` 和 JSON。版本标注不齐全不等于渲染不兼容。

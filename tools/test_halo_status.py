@@ -68,17 +68,64 @@ class StatusTests(unittest.TestCase):
 
     def test_pack_results_and_registries_remain_separate(self):
         self.record(1, "shader", shader="A.zip")
-        self.record(2, "shader", shader="B<1>.zip")
+        self.record(2, "shader", "BLOCKED", shader="B<1>.zip")
         self.record(3, "shader", "REVIEW", shader="A.zip")
         self.record(4, "iris-off")
         cases = self.records()
         self.assertEqual({c["pack"]: c["result"] for c in cases},
-                         {"A.zip": "REVIEW", "B<1>.zip": "PASS", "": "PASS"})
+                         {"A.zip": "REVIEW", "B<1>.zip": "BLOCKED", "": "PASS"})
         row = dict(**self.binary, cases=cases, releaseReady=False, backend=None, family="fabric-modern")
         html = status.render(dict(commit=None, targets={self.target: row}))
         self.assertIn("B&lt;1&gt;.zip", html)
         self.assertIn("仅构建", html)
         self.assertNotIn("可列候选", html)
+
+    def test_shader_pass_needs_exact_staged_pack_and_legacy_backdrop(self):
+        pack = "Test Pack.zip"
+        digest = hashlib.sha256(b"shader").hexdigest()
+        folder = self.record(1, "shader", shader=pack, shader_sha256=digest)
+        self.assertEqual(self.records()[0]["result"], "REVIEW")
+        (folder / "shaderpacks").mkdir()
+        file = folder / "shaderpacks" / pack
+        file.write_bytes(b"shader")
+        self.assertEqual(self.records()[0]["result"], "PASS")
+        file.write_bytes(b"changed")
+        self.assertEqual(self.records()[0]["result"], "REVIEW")
+        # A case may not borrow a matching archive outside its own shaderpacks.
+        (folder / pack).write_bytes(b"shader")
+        metadata = folder / "case.json"
+        data = json.loads(metadata.read_bytes())
+        data["shader"] = "../" + pack
+        metadata.write_text(json.dumps(data), encoding="utf8")
+        self.assertEqual(self.records()[0]["result"], "REVIEW")
+
+        self.target = "fabric-1.21.7"
+        self.selected = {self.target: self.binary}
+        older = self.record(2, "shader", shader=pack, shader_sha256=digest, minecraft="1.21.7")
+        (older / "shaderpacks").mkdir()
+        (older / "shaderpacks" / pack).write_bytes(b"shader")
+        self.assertEqual(self.records()[0]["result"], "REVIEW")
+        (older / "screenshots/0002_backdrop.png").write_bytes(b"png")
+        self.assertEqual(self.records()[0]["result"], "PASS")
+
+    def test_comparison_keeps_the_latest_negative_and_separate_environments(self):
+        self.record(1)
+        self.record(2, result="FAIL")
+        self.record(3, runtime="windows")
+        self.record(4, "menu")
+        self.record(5, "shader", "BLOCKED", shader='A<bad>.zip')
+        row = {"cases": self.records()}
+        page = status.comparison({"targets": {self.target: row}})
+        self.assertNotIn("20261201-", page)
+        self.assertNotIn("20261204-", page)
+        self.assertIn("20261202-120000-000000/fabric-26.1.1/01-bare/screenshots/test_player.png", page)
+        self.assertIn("20261203-120000-000000/fabric-26.1.1/01-bare/screenshots/test_beacon.png", page)
+        self.assertIn("A&lt;bad&gt;.zip", page)
+        self.assertNotIn("A<bad>.zip", page)
+        self.assertIn('class="FAIL"', page)
+        self.assertIn('class="attention"', page)
+        self.assertIn('class="clean"', page)
+        self.assertEqual(status.comparison({"targets": {}}), "")
 
     def test_public_coverage_does_not_change_release_approval(self):
         targets = {self.target: dict(minecraft="26.1.1", family="fabric-modern", releaseReady=False)}

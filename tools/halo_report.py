@@ -2,6 +2,7 @@
 """Generate a local HTML smoke-evidence report for Halo case folders."""
 from __future__ import annotations
 
+import hashlib
 import html
 import fml
 import json
@@ -22,6 +23,24 @@ def esc(value: object) -> str:
 
 def local_url(path: Path, root: Path) -> str:
     return quote(path.relative_to(root).as_posix(), safe="/._-()")
+
+
+def shader_evidence(folder: Path, data: dict, backdrop: Path) -> bool:
+    """Recheck the staged Fabric pack, not a similarly named file outside this case."""
+    name = data.get("shader")
+    if (not isinstance(name, str) or not name.lower().endswith(".zip")
+            or any(c in name for c in "/\\:") or not data.get("shader_sha256")):
+        return False
+    try:
+        if str(data.get("minecraft", "")).startswith("1.") and not (backdrop.is_file() and backdrop.stat().st_size):
+            return False
+        path = folder / "shaderpacks" / name
+        if not path.is_file() or path.resolve().parent != folder.resolve() / "shaderpacks":
+            return False
+        with path.open("rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest() == data["shader_sha256"]
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def collect(root: Path, *, matrix=False) -> list[dict]:
@@ -52,6 +71,9 @@ def collect(root: Path, *, matrix=False) -> list[dict]:
                 or (ui_only and not (folder / "run.log").is_file())
                 or (data.get("profile") == "full" and (not ui.is_file() or not ui.stat().st_size))):
             status = "REVIEW" if status == "PASS" else status
+        if not native and status == "PASS" and data.get("profile") == "shader":
+            if not shader_evidence(folder, data, backdrop):
+                status = "REVIEW"
         if native and status == "PASS":
             try:
                 proof = fml.proof(folder, data["mode"], data.get("shader"))
@@ -117,7 +139,7 @@ def render(root: Path, cases: list[dict]) -> str:
         status = case["status"]
         reason = str(d.get("reason", "—"))
         if status == 'REVIEW' and str(d.get('result', '')).upper() == 'PASS':
-            reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复，或日志和安装文件未通过校验，不能判定通过"
+            reason = (reason + "；" if reason != "—" else "") + "截图缺失、重复，或日志、光影包和安装文件未通过校验，不能判定通过"
         shots = []
         images = [("信标截图", "beacon"), ("玩家截图", "player"),
                   ("灰色背景对照（不参与判定）", "backdrop"), ("配置页", "ui")]
