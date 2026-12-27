@@ -10,7 +10,9 @@
 - 预下载工程从 Fabric Language Kotlin 的依赖图读取序列化 JVM 版本，补齐同版本的多平台元数据；并从 JitPack 预取已固定版本的 KotlinMCUI Core，解析编译时所需的 API 变体及其 SLF4J 依赖。不下载图形或 Headless 后端，不改 Halo 的依赖版本。
 - Forge / NeoForge 1.x 与预下载工程共用 [Loom 版本和仓库](../gradle/halo-architectury.gradle)。各版本独立解析，避免依赖仲裁丢掉旧版。升级 Loom 时要复查所需的 `kotlin-metadata-jvm` 和 `annotations` 版本。加载器分发包与对应的 `net.neoforged:neoform`、`de.oceanlabs.mcp:mcp_config` 映射包不向 Central 查询，以免对无关仓库的限流阻止正常解析。
 - Architectury Loom 的插件依赖和 CI 预下载都把 `net.minecraftforge` 及 `de.oceanlabs.mcp:mcinjector` 限定在 Forge 仓库。仅在 Central 中排除 `DiffPatch` 等模块不够：插件门户也可能把请求转发到 Central。预下载从 `dev.architectury.loom` 的插件标记 POM 开始解析，避免只缓存实现 JAR、全新 Gradle 用户目录仍需请求标记。
-- 预下载工程按 CI 构建计划和 `gradle/targets.json` 选择加载器。Forge 1.x 只解析对应的 `fmlloader` 库及其传递依赖，使用 Gradle 的 `java-base` 提供标准 JVM 变体和 Maven BOM 规则，不取 Forge 安装包或 userdev。Forge / NeoForge 1.x 的 FML、JarJar、ModLauncher 等走加载器仓库；Loom 动态查找的 `dev.architectury:mixin-patched` 只查 Architectury 仓库，防止无关仓库的版本列表请求被限流。
+- 预下载工程按 CI 构建计划和 `gradle/targets.json` 选择加载器。Forge 1.x 按目标分别解析 `fmlloader` 及其传递依赖，使用 Gradle 的 `java-base` 提供标准 JVM 变体和 Maven BOM 规则，不取 Forge 安装包或 userdev。Forge / NeoForge 1.x 的 FML、JarJar、ModLauncher 等走加载器仓库；Loom 动态查找的 `dev.architectury:mixin-patched` 只查 Architectury 仓库，防止无关仓库的版本列表请求被限流。
+- 有 Forge 1.x 任务时，额外预取该系列共用的少量独立库。userdev 直接指定的版本可能不同于 `fmlloader` 选中的版本，例如 JLine 3.25.1。每项单独解析且不递归，不拉取 JNA 原生库，也不改变模组依赖。
+- Forge / NeoForge 1.x 还按系列预取 `binarypatcher` 的运行库（如 XZ、javaxdelta），过滤工具本体。升级加载器时，对照缓存中 userdev 的 `config.json` 核查 `binpatcher.version`、`libraries`、`modules` 和 `extraDependencies`。这些只是 CI 缓存提示；若有遗漏，游戏工程仍按实际依赖解析。
 - NeoForge 按各自的 `loaderVersion` 选择 `neoforge-dependencies` 的 API 变体（含 MixinExtras），传递依赖按运行时解析（含 at-modlauncher）。不取 NeoForge 本体、NeoForm、游戏或原生库。
 - 若本批包含 NeoForge 26.x，另取 [ModDevGradle 的固定版本](../builds/neoforge-modern/gradle.properties)，只作为依赖数据，不应用插件。构建仍使用插件门户和 NeoForge 仓库，其 `gradle-idea-ext` 依赖不向 Central 查询。可用 `bash gradlew -p gradle/ci-kotlin warmLoomMetadata` 复测缓存；不设 `HALO_CI_TARGETS` 默认覆盖全表。预取失败仍走正常解析，不放宽现有重试条件。
 - 预下载工程中的 `libraryMetadata` 记录已维护版本的客户端库所引用的 Maven 父 POM 和导入的 BOM。每个版本单独取 `@pom`，不取游戏库 JAR。这里不会给任何模组加依赖或锁定版本。新增版本不依赖此清单；若日志里出现来自 Central 的父 POM 或 BOM 限流，核对客户端库的 POM 后补充缓存提示。

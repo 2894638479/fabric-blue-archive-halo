@@ -124,6 +124,30 @@ def loaderLibraries = { dep ->
 def forgeLibraries = plan.findAll { it.family == 'forge-yarn' }.collect { target ->
     loaderLibraries(dependencies.create("net.minecraftforge:fmlloader:${target.minecraft}-${target.loaderVersion}"))
 }
+// Userdev resolves these directly, separately from fmlloader's runtime graph.
+// Cache hints shared by Forge 1.x, never dependencies or constraints of Halo.
+if (forgeLibraries) {
+    def directLibraries = [
+        'org.jline:jline-reader:3.25.1',
+        'org.jline:jline-terminal:3.25.1',
+        'org.jline:jline-terminal-jna:3.25.1',
+        'org.jline:jline-terminal-jna:3.12.1',
+        'org.ow2.asm:asm-analysis:9.7.1',
+        'org.ow2.asm:asm-util:9.7.1',
+        'org.jspecify:jspecify:1.0.0',
+        'com.google.guava:failureaccess:1.0.3'
+    ]
+    // Halo embeds 0.5.0, whereas recent Forge versions also request their own pair.
+    ['0.5.0', '0.5.3', '0.5.4'].each { version ->
+        directLibraries.add("io.github.llamalad7:mixinextras-common:${version}")
+        directLibraries.add("io.github.llamalad7:mixinextras-forge:${version}")
+    }
+    directLibraries.each { coordinate ->
+        def dep = dependencies.create(coordinate)
+        dep.transitive = false // In particular, don't stage JNA's native payload.
+        forgeLibraries.add(configurations.detachedConfiguration(dep))
+    }
+}
 // NeoForge publishes a dependency-only variant. Exclude the NeoForm branch to avoid game files.
 def neoTargets = plan.findAll { it.loader == 'neoforge' }
 if (neoTargets.any { it.family == 'neoforge-modern' }) {
@@ -138,7 +162,21 @@ def neoLibraries = neoTargets.collect { target ->
     dep.exclude(group: 'net.neoforged', module: 'neoform')
     loaderLibraries(dep)
 }
-def warmup = (configs + [flk, fabricJson, ui] + neoLibraries + forgeLibraries).collect { config ->
+// Userdev also resolves a separate binarypatcher graph. Request metadata and
+// runtime dependencies (including xz and javaxdelta), not the executable jars.
+def patchers = []
+def addPatcher = { group, version ->
+    patchers.add(loaderLibraries(dependencies.create("${group}:binarypatcher:${version}")))
+}
+def yarnNeo = neoTargets.any { it.family == 'neoforge-yarn' }
+if (forgeLibraries || yarnNeo) addPatcher('net.minecraftforge', '1.1.1')
+if (forgeLibraries) {
+    ['1.2.0', '1.3.1'].each { addPatcher('net.minecraftforge', it) }
+}
+if (yarnNeo) {
+    ['2.1.2', '3.0.5', '3.0.13', '4.0.6'].each { addPatcher('net.neoforged.installertools', it) }
+}
+def warmup = (configs + [flk, fabricJson, ui] + neoLibraries + forgeLibraries + patchers).collect { config ->
     def usage = config == ui ? Usage.JAVA_API : Usage.JAVA_RUNTIME
     // tiny-remapper ships both standalone and shadowed variants.
     config.attributes {
@@ -150,6 +188,9 @@ def warmup = (configs + [flk, fabricJson, ui] + neoLibraries + forgeLibraries).c
     }
     config.incoming.artifactView {
         lenient = true
+        if (config in patchers) {
+            componentFilter { id -> !(id instanceof ModuleComponentIdentifier && id.module == 'binarypatcher') }
+        }
         if (config in neoLibraries) {
             // Never stage a loader binary, even if this variant gains a file.
             componentFilter { id ->
