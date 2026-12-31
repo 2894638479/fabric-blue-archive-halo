@@ -14,7 +14,7 @@ if ($LASTEXITCODE -eq 0) { java -jar build/render-check.jar }
 
 ## 配置与信标回归
 
-`checkHaloSharing` 随 `check` 和 `build` 运行，不启动游戏。它通过 `ShareCheck.kt` 和
+`checkHaloSharing` 随 `check` 和 `build` 运行，不启动游戏。它通过 [BAH1 互操作样例](../src/shareCheck/resources/bah1-vectors.json) 和 `Bah1Check.kt` 验证协议、扩展与异常输入，通过 `ShareCheck.kt` 和
 `PersistenceCheck.kt` 检查分享预览失效、玩家名单、文件读写及信标缓存。单独运行
 `checkHalo` 或上面的几何脚本不会覆盖这些行为。
 

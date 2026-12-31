@@ -82,6 +82,21 @@ private fun SharePage(title: String, session: RingShare, onApplied: () -> Unit) 
             TextAutoFold(Modifier.padding(4.scaled)) {
                 translate("bahalo.share.replace", session.count, pending.rings.size).emit()
             }
+            TextAutoFold(Modifier.padding(4.scaled)) {
+                val source = translate(if (pending.source.player) "bahalo.page.playerRings" else "bahalo.page.beaconRings")
+                val scope = translate(if (pending.source.group) "bahalo.share.group" else "bahalo.share.single")
+                translate("bahalo.share.source", source, scope).emit()
+            }
+            if (pending.scale != 1.0) {
+                TextAutoFold(Modifier.padding(4.scaled)) {
+                    translate("bahalo.share.scale", pending.scale.display()).emit()
+                }
+            }
+            if (pending.skippedFields > 0) {
+                TextAutoFold(Modifier.padding(4.scaled)) {
+                    translate("bahalo.share.skipped", pending.skippedFields).emit()
+                }
+            }
             pending.rings.withIndex().forEachWithId { (i, ring) ->
                 val color = when (val sampler = ring.sampler) {
                     is ColorSampler.Fixed -> "#%08X".format(sampler.color.rgbaInt)

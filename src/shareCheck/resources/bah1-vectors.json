@@ -1,0 +1,500 @@
+{
+  "spec": "BAH1 / raw DEFLATE",
+  "notes": "cycle and orbit are decimal strings here for signed int64. The wire format is binary. Compare bodyHex, not DEFLATE bitstreams. The style 0xFF01 is an interop fixture only.",
+  "valid": [
+    {
+      "name": "player-single",
+      "kind": "PS",
+      "rings": [
+        {
+          "autoSide": false,
+          "sides": 6,
+          "radius": 0.35,
+          "width": 0.025,
+          "height": 0.7,
+          "cycle": "-400",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#66CCFFFF"
+          },
+          "children": []
+        }
+      ],
+      "bodyHex": "0100063fd66666666666663f9999999999999a3fe66666666666669f063fd33333333333333ff00000000000003fd000000000000066ccffff",
+      "crc32": "9291EEEB",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__AZKR7us",
+      "length": 63
+    },
+    {
+      "name": "player-group-one",
+      "kind": "PG",
+      "rings": [
+        {
+          "autoSide": false,
+          "sides": 6,
+          "radius": 0.35,
+          "width": 0.025,
+          "height": 0.7,
+          "cycle": "-400",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#66CCFFFF"
+          },
+          "children": []
+        }
+      ],
+      "bodyHex": "0100063fd66666666666663f9999999999999a3fe66666666666669f063fd33333333333333ff00000000000003fd000000000000066ccffff",
+      "crc32": "CEA5BF3B",
+      "code": "BAH1.PG.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__Ac6lvzs",
+      "length": 63
+    },
+    {
+      "name": "player-group-three",
+      "kind": "PG",
+      "rings": [
+        {
+          "autoSide": false,
+          "sides": 6,
+          "radius": 0.35,
+          "width": 0.025,
+          "height": 0.7,
+          "cycle": "-400",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#66CCFFFF"
+          },
+          "children": []
+        },
+        {
+          "autoSide": true,
+          "sides": 3,
+          "radius": 0.25,
+          "width": 0.015,
+          "height": 0.78,
+          "cycle": "300",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#FF99DDCC"
+          },
+          "children": []
+        },
+        {
+          "autoSide": false,
+          "sides": 5,
+          "radius": 0.18,
+          "width": 0.01,
+          "height": 0.73,
+          "cycle": "600",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#FFF685FF"
+          },
+          "children": []
+        }
+      ],
+      "bodyHex": "0300063fd66666666666663f9999999999999a3fe66666666666669f063fd33333333333333ff00000000000003fd000000000000066ccffff01033fd00000000000003f8eb851eb851eb83fe8f5c28f5c28f6d8043fd33333333333333ff00000000000003fd0000000000000ff99ddcc00053fc70a3d70a3d70a3f847ae147ae147b3fe75c28f5c28f5cb0093fd33333333333333ff00000000000003fd0000000000000fff685ff",
+      "crc32": "59853720",
+      "code": "BAH1.PG.Y2Zgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__GZlhPPu-HYGvW-V22L_4eqg_RuPbDRZc-v7PvHuGgdX-OJdtweLrXPYtVQ_d14lU2z-P0QDp3MCJU9-31v8AWYU3IA",
+      "length": 146
+    },
+    {
+      "name": "beacon-nested",
+      "kind": "BS",
+      "rings": [
+        {
+          "autoSide": true,
+          "sides": 3,
+          "radius": 36,
+          "width": 2,
+          "height": 10,
+          "cycle": "0",
+          "style": {
+            "type": "pulse",
+            "minAlpha": 0.1,
+            "maxAlpha": 0.8,
+            "count": 8
+          },
+          "sampler": {
+            "type": "sample",
+            "height": 5
+          },
+          "children": [
+            {
+              "orbit": "-600",
+              "ring": {
+                "autoSide": false,
+                "sides": 4,
+                "radius": 3,
+                "width": 0.22,
+                "height": -1.25,
+                "cycle": "160",
+                "style": {
+                  "type": "radar",
+                  "minAlpha": 0.3,
+                  "maxAlpha": 1,
+                  "length": 0.25
+                },
+                "sampler": {
+                  "type": "fixed",
+                  "rgba": "#FFFF00FF"
+                },
+                "children": [
+                  {
+                    "orbit": "0",
+                    "ring": {
+                      "autoSide": true,
+                      "sides": 5,
+                      "radius": 0.3,
+                      "width": 0.15,
+                      "height": 0.12,
+                      "cycle": "800",
+                      "style": {
+                        "type": "pulse",
+                        "minAlpha": 0.1,
+                        "maxAlpha": 0.8,
+                        "count": 8
+                      },
+                      "sampler": {
+                        "type": "sample",
+                        "height": 2
+                      },
+                      "children": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "orbit": "900",
+              "ring": {
+                "autoSide": false,
+                "sides": 6,
+                "radius": 4,
+                "width": 0.2,
+                "height": 0,
+                "cycle": "-400",
+                "style": {
+                  "type": "radar",
+                  "minAlpha": 0.3,
+                  "maxAlpha": 1,
+                  "length": 0.25
+                },
+                "sampler": {
+                  "type": "fixed",
+                  "rgba": "#00FFFFFF"
+                },
+                "children": []
+              }
+            }
+          ]
+        }
+      ],
+      "bodyHex": "011703404200000000000040000000000000004024000000000000003fb999999999999a3fe999999999999a0800000005af09080440080000000000003fcc28f5c28f5c29bff4000000000000c0023fd33333333333333ff00000000000003fd0000000000000ffff00ff0007053fd33333333333333fc33333333333333fbeb851eb851eb8c00c3fb999999999999a3fe999999999999a0800000002880e000640100000000000003fc999999999999a00000000000000009f063fd33333333333333ff00000000000003fd000000000000000ffffff",
+      "crc32": "B57A2F34",
+      "code": "BAH1.BS.YxRndnBiAAMHBiitAmXY75wJArPsX0JoDqAY63pODhYHDqiCMxpfD_XHaO7_AuEfYLK_bAwG9h-gKi5A6P__Gf4zsLPCpQ9D6X07Al-3yu04wIPNLqYOPgY2BwGoSSchElC3Mcxnw2UX0LL_ALV6LzQ",
+      "length": 159
+    },
+    {
+      "name": "beacon-group",
+      "kind": "BG",
+      "rings": [
+        {
+          "autoSide": true,
+          "sides": 3,
+          "radius": 36,
+          "width": 2,
+          "height": 10,
+          "cycle": "0",
+          "style": {
+            "type": "pulse",
+            "minAlpha": 0.1,
+            "maxAlpha": 0.8,
+            "count": 8
+          },
+          "sampler": {
+            "type": "sample",
+            "height": 5
+          },
+          "children": [
+            {
+              "orbit": "-600",
+              "ring": {
+                "autoSide": false,
+                "sides": 4,
+                "radius": 3,
+                "width": 0.22,
+                "height": -1.25,
+                "cycle": "160",
+                "style": {
+                  "type": "radar",
+                  "minAlpha": 0.3,
+                  "maxAlpha": 1,
+                  "length": 0.25
+                },
+                "sampler": {
+                  "type": "fixed",
+                  "rgba": "#FFFF00FF"
+                },
+                "children": [
+                  {
+                    "orbit": "0",
+                    "ring": {
+                      "autoSide": true,
+                      "sides": 5,
+                      "radius": 0.3,
+                      "width": 0.15,
+                      "height": 0.12,
+                      "cycle": "800",
+                      "style": {
+                        "type": "pulse",
+                        "minAlpha": 0.1,
+                        "maxAlpha": 0.8,
+                        "count": 8
+                      },
+                      "sampler": {
+                        "type": "sample",
+                        "height": 2
+                      },
+                      "children": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "orbit": "900",
+              "ring": {
+                "autoSide": false,
+                "sides": 6,
+                "radius": 4,
+                "width": 0.2,
+                "height": 0,
+                "cycle": "-400",
+                "style": {
+                  "type": "radar",
+                  "minAlpha": 0.3,
+                  "maxAlpha": 1,
+                  "length": 0.25
+                },
+                "sampler": {
+                  "type": "fixed",
+                  "rgba": "#00FFFFFF"
+                },
+                "children": []
+              }
+            }
+          ]
+        },
+        {
+          "autoSide": true,
+          "sides": 100,
+          "radius": 88,
+          "width": 1,
+          "height": 15,
+          "cycle": "9223372036854775807",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "sample",
+            "height": 1024
+          },
+          "children": []
+        }
+      ],
+      "bodyHex": "021703404200000000000040000000000000004024000000000000003fb999999999999a3fe999999999999a0800000005af09080440080000000000003fcc28f5c28f5c29bff4000000000000c0023fd33333333333333ff00000000000003fd0000000000000ffff00ff0007053fd33333333333333fc33333333333333fbeb851eb851eb8c00c3fb999999999999a3fe999999999999a0800000002880e000640100000000000003fc999999999999a00000000000000009f063fd33333333333333ff00000000000003fd000000000000000ffffff056440560000000000003ff0000000000000402e000000000000feffffffffffffffff013fd33333333333333ff00000000000003fd000000000000000000400",
+      "crc32": "DC903611",
+      "code": "BAH1.BG.YxJndnBiAAMHBiitAmXY75wJArPsX0JoDqAY63pODhYHDqiCMxpfD_XHaO7_AuEfYLK_bAwG9h-gKi5A6P__Gf4zsLPCpQ9D6X07Al-3yu04wIPNLqYOPgY2BwGoSSchElC3Mcxnw2UX0LL_rCkOYVBRqKyDHoT-9x8KGHHqZ2BhAADckDYR",
+      "length": 188
+    }
+  ],
+  "extensions": [
+    {
+      "name": "extension-style-test-only",
+      "code": "BAH1.PS.Y1Rgs7-WBgb2M8Fglv0zCH8-239GBk5W-xsMYJB25v9_ADwKSi8",
+      "bodyHex": "0120063fd66666666666663f9999999999999a3fe66666666666669f06ff010009053fd800000000000066ccffff",
+      "baseline": "unsupported-style",
+      "testReader": "wave:5,0.375"
+    },
+    {
+      "name": "extension-optional-before-child-and-after-roots",
+      "code": "BAH1.PG.Y-pgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__GRnYGZiYOTczMrDZr4RqbKl66L5OpJoBCk4w4jWAGcaz79sR-LpVbof9i6-H-mM0vt1gwaXv_8y7Zx4yMnAyMCoDAL9bKGg",
+      "bodyHex": "0288063fd66666666666663f9999999999999a3fe66666666666669f063fd33333333333333ff00000000000003fd000000000000066ccffff01000700020309b30100063fa999999999999a3f847ae147ae147b0000000000000000c8013fd33333333333333ff00000000000003fd000000000000066ccffff01033fd00000000000003f8eb851eb851eb83fe8f5c28f5c28f6d8043fd33333333333333ff00000000000003fd0000000000000ff99ddcce1010009000123",
+      "baseline": "warn-and-preview",
+      "skipped": [
+        7,
+        9
+      ],
+      "rings": [
+        {
+          "autoSide": false,
+          "sides": 6,
+          "radius": 0.35,
+          "width": 0.025,
+          "height": 0.7,
+          "cycle": "-400",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#66CCFFFF"
+          },
+          "children": [
+            {
+              "orbit": "-90",
+              "ring": {
+                "autoSide": false,
+                "sides": 6,
+                "radius": 0.05,
+                "width": 0.01,
+                "height": 0,
+                "cycle": "100",
+                "style": {
+                  "type": "radar",
+                  "minAlpha": 0.3,
+                  "maxAlpha": 1,
+                  "length": 0.25
+                },
+                "sampler": {
+                  "type": "fixed",
+                  "rgba": "#66CCFFFF"
+                },
+                "children": []
+              }
+            }
+          ]
+        },
+        {
+          "autoSide": true,
+          "sides": 3,
+          "radius": 0.25,
+          "width": 0.015,
+          "height": 0.78,
+          "cycle": "300",
+          "style": {
+            "type": "radar",
+            "minAlpha": 0.3,
+            "maxAlpha": 1,
+            "length": 0.25
+          },
+          "sampler": {
+            "type": "fixed",
+            "rgba": "#FF99DDCC"
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "reason": "unknown-version",
+      "code": "BAH2.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__AZKR7us"
+    },
+    {
+      "reason": "crc-mismatch",
+      "code": "BAH1.PG.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__AZKR7us"
+    },
+    {
+      "reason": "bad-base64url",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__AZKR7us="
+    },
+    {
+      "reason": "incomplete-deflate",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf-Ske7r"
+    },
+    {
+      "reason": "extra-compressed-bytes",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__AQCSke7r"
+    },
+    {
+      "reason": "inflate-limit",
+      "code": "BAH1.PS.7cExAQAAAMKg9U_tbwagAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOAJ3lfDM"
+    },
+    {
+      "reason": "single-root-count",
+      "code": "BAH1.PS.Y2Jgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__ydUHAB0NlxM"
+    },
+    {
+      "reason": "trailing-bytes",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__GQDlSEWT"
+    },
+    {
+      "reason": "overlong-varint",
+      "code": "BAH1.PS.Y2Rgs7-WBgb2M8Fglv0zCH9-G4P9ZWMwsP_AAAb2FyB02pn__wEP_Ug4"
+    },
+    {
+      "reason": "nonfinite-radius",
+      "code": "BAH1.PS.Y2Rgq__AAAb2M8Fglv2zNDCYz2Z_2RgM7GEqLkDotDP__wMAaMQODQ"
+    },
+    {
+      "reason": "player-sample",
+      "code": "BAH1.PS.Y2Rhs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXGGCAGQBFEiUJ"
+    },
+    {
+      "reason": "empty-group",
+      "code": "BAH1.PG.YwAAgLYe5A"
+    },
+    {
+      "reason": "style-flag-conflict",
+      "code": "BAH1.PS.Y1Ris7-WBgb2M8Fglv0zCH8-239GBk5W-xsMYJB25v9_AKBXHPY"
+    },
+    {
+      "reason": "unsupported-sampler",
+      "code": "BAH1.BS.Y3Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIDQDMwMjEwDRNnYT"
+    },
+    {
+      "reason": "unknown-required-field",
+      "code": "BAH1.PS.Y2xgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__GRs4GBgZAaOCtrM"
+    },
+    {
+      "reason": "unknown-required-field",
+      "code": "BAH1.PG.Y2Rgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__HzI2cDAwMgIAhgThCQ"
+    },
+    {
+      "reason": "unordered-fields",
+      "code": "BAH1.PS.Y2xgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__mRg4gSwgBgDPvLU7"
+    },
+    {
+      "reason": "invalid-block-size",
+      "code": "BAH1.PS.Y2xgs7-WBgb2M8Fglv0zCH8-m_1lYzCw_8AABvYXIHTamf__GRnYGZ4yAgBwFSCf"
+    }
+  ]
+}

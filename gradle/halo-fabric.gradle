@@ -132,6 +132,7 @@ sourceSets {
     }
     shareCheck {
         kotlin.setSrcDirs([new File(src, 'shareCheck/kotlin')])
+        resources.setSrcDirs([new File(src, 'shareCheck/resources')])
         compileClasspath += sourceSets.client.compileClasspath
     }
 }

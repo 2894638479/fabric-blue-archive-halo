@@ -3,12 +3,7 @@ package io.github.u2894638479.bahalo.config
 import io.github.u2894638479.bahalo.config.RingInfo.Constraint.Companion.contains
 import io.github.u2894638479.bahalo.math.HaloColor
 import kotlinx.serialization.json.Json
-import java.io.ByteArrayOutputStream
-import java.util.Base64
-import java.util.zip.Deflater
-import java.util.zip.DeflaterOutputStream
 import kotlin.math.abs
-import kotlin.random.Random
 
 // A pre-migration single ring: raw DEFLATE + URL-safe Base64 without padding.
 private const val LEGACY = "PYxNCsMgFITvMmsTjGBavE3Q1yrYRqLSSvDufXaR3fx8Mydss5FgJrVKgWNzoWYYOWst4Ck8fRnuJvAJrvihJTd5e6VIB8yJ0hLP8QhfchCwe9w5n1at7ktnsrRxf3Gpxkx_rr75elG9_wA"
@@ -33,11 +28,19 @@ private fun RingShare.reject(code: String, key: String) {
     check(preview == null && message?.key == key && !confirm()) { "Expected $key, got ${message?.key}" }
 }
 
-private fun legacyAndAtomicReplace() {
+private fun singleAndAtomicReplace() {
+    val source = players.defaultRings()
+    source.first().apply {
+        cycle = -260L
+        style = RingStyle.Pulse().apply { count = 12 }
+        sampler = ColorSampler.Fixed().apply { color = HaloColor(-65281) }
+    }
+    val single = player(source, source.first()).code()
+    check(single.startsWith("BAH1.PS."))
     val list = players.defaultRings()
     val before = list.toList()
     val share = player(list, list[1])
-    var clipboard = " \n" + LEGACY.chunked(17).joinToString("\r\n") + "= "
+    var clipboard = " \n" + single.chunked(17).joinToString("\r\n") + "\t "
     share.paste { clipboard }
     check(share.preview?.changes?.isEmpty() == true && list == before)
     clipboard = "another value"
@@ -46,12 +49,30 @@ private fun legacyAndAtomicReplace() {
     val ring = list.last()
     check(ring.cycle == -260L && (ring.style as RingStyle.Pulse).count == 12)
     check((ring.sampler as ColorSampler.Fixed).color.rgbaInt == -65281)
-    val json = ShareCompression.decode(player(list, ring).code())
-    check(Json.decodeFromString<RingInfo>(json).cycle == -260L)
+    check(player(list, ring).code() == single)
     val stale = player(list, ring)
-    stale.paste { LEGACY }
+    stale.paste { single }
     list.removeLast()
     check(!stale.confirm() && stale.message?.key == "stale" && list.size == 1)
+}
+
+// Neither a small radius nor the presence of just one root determines the source or scope.
+private fun explicitKind() {
+    val source = beacons.defaultRings(1).take(1).toMutableList()
+    source.first().apply { radius = 0.5; height = 0.4; width = 0.1 }
+    val target = players.defaultRings()
+    val selected = player(target, target.first())
+    val before = Json.encodeToString(target)
+    selected.reject(beacon(source).code(), "useGroup")
+    val single = RingShare(source, source.single(), 1, beacons.ringConstraint(1)) { source }
+    selected.paste { single.code() }
+    val preview = checkNotNull(selected.preview)
+    check(!preview.source.player && !preview.source.group && preview.scale == 0.72)
+    check(preview.rings.single().radius == 0.36 && preview.fixedColors == listOf("1"))
+    check(Json.encodeToString(target) == before)
+    val group = player(target)
+    group.paste { beacon(source).code() }
+    check(group.confirm() && target.size == 1 && target.single().height == 0.70)
 }
 
 private fun groupsAndConstraints() {
@@ -78,10 +99,11 @@ private fun groupsAndConstraints() {
     val target = players.defaultRings()
     val before = Json.encodeToString(target)
     val group = player(target)
-    group.reject(LEGACY, "useSingle")
+    group.reject(player(target, target.first()).code(), "useSingle")
     player(target, target.first()).reject(code, "useGroup")
     group.paste { code }
     val preview = checkNotNull(group.preview)
+    check(!preview.source.player && preview.source.group && preview.scale < 1.0)
     check(preview.fixedColors == listOf("1", "2", "2.1"))
     check(preview.changes.any { it.field == "radius" })
     check(before == Json.encodeToString(target))
@@ -108,7 +130,9 @@ private fun groupsAndConstraints() {
     beacon(levelOne).reject(RingShare(five, null, beacons.limit(4), beacons.ringConstraint(4)) { five }.code(), "capacity")
     check(levelOne.size == 4)
     repeat(2) { source[1].subRings += SubRingInfo() }
-    normal.reject(beacon(source).code(), "children")
+    val tooMany = beacon(source)
+    tooMany.copy { error("Should not write an invalid ring") }
+    check(tooMany.message?.key == "children")
     check(Json.encodeToString(target) == unchanged)
     player(target).apply {
         paste { three }
@@ -119,11 +143,10 @@ private fun groupsAndConstraints() {
 private fun invalidAndStaleGroup() {
     val target = players.defaultRings()
     val code = player(target).code()
-    val json = ShareCompression.decode(code)
     val share = player(target)
-    share.reject(ShareCompression.encode(json.replace("\"version\":1", "\"version\":2")), "version")
-    share.reject(ShareCompression.encode("""{"version":1,"player":true,"rings":[]}"""), "invalid")
-    share.reject(ShareCompression.encode("""{"version":1,"player":true,"rings":[{},{"cycle":1}]}"""), "invalid")
+    share.reject(code.replaceFirst("BAH1.", "BAH2."), "version")
+    share.reject(code.replaceFirst(".PG.", ".BG."), "checksum")
+    share.reject(LEGACY, "invalid")
     var active = target
     val stale = RingShare(target, null, players.limit, players.ringConstraint()) { active }
     stale.paste { code }
@@ -137,12 +160,17 @@ private fun invalidAndStaleGroup() {
     check(!inPlace.confirm() && inPlace.message?.key == "stale") { "Preview replaced newer in-place edits" }
     check(target.first() === edited && edited.subRings.size == 1)
     edited.subRings.clear()
+    val invalidEdit = player(target)
+    invalidEdit.paste { code }
+    check(invalidEdit.preview != null)
+    val width = edited.width
+    edited.width = Double.NaN
+    check(!invalidEdit.confirm() && invalidEdit.message?.key == "stale")
+    edited.width = width
     val small = player(target, target.first())
-    small.paste { ShareCompression.encode("""{"sides":2147483647,"cycle":1,"style":{"type":"pulse","count":-1}}""") }
-    check(small.preview!!.changes.map { it.field }.containsAll(listOf("sides", "speed", "count")))
-    check(small.confirm())
-    val r = target.first()
-    check(r.sides == 100 && r.speed == 5.0 && (r.style as RingStyle.Pulse).count == 2)
+    edited.sides = 101
+    small.copy { error("Invalid geometry must not overwrite the clipboard") }
+    check(small.message?.key == "cannotCopy")
 }
 
 private fun beaconToPlayerScaling() {
@@ -189,7 +217,9 @@ private fun beaconToPlayerScaling() {
     }
     val oneTarget = players.defaultRings().take(1).toMutableList()
     val single = RingShare(oneTarget, oneTarget.first(), 1, players.ringConstraint()) { oneTarget }
-    single.paste { ShareCompression.encode(Json.encodeToString(nested.single())) }
+    val fromBeacon = RingShare(nested, nested.single(), 1, beacons.ringConstraint(1)) { nested }.code()
+    check(fromBeacon.startsWith("BAH1.BS."))
+    single.paste { fromBeacon }
     val item = checkNotNull(single.preview).rings.single()
     val child = item.subRings.single().ringInfo
     check(abs(item.radius - 0.288) < 1e-9) // reach = 12 + 3
@@ -302,37 +332,21 @@ private fun rosterBehavior() {
     check("legacy-key" !in session.names("self"))
 }
 
-private fun rawCode(input: ByteArray): String {
-    val output = ByteArrayOutputStream()
-    val compressor = Deflater(9, true)
-    try {
-        DeflaterOutputStream(output, compressor).use { it.write(input) }
-    } finally { compressor.end() }
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(output.toByteArray())
-}
-
 private fun malformedInput() {
     val list = players.defaultRings()
     val before = Json.encodeToString(list)
     val share = player(list, list.first())
-    val bytes = Base64.getUrlDecoder().decode(LEGACY)
-    val base64 = Base64.getUrlEncoder().withoutPadding()
-    for (code in listOf("", "not a code!", base64.encodeToString(bytes.copyOf(bytes.size - 1)),
-        base64.encodeToString(bytes + 0), rawCode(byteArrayOf(-1)), ShareCompression.encode("{}"),
-        ShareCompression.encode("""{"radius":1e999}"""), ShareCompression.encode("[".repeat(5000)))) {
-        share.paste { LEGACY }
+    val code = share.code()
+    for (invalid in listOf("", "not a code!", LEGACY, code + "=", code.dropLast(2), code + "\u00a0")) {
+        share.paste { code }
         check(share.preview != null)
-        share.reject(code, "invalid")
+        share.reject(invalid, "invalid")
     }
-    share.reject("a".repeat(400_000), "large")
-    share.reject(rawCode(ByteArray(300_000)), "large")
+    share.reject("a".repeat(131073), "large")
     share.paste { error("clipboard unavailable") }
     check(share.message?.key == "clipboard" && !share.confirm())
     share.copy { error("clipboard unavailable") }
     check(share.message?.key == "clipboard" && Json.encodeToString(list) == before)
-    val random = Random(17)
-    val text = CharArray(180_000) { random.nextInt(32, 127).toChar() }.concatToString()
-    check(ShareCompression.decode(ShareCompression.encode(text)) == text)
 }
 
 private fun fixedLimits() {
@@ -357,7 +371,9 @@ private fun fixedLimits() {
 
 fun main() {
     fixedLimits()
-    legacyAndAtomicReplace()
+    checkBah1()
+    singleAndAtomicReplace()
+    explicitKind()
     groupsAndConstraints()
     invalidAndStaleGroup()
     beaconToPlayerScaling()
